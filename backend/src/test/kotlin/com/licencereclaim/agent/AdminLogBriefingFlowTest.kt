@@ -61,6 +61,28 @@ class AdminLogBriefingFlowTest : AgentTestBase() {
     }
 
     @Test
+    fun `Google's warning reaches the facts once, never the admin log part, and never the sample`() {
+        seedPrices()
+        val tenant = tenants.create("C-alb-gf", "alb-gf.test")
+        val at = Instant.now().minus(Duration.ofDays(2))
+        val target = FixtureDomain.client.listUsers().first { it.primaryEmail.startsWith("bs-active-3@") }.primaryEmail
+        val warning = AdminLogEvent("$at|w|suspicious_login|0", "suspicious_login", AdminLogGroup.GOOGLE_FLAGGED, at, target, null, target, null, null)
+        val first = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, clientWith(warning), FixtureDomain.TODAY)
+
+        val facts = composer.factsFor(tenants.find(tenant.id)!!, jobs.find(tenant.id, first.id)!!, sample = false)!!
+        assertThat(facts.flagged).isEqualTo(BriefingFlagged(suspicious = 1, firstLook = true))
+        assertThat(facts.adminLog.empty).describedAs("a warning is not an admin change").isTrue()
+        assertThat(BriefingTemplate.write(facts).leads[BriefingPart.FLAGGED]).startsWith("In case you missed it, Google flagged in its sign-in log in the 7 days before this scan")
+        assertThat(composer.factsFor(tenants.find(tenant.id)!!, jobs.find(tenant.id, first.id)!!, sample = true)!!.flagged.empty)
+            .describedAs("ruling 459: the sample carries none").isTrue()
+
+        jdbc.sql("update admin_log_scan set window_end = window_end - interval '1 hour' where tenant_id = ? and scan_job_id = ?").params(tenant.id, first.id).update()
+        jdbc.sql("update admin_log_event set first_seen_at = first_seen_at - interval '1 hour' where tenant_id = ? and first_scan_job_id = ?").params(tenant.id, first.id).update()
+        val second = orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, clientWith(warning), FixtureDomain.TODAY)
+        assertThat(composer.factsFor(tenants.find(tenant.id)!!, jobs.find(tenant.id, second.id)!!, sample = false)!!.flagged.empty).describedAs("new once").isTrue()
+    }
+
+    @Test
     fun `a scheduled scan with admin changes alone sends a change email, and one with none sends nothing`() {
         seedPrices()
         // Saturday 31 October 2026: the weekly briefing is off anyway, so nothing defers to it.

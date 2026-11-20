@@ -32,6 +32,7 @@ object BriefingTemplate {
             !f.done.empty -> "What I did on ${f.primaryDomain}"
             // Never "Nothing needs your attention" over security changes, even when every idle seat is ignored.
             !f.adminLog.empty -> adminLogHeadline(f.primaryDomain)
+            !f.flagged.empty -> flaggedHeadline(f.primaryDomain)
             else -> quiet
         }
         return BriefingText(headline, parts.associateWith { lead(it, f) })
@@ -83,6 +84,7 @@ object BriefingTemplate {
             "Since " + (f.previousScanOn?.let { "the scan on ${it.format(SavingsLabels.longDate)}" } ?: "last time") + ": " + bits.joinToString(", ") + "."
         }
         BriefingPart.ADMIN_LOG -> adminLogLead(f.adminLog)
+        BriefingPart.FLAGGED -> flaggedLead(f.flagged)
         BriefingPart.PROPOSE -> {
             val total = openProposals(f)
             val waiting = if (total == 1) "1 proposal is waiting" else "$total proposals are waiting"
@@ -143,6 +145,33 @@ object BriefingTemplate {
         val warning = if (a.autoLicensing > 0) " $AUTO_LICENSING_WARNING" else ""
         val partial = if (a.incomplete) " $ADMIN_LOG_PARTIAL" else ""
         return "$head: ${bits.joinToString(", ")}.$warning$partial"
+    }
+
+    /** Spec 2026-11-20 §4.2, verbatim: the headline when Google's warnings are the only thing to say. */
+    fun flaggedHeadline(domain: String) = "Google's account warnings on $domain"
+
+    const val FLAGGED_PARTIAL = "Part of the sign-in log could not be read on this scan."
+
+    /**
+     * Spec 2026-11-20 §4.2, verbatim: "In case you missed it, Google flagged in its sign-in log since {D}: {bits}. The Admin
+     * console's alert center and the account's page have the details." On a first look, "in the 7 days before this scan". Bits in
+     * the spec's order, each only above zero; then the partly-read note.
+     */
+    fun flaggedLead(g: BriefingFlagged): String {
+        fun accounts(k: Int) = "$k ${if (k == 1) "account" else "accounts"}"
+        val bits = listOfNotNull(
+            g.passwordLeak.takeIf { it > 0 }?.let { "${accounts(it)} disabled after a password leak" },
+            g.hijacked.takeIf { it > 0 }?.let { "${accounts(it)} disabled as hijacked" },
+            g.spam.takeIf { it > 0 }?.let { "${accounts(it)} disabled for spam" },
+            g.otherDisabled.takeIf { it > 0 }?.let { "${accounts(it)} disabled for another reason" },
+            g.govAttack.takeIf { it > 0 }?.let { "a possible government-backed attack on ${accounts(it)}" },
+            g.suspicious.takeIf { it > 0 }?.let { "suspicious sign-ins on ${accounts(it)}" },
+            g.suspiciousSession.takeIf { it > 0 }?.let { "${accounts(it)} signed out over a suspicious session" },
+        )
+        val head = g.since?.takeUnless { g.firstLook }?.let { "In case you missed it, Google flagged in its sign-in log since ${it.format(SavingsLabels.longDate)}" }
+            ?: "In case you missed it, Google flagged in its sign-in log in the 7 days before this scan"
+        val partial = if (g.incomplete) " $FLAGGED_PARTIAL" else ""
+        return "$head: ${bits.joinToString(", ")}. The Admin console's alert center and the account's page have the details.$partial"
     }
 
     /** The parts the model may write: never PROPOSE, whose count moves with every decision. */
@@ -470,6 +499,8 @@ object BriefingEmail {
         val prefix = subjectPrefix(f, routine)
         // Ruling 247: a change email about admin changes names the domain once, not "What changed on X: Admin changes on X".
         if (routine == RoutineKind.CHANGES && !f.sample && !f.quiet && headline == BriefingTemplate.adminLogHeadline(f.primaryDomain)) return "$prefix: admin changes"
+        // Spec 2026-11-20 §4.2: likewise for Google's warnings alone.
+        if (routine == RoutineKind.CHANGES && !f.sample && !f.quiet && headline == BriefingTemplate.flaggedHeadline(f.primaryDomain)) return "$prefix: Google's account warnings"
         // A headline that is the prefix itself (the changes-only template, a countdown with nothing else to say): say it once.
         return if (headline == prefix || f.quiet) headline else "$prefix: $headline"
     }

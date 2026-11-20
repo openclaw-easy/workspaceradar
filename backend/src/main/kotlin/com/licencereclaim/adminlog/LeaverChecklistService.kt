@@ -3,6 +3,7 @@ package com.licencereclaim.adminlog
 import com.licencereclaim.agent.Finding
 import com.licencereclaim.agent.FindingKind
 import com.licencereclaim.agent.ProposalText
+import com.licencereclaim.google.AdminLogEvents
 import com.licencereclaim.persistence.AdminLogTargetKind
 import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.ForwardingRepository
@@ -52,6 +53,11 @@ class LeaverChecklistService(
         val bySeat = adminLog.viewFor(tenant.id, scan, leavers.mapNotNull { f -> f.subjectId }.toSet())
             .filter { it.targetKind == AdminLogTargetKind.SEAT }
             .groupBy { it.targetSeatId }
+        // Spec 2026-11-20 §4.3: Google's disablements of these seats, from the login partition of the same read.
+        val disabled = adminLog.flaggedScan(tenant.id, job.id)?.takeIf { !it.wholeLogUnread }
+            ?.let { adminLog.flaggedView(tenant.id, it, seats = leavers.mapNotNull { f -> f.subjectId }.toSet()) }.orEmpty()
+            .filter { it.name in AdminLogEvents.FLAGGED_DISABLED && it.targetKind == AdminLogTargetKind.SEAT }
+            .groupBy { it.targetSeatId }
         val forwards = forwarding.scan(tenant.id, job.id)?.takeIf { it.fetched }?.let { forwarding.rows(tenant.id, job.id) }.orEmpty()
         val storage = leaverStorage.usedMbBySeat(tenant.id, job.id)
         val reportDate = leaverStorage.reportDate(tenant.id, job.id)
@@ -63,7 +69,7 @@ class LeaverChecklistService(
             val kind = if (f.kind == FindingKind.USER_GONE) LeaverKind.GONE else LeaverKind.SUSPENDED
             val fwd = forwards.filter { it.actorEmail.equals(email, ignoreCase = true) }.maxByOrNull { it.turnedOnAt }
                 ?.let { ForwardingFact(it.destinationDomain, it.turnedOnAt) }
-            val input = LeaverInput(seat, kind, bySeat[seat].orEmpty(), ProposalText.goneAfter(f), storage[seat], reportDate, fwd)
+            val input = LeaverInput(seat, kind, bySeat[seat].orEmpty(), ProposalText.goneAfter(f), storage[seat], reportDate, fwd, disabled[seat].orEmpty())
             LeaverView(LeaverChecklist.build(input, scan, labels, tenant.timeZone, today), email)
         }.sortedBy { it.email }
     }

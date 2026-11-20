@@ -10,7 +10,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 
-enum class BriefingPart { NUMBER, DONE, CHANGES, ADMIN_LOG, PROPOSE, WATCH }
+enum class BriefingPart { NUMBER, DONE, CHANGES, ADMIN_LOG, FLAGGED, PROPOSE, WATCH }
 
 /** A counted, priced group: how many, what a month, how many unpriced, whether a list price fed it. */
 data class BriefingAmount(val count: Int, val monthlyMinor: Long?, val unpricedCount: Int, val estimated: Boolean) {
@@ -95,6 +95,28 @@ data class BriefingAdminLog(
 }
 
 /**
+ * Spec 2026-11-20 §4.2: Google's own account warnings new on this scan, in distinct accounts per bit (an unmatched one once per
+ * address), automated callers included: every one is Google's. Counts and a date only (`BriefingPrivacyTest`); template-only,
+ * never the model's ([BriefingFacts.stable]). [incomplete]: a `login` name was unread on this scan.
+ */
+data class BriefingFlagged(
+    val passwordLeak: Int = 0,
+    val hijacked: Int = 0,
+    val spam: Int = 0,
+    val otherDisabled: Int = 0,
+    val govAttack: Int = 0,
+    val suspicious: Int = 0,
+    val suspiciousSession: Int = 0,
+    val since: LocalDate? = null,
+    val firstLook: Boolean = false,
+    val incomplete: Boolean = false,
+) {
+    val empty: Boolean get() = listOf(passwordLeak, hijacked, spam, otherDisabled, govAttack, suspicious, suspiciousSession).all { it == 0 }
+
+    companion object { val NONE = BriefingFlagged() }
+}
+
+/**
  * What one briefing says (spec §3.1), frozen when queued. Counts, figures, kinds and dates only.
  * No field may ever hold an email, a Google id, an org unit or a seat id: `BriefingPrivacyTest`
  * serialises it and looks. Seat labels for the names-in-email mode travel beside it, never in it.
@@ -143,6 +165,8 @@ data class BriefingFacts(
     val approveFromEmail: Boolean = false,
     /** Spec 2026-11-19 (admin log) §2.2; none in a message queued before this field. */
     val adminLog: BriefingAdminLog = BriefingAdminLog.NONE,
+    /** Spec 2026-11-20 §4.2; none in a message queued before this field. */
+    val flagged: BriefingFlagged = BriefingFlagged.NONE,
 ) {
     val realisableAtRenewalOnly: Boolean get() = planType != PlanType.FLEXIBLE
 
@@ -156,13 +180,14 @@ data class BriefingFacts(
      * model again for each click and each morning. The PROPOSE lead, the ignored clause and the renewal
      * countdown are the template's, added by code ([BriefingTemplate.complete]).
      */
-    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0, watch = watch.copy(daysToRenewal = null), sample = false, cameOnWithSubscription = false, done = BriefingDone.NONE, quiet = false, quietSince = null, openProposalsMonthlyMinor = null, approveFromEmail = false, adminLog = BriefingAdminLog.NONE)
+    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0, watch = watch.copy(daysToRenewal = null), sample = false, cameOnWithSubscription = false, done = BriefingDone.NONE, quiet = false, quietSince = null, openProposalsMonthlyMinor = null, approveFromEmail = false, adminLog = BriefingAdminLog.NONE, flagged = BriefingFlagged.NONE)
 
     fun parts(): List<BriefingPart> = buildList {
         if (!idle.empty) add(BriefingPart.NUMBER)
         if (!done.empty) add(BriefingPart.DONE)
         if (!changes.empty) add(BriefingPart.CHANGES)
         if (!adminLog.empty) add(BriefingPart.ADMIN_LOG)
+        if (!flagged.empty) add(BriefingPart.FLAGGED)
         if (proposals.isNotEmpty()) add(BriefingPart.PROPOSE)
         if (!watch.empty) add(BriefingPart.WATCH)
     }
@@ -221,6 +246,8 @@ data class BriefingInputs(
     val addOnReleaseIds: Set<UUID> = emptySet(),
     /** Spec 2026-11-19 (admin log) §2.2: what the admin log shows as new on this scan ([com.licencereclaim.adminlog.AdminLogReader.briefing]). */
     val adminLog: BriefingAdminLog = BriefingAdminLog.NONE,
+    /** Spec 2026-11-20 §4.2: Google's account warnings new on this scan ([com.licencereclaim.adminlog.AdminLogReader.flagged]). */
+    val flagged: BriefingFlagged = BriefingFlagged.NONE,
 )
 
 /** Pure. Builds the facts from stored findings, proposals and the scan's savings summary. */
@@ -332,13 +359,14 @@ object BriefingFactsBuilder {
             openProposalsMonthlyMinor = ranked.takeIf { r -> r.all { it.monthlyMinor != null && (it.currency == null || it.currency == i.summary.currency) } }
                 ?.takeIf { it.isNotEmpty() }?.sumOf { it.monthlyMinor!! },
             adminLog = i.adminLog,
+            flagged = i.flagged,
         )
         // Quiet: a weekly (not the first, not the sample) with nothing the reader has not already been told. CHANGES compares
         // only the last two scans, so it must reach back to the previous briefing: after a scan in between, an empty change
-        // set says nothing about what moved before that scan. A week with an ADMIN_LOG part is never quiet (spec 2026-11-19 §2.2).
+        // set says nothing about what moved before that scan. A week with an ADMIN_LOG or FLAGGED part is never quiet (spec 2026-11-19 §2.2, 2026-11-20 §4.2).
         val previous = i.previousBriefingAt
         val reachesBack = previous != null && (change == null || !change.from.startedAt.isAfter(previous))
-        val quiet = !i.sample && reachesBack && facts.changes.empty && facts.done.empty && facts.adminLog.empty &&
+        val quiet = !i.sample && reachesBack && facts.changes.empty && facts.done.empty && facts.adminLog.empty && facts.flagged.empty &&
             ranked.none { it.createdAt.isAfter(previous) } && !(facts.watch.daysToRenewal != null && facts.watch.daysToRenewal <= 30)
         return if (quiet) facts.copy(quiet = true, quietSince = previous!!.atZone(i.zone).toLocalDate()) else facts
     }

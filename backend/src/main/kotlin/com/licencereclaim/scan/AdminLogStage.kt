@@ -107,7 +107,7 @@ class AdminLogStage(
 
     companion object {
         /** Ruling 456: where a `GOOGLE_FLAGGED` row keeps its target's own-domain address. */
-        const val TARGET_EMAIL = "targetEmail"
+        const val TARGET_EMAIL = AdminLogEvents.TARGET_EMAIL
         private const val MAX_ADDRESS = 320
     }
 }

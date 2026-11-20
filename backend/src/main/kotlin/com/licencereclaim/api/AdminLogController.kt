@@ -2,15 +2,20 @@ package com.licencereclaim.api
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.adminlog.AdminLogLabels
+import com.licencereclaim.adminlog.AdminLogReader
+import com.licencereclaim.adminlog.GoogleFlagged
 import com.licencereclaim.adminlog.AdminLogTimeline
 import com.licencereclaim.api.dto.AdminLogDayDto
 import com.licencereclaim.api.dto.AdminLogDto
 import com.licencereclaim.api.dto.AdminLogEvidenceDto
 import com.licencereclaim.api.dto.AdminLogRowDto
+import com.licencereclaim.api.dto.GoogleFlaggedDto
+import com.licencereclaim.api.dto.GoogleFlaggedRowDto
 import com.licencereclaim.api.dto.HygieneViewState
 import com.licencereclaim.google.AdminLogEvents
 import com.licencereclaim.google.AdminLogGroup
 import com.licencereclaim.persistence.AdminLogRepository
+import com.licencereclaim.persistence.AdminLogTargetKind
 import com.licencereclaim.persistence.EvidenceRepository
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanStatus
@@ -35,6 +40,7 @@ class AdminLogController(
     private val adminLogs: AdminLogRepository,
     private val evidence: EvidenceRepository,
     private val json: ObjectMapper,
+    private val adminLogReader: AdminLogReader,
 ) {
     @GetMapping("/api/v1/scans/{id}/admin-log")
     fun adminLog(@PathVariable id: UUID, @RequestParam(defaultValue = "false") full: Boolean, http: HttpServletRequest): ResponseEntity<AdminLogDto> {
@@ -70,6 +76,41 @@ class AdminLogController(
         return ResponseEntity.ok(AdminLogDto(job.id, state, null, scan.windowEnd, full, unreadGroups, days, timeline.truncated))
     }
 
+    /**
+     * Spec 2026-11-20 §4.3: the scan's view of Google's account warnings, the last 30 days or `?months=6` (at most what Google
+     * keeps and the read covered). Same entitlement as the Security screen; tenant-scoped like every read.
+     */
+    @GetMapping("/api/v1/scans/{id}/google-flagged")
+    fun googleFlagged(@PathVariable id: UUID, @RequestParam(required = false) months: Int?, http: HttpServletRequest): ResponseEntity<GoogleFlaggedDto> {
+        val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
+        val tenant = tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
+        if (months != null && months !in 1..MAX_FLAGGED_MONTHS) return ResponseEntity.badRequest().build()
+        val job = jobs.find(tenantId, id) ?: return ResponseEntity.notFound().build()
+        if (job.status == ScanStatus.FAILED) throw ScanFailedException(job.id, job.errorCode)
+        val finished = job.status == ScanStatus.COMPLETE || job.status == ScanStatus.PARTIAL
+        val shown = months ?: 1
+        val scan = adminLogReader.flaggedScan(tenantId, id)
+        val state = when {
+            !finished -> HygieneViewState.PENDING
+            scan == null -> HygieneViewState.NOT_RECORDED
+            scan.wholeLogUnread -> HygieneViewState.UNAVAILABLE
+            else -> HygieneViewState.READY
+        }
+        val incomplete = scan?.let { (it.unreadEvents + it.notReadableEvents).isNotEmpty() } ?: false
+        if (state != HygieneViewState.READY || scan == null) {
+            return ResponseEntity.ok(GoogleFlaggedDto(job.id, state, scan?.unavailableReason, shown, null, incomplete, emptyList()))
+        }
+        val windowStart = scan.windowStart(AdminLogGroup.GOOGLE_FLAGGED)
+        val from = scan.windowEnd.minus(Duration.ofDays(DAYS_PER_MONTH * shown)).let { if (it.isBefore(windowStart)) windowStart else it }
+        val emails = seats.emails(tenantId)
+        val rows = adminLogReader.flaggedView(tenantId, scan, from).mapNotNull { e ->
+            val seat = e.targetSeatId?.takeIf { e.targetKind == AdminLogTargetKind.SEAT }
+            val target = seat?.let(emails::get) ?: (e.details[AdminLogEvents.TARGET_EMAIL] as? String) ?: UNKNOWN_ACCOUNT
+            GoogleFlagged.sentence(e.name, target)?.let { GoogleFlaggedRowDto(e.occurredAt, e.occurredAt.atZone(tenant.timeZone).toLocalDate(), e.name, it, seat) }
+        }
+        return ResponseEntity.ok(GoogleFlaggedDto(job.id, state, null, shown, from.atZone(tenant.timeZone).toLocalDate(), incomplete, rows))
+    }
+
     /** Ruling 218: this scan's own recorded responses for one name, already redacted when they were recorded. */
     @GetMapping("/api/v1/scans/{id}/admin-log/evidence/{eventName}")
     fun evidence(@PathVariable id: UUID, @PathVariable eventName: String, http: HttpServletRequest): ResponseEntity<List<AdminLogEvidenceDto>> {
@@ -85,6 +126,10 @@ class AdminLogController(
     companion object {
         val RECENT: Duration = AdminLogTimeline.RECENT
         const val EVIDENCE_PREFIX = "activities.list admin "
+        /** Spec §4.3: "Show 6 months", what Google keeps of the sign-in log. */
+        const val MAX_FLAGGED_MONTHS = 6
+        private const val DAYS_PER_MONTH = 30L
+        private const val UNKNOWN_ACCOUNT = "an account Radar has no record of"
         private val HH_MM: java.time.format.DateTimeFormatter = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
     }
 }

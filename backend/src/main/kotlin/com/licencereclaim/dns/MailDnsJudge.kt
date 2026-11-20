@@ -104,12 +104,15 @@ object MailDnsJudge {
 
     private data class Dmarc(val status: DmarcStatus, val policy: String?, val foundAt: String?)
 
+    private val POLICIES = setOf("none", "quarantine", "reject")
+
     /**
      * Ruling 418: `_dmarc.{domain}`, then each parent while two labels remain, stopping at the first name with a DMARC record.
      * An unknown answer before any record makes the whole status unknown: the record may be at that very name.
      */
     private fun dmarc(domain: String, answers: (String, DnsType) -> DnsAnswer, details: MutableMap<String, Any>): Dmarc {
-        var labels = domain.trimEnd('.').split('.')
+        val start = domain.trimEnd('.')
+        var labels = start.split('.')
         while (labels.size >= 2) {
             val at = labels.joinToString(".")
             when (val answer = answers("_dmarc.$at", DnsType.TXT)) {
@@ -120,10 +123,15 @@ object MailDnsJudge {
                     if (records.isNotEmpty()) {
                         details["dmarc"] = records.take(2).map(::cut)
                         if (records.size > 1) return Dmarc(DmarcStatus.MULTIPLE, null, at)
-                        val policy = tags(records.single())["p"]?.lowercase()
-                        return when (policy) {
-                            "none" -> Dmarc(DmarcStatus.MONITOR, policy, at)
-                            "quarantine", "reject" -> Dmarc(DmarcStatus.ENFORCED, policy, at)
+                        val tags = tags(records.single())
+                        val p = tags["p"]?.lowercase()
+                        // Ruling 485 (RFC 7489 §6.3): a record found at a parent governs the domain by its sp=, else by its p=; a record
+                        // whose p= is no policy is invalid wherever it is found.
+                        val applied = if (at != start && "sp" in tags) tags["sp"]?.lowercase() else p
+                        return when {
+                            p !in POLICIES -> Dmarc(DmarcStatus.INVALID, null, at)
+                            applied == "none" -> Dmarc(DmarcStatus.MONITOR, applied, at)
+                            applied == "quarantine" || applied == "reject" -> Dmarc(DmarcStatus.ENFORCED, applied, at)
                             else -> Dmarc(DmarcStatus.INVALID, null, at)
                         }
                     }

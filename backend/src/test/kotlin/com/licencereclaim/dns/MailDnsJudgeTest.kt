@@ -96,6 +96,20 @@ class MailDnsJudgeTest {
     }
 
     @Test
+    fun `a DMARC record found at a parent applies its subdomain policy, sp, and p only when sp is absent`() {
+        fun atParent(txt: String) = MailDnsJudge.judge("mail.x.test", Answers(mapOf(("_dmarc.x.test" to DnsType.TXT) to records(txt))))
+            .let { Triple(it.dmarc, it.dmarcPolicy, it.gaps.filter { g -> g.name.startsWith("DMARC") }) }
+        assertThat(atParent("v=DMARC1; p=reject; sp=none")).isEqualTo(Triple(DmarcStatus.MONITOR, "none", emptyList<MailDnsGap>()))
+        assertThat(atParent("v=DMARC1; p=none; sp=quarantine")).isEqualTo(Triple(DmarcStatus.ENFORCED, "quarantine", emptyList<MailDnsGap>()))
+        assertThat(atParent("v=DMARC1; p=reject")).isEqualTo(Triple(DmarcStatus.ENFORCED, "reject", emptyList<MailDnsGap>()))
+        assertThat(atParent("v=DMARC1; p=reject; sp=bogus").first).describedAs("an sp that is no policy").isEqualTo(DmarcStatus.INVALID)
+        assertThat(atParent("v=DMARC1; sp=reject").first).describedAs("a record with no p is invalid wherever it is").isEqualTo(DmarcStatus.INVALID)
+        // At the domain itself sp is not its policy.
+        assertThat(judge(mapOf(("_dmarc.$domain" to DnsType.TXT) to records("v=DMARC1; p=reject; sp=none"))).let { it.dmarc to it.dmarcPolicy })
+            .isEqualTo(DmarcStatus.ENFORCED to "reject")
+    }
+
+    @Test
     fun `a SERVFAIL before any DMARC record is unknown, never none, and the parent is not taken for it`() {
         val answers = Answers(mapOf(
             ("_dmarc.mail.x.test" to DnsType.TXT) to servfail,

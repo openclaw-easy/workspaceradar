@@ -214,12 +214,15 @@ export function mailLines(d: MailDnsDto): MailLine[] {
   })();
   const dmarc: MailLine = (() => {
     const records = d.dmarcRecords;
-    const from = d.dmarcFoundAt ? `, from ${d.dmarcFoundAt}` : "";
+    // Ruling 485: a record found at a parent applies its sp= (else its p=) to the domain, so it is the parent's policy, not "p=".
+    const parent = d.dmarcFoundAt !== null && d.domain !== null && d.dmarcFoundAt !== d.domain;
+    const from = parent ? `, from the policy ${d.dmarcFoundAt} sets for its subdomains` : d.dmarcFoundAt ? `, from ${d.dmarcFoundAt}` : "";
+    const tag = parent ? "" : "p=";
     switch (d.dmarc) {
       case "ENFORCED":
-        return { key: "dmarc", text: `DMARC: enforced (p=${d.dmarcPolicy ?? "quarantine or reject"})${from}`, mark: null, records };
+        return { key: "dmarc", text: `DMARC: enforced (${tag}${d.dmarcPolicy ?? "quarantine or reject"})${from}`, mark: null, records };
       case "MONITOR":
-        return { key: "dmarc", text: `DMARC: monitoring only (p=none)${from}`, mark: null, records };
+        return { key: "dmarc", text: `DMARC: monitoring only (${tag}none)${from}`, mark: null, records };
       case "MULTIPLE":
         return { key: "dmarc", text: "DMARC: more than one record. Receivers ignore them all.", mark: "gap", records };
       case "INVALID":

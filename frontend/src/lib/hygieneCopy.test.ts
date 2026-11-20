@@ -142,6 +142,17 @@ describe("the mail authentication card's lines", () => {
     expect(mailLines(dns({ dkim: "EMPTY_KEY" }))[3].text).toMatch(/revoked/);
   });
 
+  it("names a parent's policy as the parent's, never as the domain's own p=", () => {
+    const sub = { domain: "mail.example.com", dmarcFoundAt: "example.com" };
+    expect(mailLines(dns({ ...sub, dmarc: "ENFORCED", dmarcPolicy: "reject" }))[2].text).toBe(
+      "DMARC: enforced (reject), from the policy example.com sets for its subdomains",
+    );
+    expect(mailLines(dns({ ...sub, dmarc: "MONITOR", dmarcPolicy: "none" }))[2].text).toBe(
+      "DMARC: monitoring only (none), from the policy example.com sets for its subdomains",
+    );
+    expect(mailLines(dns({ dmarc: "ENFORCED", dmarcPolicy: "reject", dmarcFoundAt: "example.com" }))[2].text).toBe("DMARC: enforced (p=reject), from example.com");
+  });
+
   it("never reads an unknown status as fine", () => {
     const lines = mailLines(dns({ mx: "UNKNOWN", spf: "UNKNOWN", dmarc: "UNKNOWN", dkim: "UNKNOWN" }));
     expect(lines.map((l) => l.text)).toEqual([

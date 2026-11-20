@@ -14,7 +14,11 @@ import java.util.UUID
  */
 enum class SettingsAuditState { OFFER, WAITING, READ, PARTIAL, REFUSED, FAILED, NO_OU_ACCESS }
 
-/** One unit's row of a check: only units holding an active seat; the empty ones are counted in [SettingCheckDto.emptyUnits]. */
+/**
+ * One unit's row of a check: only units holding an active seat; the empty ones are counted in [SettingCheckDto.emptyUnits].
+ * [activeUsers] places the scan's active seats by their org unit path as the Directory gives it today (the only place a
+ * user's unit is kept), so an older scan's counts follow people who have since moved.
+ */
 data class SettingRowDto(
     val path: String,
     val activeUsers: Int,
@@ -82,7 +86,7 @@ data class RolesDto(
     val message: String?,
     val jobId: UUID?,
     val assignments: List<RoleAssignmentDto>,
-    /** Assignments that name a group (ruling 530: the group itself is not stored, so groups are not counted apart). */
-    val groupAssignments: Int,
+    /** Distinct groups holding a role on this scan (ruling 540); no group is named. */
+    val groupCount: Int,
     val grantUrl: String?,
 )

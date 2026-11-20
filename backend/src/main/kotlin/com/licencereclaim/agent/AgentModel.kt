@@ -50,6 +50,19 @@ enum class FindingKind {
 enum class SubjectType { SEAT, DOMAIN }
 enum class AdminState { OPEN, SNOOZED, IGNORED }
 
+/**
+ * Ruling 542 (review fix 6): with the security reads turned off for a tenant, its settings findings and their reviews are
+ * neither resolved nor shown: they stay as they were, out of Home, the lists and the briefing, and come back as they stand if
+ * the reads are turned on again.
+ */
+object SettingsVisibility {
+    fun findings(list: List<Finding>, securityReads: Boolean): List<Finding> =
+        if (securityReads) list else list.filter { it.kind !in FindingKind.SETTINGS_KINDS }
+
+    fun proposals(list: List<Proposal>, securityReads: Boolean): List<Proposal> =
+        if (securityReads) list else list.filter { ProposalKey.about(it.key) !in FindingKind.SETTINGS_KINDS }
+}
+
 /** Stable identity of a situation across scans (spec §2.1). */
 object FindingKey {
     fun of(kind: FindingKind, subjectId: UUID?, skuId: String?): String =
@@ -114,6 +127,10 @@ enum class ProposalDecision { DECLINE, SNOOZE, DONE, APPROVE }
 object ProposalKey {
     fun of(kind: ProposalKind, subjectId: UUID?, skuId: String?, about: FindingKind? = null): String =
         listOf(kind.name, subjectId?.toString() ?: "domain", skuId ?: "", about?.name ?: "").joinToString("|")
+
+    /** The finding kind a REVIEW's key is about; null for any other key or an unknown name. */
+    fun about(key: String): FindingKind? =
+        key.split('|').takeIf { it.size == 4 }?.get(3)?.takeIf { it.isNotEmpty() }?.let { name -> FindingKind.entries.firstOrNull { it.name == name } }
 
     /** The licence a release's key names; null for any other key. */
     fun releasedSku(key: String): String? =

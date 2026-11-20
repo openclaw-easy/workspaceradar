@@ -256,8 +256,7 @@ class OAuthController(
 
     private fun finishGrant(grant: GrantMark, sessionTenant: UUID?, code: String?, error: String?, verifier: String?, response: HttpServletResponse) {
         // Back where the grant was asked for, like a success: the proposal it was for can try again from there.
-        val separator = if ("?" in grant.returnPath) "&" else "?"
-        fun refuse(reason: String) = response.sendRedirect("${grant.returnPath}${separator}grant_error=$reason")
+        fun refuse(reason: String) = response.sendRedirect(withQuery(grant.returnPath, "grant_error=$reason"))
         if (error != null) { log.info("grant: admin did not complete consent"); return refuse("cancelled") }
         if (verifier == null || code == null || sessionTenant != grant.tenantId) {
             log.warn("grant callback rejected: state mismatch, missing code or another session")
@@ -274,7 +273,7 @@ class OAuthController(
             GrantResult.PARTIAL -> return refuse("partial")
             GrantResult.EXTENDED -> Unit
         }
-        response.sendRedirect("${grant.returnPath}${separator}granted=1")
+        response.sendRedirect(withQuery(grant.returnPath, "granted=1"))
     }
 
     private fun refuse(response: HttpServletResponse, reason: ConnectError, funnel: FunnelMark?) {
@@ -341,6 +340,22 @@ class OAuthController(
     }
 
     companion object {
+        /**
+         * Ruling 543: [param] added to [path]'s query, before its fragment (a `?` after `#` belongs to the fragment, where the
+         * page would never see it), joined to a query already there.
+         */
+        fun withQuery(path: String, param: String): String {
+            val hash = path.indexOf('#')
+            val base = if (hash < 0) path else path.substring(0, hash)
+            val fragment = if (hash < 0) "" else path.substring(hash)
+            val joined = when {
+                !base.contains('?') -> "$base?$param"
+                base.endsWith("?") || base.endsWith("&") -> "$base$param"
+                else -> "$base&$param"
+            }
+            return joined + fragment
+        }
+
         /** A [PendingConnects]: each started Connect's state and PKCE verifier. */
         const val PENDING_CONNECTS_ATTRIBUTE = "oauth_pending_connects"
         const val TENANT_ATTRIBUTE = "tenantId"

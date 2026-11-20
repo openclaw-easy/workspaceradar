@@ -56,7 +56,8 @@ create table setting_verdict (
 create index setting_verdict_tenant_idx on setting_verdict (tenant_id);
 
 -- Every admin role assignment as this scan read it. seat_id only for a USER assignment matched to a seat; scope_org_unit_id
--- null is the whole domain. super_admin_role/system_role null: roles.list did not name the role.
+-- null is the whole domain. super_admin_role/system_role null: roles.list did not name the role. group_ordinal numbers the
+-- distinct groups within this scan only (1, 2, ...), so groups can be counted; it is never Google's group id nor derived from it.
 create table role_assignment_seen (
     tenant_id          uuid        not null references tenant(id) on delete cascade,
     scan_job_id        uuid        not null,
@@ -69,9 +70,11 @@ create table role_assignment_seen (
     scope_org_unit_id  text,
     conditional        boolean     not null,
     expires_at         timestamptz,
+    group_ordinal      int,
     primary key (scan_job_id, assignment_id),
     constraint role_assignment_seen_name_ck check (char_length(role_name) <= 100),
     constraint role_assignment_seen_kind_ck check (assignee_kind in ('SEAT', 'GROUP', 'UNMATCHED')),
+    constraint role_assignment_seen_group_ck check ((assignee_kind = 'GROUP') = (group_ordinal is not null) and (group_ordinal is null or group_ordinal > 0)),
     foreign key (tenant_id, scan_job_id) references scan_job (tenant_id, id) on delete cascade,
     foreign key (tenant_id, seat_id) references seat (tenant_id, id) on delete set null (seat_id)
 );

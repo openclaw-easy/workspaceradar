@@ -91,7 +91,7 @@ class SettingsFindingsTest {
         assertThat(market["orgUnits"]).describedAs("an empty unit harms nobody").isEqualTo(listOf(mapOf("path" to "/Leavers", "activeUsers" to 1, "viaException" to false)))
         assertThat(found.single { it.kind == FindingKind.SETTING_MAIL_APPS_UNUSED }.details)
             .containsEntry("days", 90).containsEntry("orgUnits", listOf(mapOf("path" to "/Leavers", "activeUsers" to 1, "viaException" to false, "protocols" to listOf("IMAP"))))
-        assertThat(found.single { it.kind == FindingKind.ADMIN_ROLE_VIA_GROUP }.details).containsEntry("assignments", 1).containsEntry("roleNames", listOf("User Management Admin"))
+        assertThat(found.single { it.kind == FindingKind.ADMIN_ROLE_VIA_GROUP }.details).containsEntry("assignments", 1).containsEntry("groups", 1).containsEntry("roleNames", listOf("User Management Admin"))
     }
 
     @Test
@@ -164,7 +164,7 @@ class SettingsFindingsTest {
             "People in /Leavers can install any Google Workspace Marketplace app. Allowing only the apps you list keeps unknown apps from reaching your domain's data.",
         )
         assertThat(reviews.getValue(FindingKind.ADMIN_ROLE_VIA_GROUP).let { it.explanation to it.reviewUrl }).isEqualTo(
-            "1 admin role assignment names a group, not a person (User Management Admin). Anyone added to that group becomes an admin without an admin role appearing on their account. " +
+            "1 group holds admin roles (User Management Admin). Anyone added to that group becomes an admin without an admin role appearing on their account. " +
                 "Open the role in the Admin console to see which group." to ProposalRules.CONSOLE_ROLES,
         )
         assertThat(PolicySettings.CHECKS.map { it.consoleUrl }).describedAs("ruling 387: no deep link was confirmed live").containsOnly(console)
@@ -184,6 +184,15 @@ class SettingsFindingsTest {
     }
 
     @Test
+    fun `groups are counted exactly within the scan, two roles of one group as one (ruling 540)`() {
+        fun g(id: String, role: String, ordinal: Int?) = RoleAssignmentRow(id, role, false, true, AssigneeKind.GROUP, null, null, false, null, ordinal)
+        val roles = listOf(g("a1", "Groups Admin", 1), g("a2", "User Management Admin", 1), g("a3", "Help Desk Admin", 2), g("a4", "Help Desk Admin", null))
+        val f = settingsOnly(inputs(facts(emptyList(), roles = roles))).single { it.kind == FindingKind.ADMIN_ROLE_VIA_GROUP }
+        assertThat(f.details).containsEntry("groups", 3).containsEntry("assignments", 4)
+        assertThat(ProposalText.settings(finding(f))).startsWith("3 groups hold admin roles (Groups Admin, Help Desk Admin, User Management Admin).")
+    }
+
+    @Test
     fun `the unit list reads naturally and counts what it does not name`() {
         fun u(p: String, ex: Boolean = false) = ProposalText.Unit(p, 1, ex)
         assertThat(ProposalText.ous(listOf(u("/A")))).isEqualTo("/A")
@@ -198,8 +207,9 @@ class SettingsFindingsTest {
             "IMAP is on in /A, but nobody there used a mail app with it in the last 30 days. POP is on in /B, but nobody there used a mail app with it in the last 30 days. " +
                 "The same holds in 1 more unit. Turning each off removes a way to reach those mailboxes that nobody uses.",
         )
-        assertThat(ProposalText.adminRoleViaGroup(2, listOf("Groups Admin", "User Management Admin"))).startsWith(
-            "2 admin role assignments name a group, not a person (Groups Admin, User Management Admin). Anyone added to such a group becomes an admin",
+        assertThat(ProposalText.adminRoleViaGroup(2, listOf("Groups Admin", "User Management Admin"))).isEqualTo(
+            "2 groups hold admin roles (Groups Admin, User Management Admin). Anyone added to those groups becomes an admin without an admin role " +
+                "appearing on their account. Open the role in the Admin console to see which group.",
         )
     }
 

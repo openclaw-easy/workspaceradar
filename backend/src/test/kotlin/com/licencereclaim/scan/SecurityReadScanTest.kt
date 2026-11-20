@@ -65,15 +65,42 @@ class SecurityReadScanTest : PostgresTestBase() {
     @Autowired lateinit var adminLogStage: AdminLogStage
     @Autowired lateinit var recompute: SavingsRecomputeService
     @Autowired lateinit var securityReadStage: SecurityReadStage
+    @Autowired lateinit var springOrchestrator: ScanOrchestrator
+    @Autowired lateinit var forwarding: com.licencereclaim.persistence.ForwardingRepository
+    @Autowired lateinit var agentProps: com.licencereclaim.agent.AgentProperties
 
     private val followUps = CopyOnWriteArrayList<UUID>()
 
-    private fun orchestrator() = ScanOrchestrator(
+    private fun orchestrator(stage: SecurityReadStage = securityReadStage) = ScanOrchestrator(
         tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage,
         org.springframework.core.task.SyncTaskExecutor(), org.springframework.core.task.SyncTaskExecutor(),
-        failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, addOnStage, adminLogStage, recompute, securityReadStage,
+        failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, addOnStage, adminLogStage, recompute, stage,
         Duration.ofSeconds(60), followUps = GrantScanStarter { followUps += it; null },
     )
+
+    @Test
+    fun `Spring hands the orchestrator the real grant scan starter, lazily (review fix 8)`() {
+        val field = ScanOrchestrator::class.java.getDeclaredField("followUps").apply { isAccessible = true }
+        val starter = field.get(springOrchestrator)
+        assertThat(starter).isNotSameAs(GrantScanStarter.NONE)
+        assertThat(starter.toString()).describedAs("the lazy proxy's target").contains("ScanStarter")
+    }
+
+    @Test
+    fun `with the gate off the security stage is never entered, so no scope is read and no heartbeat spent (review fix 8)`() {
+        seedPrices()
+        val creds = org.mockito.Mockito.mock(CredentialRepository::class.java)
+        val off = SecurityReadStage(repo, com.licencereclaim.config.FeatureGates(agentProps, securityReadsEnabled = false), creds, forwarding)
+        val t = tenant(OAuthScopes.SENSITIVE + OAuthScopes.SECURITY_READ)
+        val fixture = FixtureDomain.clientWithSecurityReads()
+        val counted = OldToken(fixture) {}
+        val job = orchestrator(off).runNow(t, FixtureDomain.THRESHOLD_DAYS, counted, FixtureDomain.TODAY)
+        assertThat(job.status).isIn(ScanStatus.COMPLETE, ScanStatus.PARTIAL)
+        org.mockito.Mockito.verifyNoInteractions(creds)
+        assertThat(counted.securityCalls.get()).isZero()
+        assertThat(repo.forScan(t, job.id)).isNull()
+        assertThat(followUps).isEmpty()
+    }
 
     private fun tenant(scopes: List<String>): UUID {
         val t = tenants.create("C-sec-preview", "${UUID.randomUUID()}.test")

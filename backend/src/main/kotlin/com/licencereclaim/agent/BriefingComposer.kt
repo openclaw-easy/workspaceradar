@@ -56,6 +56,7 @@ class BriefingComposer(
     private val contexts: ProposalContexts,
     private val adminLogs: AdminLogReader,
     private val clock: Clock = Clock.systemUTC(),
+    private val gates: com.licencereclaim.config.FeatureGates = com.licencereclaim.config.FeatureGates(props),
 ) {
     private val tokens by lazy { AgentTokens(props.linkKey) }
 
@@ -192,7 +193,8 @@ class BriefingComposer(
         val summary = reading.summary ?: return null
         val now = clock.instant()
         val today = now.atZone(tenant.timeZone).toLocalDate()
-        val open = proposals.open(tenant.id, now, today)
+        val shown = gates.securityReads(tenant)
+        val open = SettingsVisibility.proposals(proposals.open(tenant.id, now, today), shown)
         return BriefingInputs(
             primaryDomain = tenant.primaryDomain,
             planType = tenant.planType,
@@ -202,11 +204,11 @@ class BriefingComposer(
             thresholdDays = job.thresholdDays,
             zone = tenant.timeZone,
             // Unresolved only: the facts' ignored-idle count trusts that.
-            openFindings = findings.open(tenant.id),
+            openFindings = SettingsVisibility.findings(findings.open(tenant.id), shown),
             openProposals = open,
             addOnReleaseIds = addOnIds(tenant.id, open),
             skuNames = results.skuNames(tenant.id, job.id),
-            createdThisScan = findings.createdByScan(tenant.id, job.id),
+            createdThisScan = SettingsVisibility.findings(findings.createdByScan(tenant.id, job.id), shown),
             // Only when the latest change ends at this very scan: otherwise it is not "what just changed".
             latestChange = history.history(tenant.id).latestChange?.takeIf { it.to.jobId == job.id },
             today = today,

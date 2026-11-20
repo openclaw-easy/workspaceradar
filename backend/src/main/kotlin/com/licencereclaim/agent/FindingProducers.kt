@@ -242,7 +242,7 @@ object FindingProducers {
         if (s.view.scan.roles == com.licencereclaim.persistence.SecurityReadStatus.READ) {
             val groups = RoleText.groupAssignments(s.view.roles)
             if (groups.isNotEmpty()) {
-                add(FindingKind.ADMIN_ROLE_VIA_GROUP, mapOf("roleNames" to groups.map { it.roleName }.distinct().sorted(), "assignments" to groups.size))
+                add(FindingKind.ADMIN_ROLE_VIA_GROUP, mapOf("roleNames" to groups.map { it.roleName }.distinct().sorted(), "assignments" to groups.size, "groups" to RoleText.groupCount(s.view.roles)))
             }
         }
     }

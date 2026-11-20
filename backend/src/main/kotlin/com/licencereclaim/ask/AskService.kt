@@ -187,10 +187,23 @@ class AskService(
                 val scan = hygiene.scan(t, j)
                 val open = findings.open(t)
                 // Ruling 510: WHO_ADMINS names the roles only when the security reads are on for the tenant and the roles were read.
-                val roles = if (q == AskQuestion.WHO_ADMINS && gates.securityReads(tenant)) securityReads.roles(t, j)?.takeIf { it.read } else null
+                // Review fix 5: optional to the answer; a failure reading them is "not read", and the answer is as without them.
+                val roles = if (q == AskQuestion.WHO_ADMINS && gates.securityReads(tenant)) {
+                    try {
+                        securityReads.roles(t, j)?.takeIf { it.read }
+                    } catch (e: Exception) {
+                        log.warn("ask WHO_ADMINS: roles could not be read for tenant {}: {}", t, e.javaClass.simpleName)
+                        null
+                    }
+                } else null
                 val inputs = HygieneInputs(
                     scan, if (scan?.fetched == true) hygiene.seats(t, j) else emptyList(), seats.emails(t), open, openProposals(open), reconciled(open),
-                    roles?.let { r -> AdminRolesRead(RoleText.bySeat(r.rows, r.pathByUnit, tenant.timeZone), RoleText.groupAssignments(r.rows).size) },
+                    roles?.let { r ->
+                        AdminRolesRead(
+                            RoleText.bySeat(r.rows, r.pathByUnit, tenant.timeZone), RoleText.groupCount(r.rows),
+                            r.rows.filter { it.superAdminRole == true }.mapNotNull { it.seatId }.toSet(),
+                        )
+                    },
                 )
                 if (q == AskQuestion.ADMINS_NO_2SV) SecurityAnswers.adminsNo2sv(s, inputs) else SecurityAnswers.whoAdmins(s, inputs)
             }

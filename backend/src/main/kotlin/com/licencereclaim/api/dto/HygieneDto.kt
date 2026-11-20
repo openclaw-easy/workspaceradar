@@ -33,7 +33,8 @@ data class SeatHygieneDto(
     /**
      * Settings audit spec §2: the account's admin roles as described ("Help Desk Admin for /Sales, until 4 December 2026"), only
      * when the security reads are on and the roles were read on this scan; null otherwise, never "no role". Only adds: [admin]
-     * stays the Directory's answer (ruling 391).
+     * stays the Directory's answer (ruling 391). An empty list on an account the Directory flags as an admin means no role
+     * assigned to the account itself was read (it may hold one through a group), never that it holds none.
      */
     val roleNames: List<String>? = null,
 )

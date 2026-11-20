@@ -79,6 +79,11 @@ class CredentialRepository(private val jdbc: JdbcClient, private val cipher: Tok
     }
 
     /** The scopes Google granted this tenant's credential, as stored at connect or by an incremental grant. */
+    /** When the credential (its scopes or token) was last stored; null without one. */
+    fun updatedAt(tenantId: UUID): java.time.Instant? =
+        jdbc.sql("select updated_at from oauth_credential where tenant_id = ?").param(tenantId)
+            .query { rs, _ -> rs.getTimestamp("updated_at").toInstant() }.optional().orElse(null)
+
     fun grantedScopes(tenantId: UUID): List<String> =
         jdbc.sql("select granted_scopes from oauth_credential where tenant_id = ?").param(tenantId)
             .query { rs, _ -> (rs.getArray("granted_scopes").array as Array<*>).map { it as String } }.optional().orElse(emptyList())

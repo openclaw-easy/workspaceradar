@@ -85,12 +85,12 @@ class SecurityReadRepository(private val jdbc: JdbcClient, private val jdbcTempl
         if (assignments.isNotEmpty()) {
             jdbcTemplate.batchUpdate(
                 """insert into role_assignment_seen (tenant_id, scan_job_id, assignment_id, role_name, super_admin_role, system_role, assignee_kind,
-                                                     seat_id, scope_org_unit_id, conditional, expires_at)
-                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                                     seat_id, scope_org_unit_id, conditional, expires_at, group_ordinal)
+                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 assignments.map {
                     arrayOf<Any?>(
                         tenantId, jobId, it.assignmentId, it.roleName.take(MAX_ROLE_NAME), it.superAdminRole, it.systemRole, it.assigneeKind.name,
-                        it.seatId, it.scopeOrgUnitId, it.conditional, it.expiresAt?.let(Timestamp::from),
+                        it.seatId, it.scopeOrgUnitId, it.conditional, it.expiresAt?.let(Timestamp::from), it.groupOrdinal,
                     )
                 },
             )
@@ -122,13 +122,14 @@ class SecurityReadRepository(private val jdbc: JdbcClient, private val jdbcTempl
             )
         }.list()
         val roles = jdbc.sql(
-            """select assignment_id, role_name, super_admin_role, system_role, assignee_kind, seat_id, scope_org_unit_id, conditional, expires_at
+            """select assignment_id, role_name, super_admin_role, system_role, assignee_kind, seat_id, scope_org_unit_id, conditional, expires_at, group_ordinal
                from role_assignment_seen where tenant_id = ? and scan_job_id = ? order by role_name, assignment_id""",
         ).params(tenantId, jobId).query { rs, _ ->
             RoleAssignmentRow(
                 rs.getString("assignment_id"), rs.getString("role_name"), rs.getObject("super_admin_role") as Boolean?,
                 rs.getObject("system_role") as Boolean?, AssigneeKind.valueOf(rs.getString("assignee_kind")), rs.getObject("seat_id", UUID::class.java),
                 rs.getString("scope_org_unit_id"), rs.getBoolean("conditional"), rs.getTimestamp("expires_at")?.toInstant(),
+                rs.getObject("group_ordinal") as Int?,
             )
         }.list()
         return SecurityReadView(scan, units, verdicts, roles)
@@ -144,7 +145,7 @@ class SecurityReadRepository(private val jdbc: JdbcClient, private val jdbcTempl
         val paths = mutableMapOf<String, String>()
         val rows = jdbc.sql(
             """select r.assignment_id, r.role_name, r.super_admin_role, r.system_role, r.assignee_kind, r.seat_id, r.scope_org_unit_id,
-                      r.conditional, r.expires_at, u.path as scope_path
+                      r.conditional, r.expires_at, r.group_ordinal, u.path as scope_path
                from role_assignment_seen r
                left join org_unit_seen u on u.tenant_id = r.tenant_id and u.scan_job_id = r.scan_job_id and u.org_unit_id = r.scope_org_unit_id
                where r.tenant_id = ? and r.scan_job_id = ? order by r.role_name, r.assignment_id""",
@@ -154,6 +155,7 @@ class SecurityReadRepository(private val jdbc: JdbcClient, private val jdbcTempl
                 rs.getString("assignment_id"), rs.getString("role_name"), rs.getObject("super_admin_role") as Boolean?,
                 rs.getObject("system_role") as Boolean?, AssigneeKind.valueOf(rs.getString("assignee_kind")), rs.getObject("seat_id", UUID::class.java),
                 rs.getString("scope_org_unit_id"), rs.getBoolean("conditional"), rs.getTimestamp("expires_at")?.toInstant(),
+                rs.getObject("group_ordinal") as Int?,
             )
         }.list()
         return SecurityRolesRead(status, rows, paths)

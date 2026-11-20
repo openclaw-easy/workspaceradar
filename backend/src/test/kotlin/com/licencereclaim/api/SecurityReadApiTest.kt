@@ -147,7 +147,7 @@ class SecurityReadApiTest : PostgresTestBase() {
 
         val roles = json(t, "/api/v1/security/roles?jobId=$job")
         assertThat(roles["state"].asText()).isEqualTo("READ")
-        assertThat(roles["groupAssignments"].asInt()).isEqualTo(1)
+        assertThat(roles["groupCount"].asInt()).isEqualTo(1)
         assertThat(roles["assignments"].map { it["description"].asText() to it["assignee"].asText() }).containsExactly(
             "Super Admin" to "${FixtureDomain.securityRoles.assignments.first().assignedTo}@fixture.example",
             "User Management Admin for /Sales" to "a group",
@@ -159,7 +159,7 @@ class SecurityReadApiTest : PostgresTestBase() {
         assertThat(first["roleNames"].map { it.asText() }).containsExactly("Super Admin")
 
         val who = ask.answer(tenants.find(t)!!, jobs.find(t, job)!!, AskQuestion.WHO_ADMINS)
-        assertThat(who.notes).contains("1 admin role assignment names a group: everyone in that group is an admin, and Radar cannot see who that is.")
+        assertThat(who.notes).contains("1 group holds an admin role: everyone in it is an admin, and Radar cannot see who that is.")
     }
 
     @Test
@@ -183,7 +183,13 @@ class SecurityReadApiTest : PostgresTestBase() {
         val w = json(offer, "/api/v1/security/settings")
         assertThat(w["state"].asText() to w["message"].asText()).isEqualTo("WAITING" to "Radar reads your settings on your next scan.")
         assertThat(w["grantUrl"].isNull).isTrue()
-        jdbc.sql("insert into scan_job (id, tenant_id, status, threshold_days) values (?, ?, 'QUEUED', 90)").params(UUID.randomUUID(), offer).update()
+        // A scan that began before the grant cannot read it; the one it asks for afterwards will (billing off here: no free-scan limit).
+        val early = UUID.randomUUID()
+        jdbc.sql("insert into scan_job (id, tenant_id, status, threshold_days, started_at) values (?, ?, 'QUEUED', 90, now() - interval '1 hour')").params(early, offer).update()
+        assertThat(json(offer, "/api/v1/security/settings?jobId=$offerJob")["message"].asText()).isEqualTo("Radar reads your settings once this scan has finished.")
+        assertThat(json(offer, "/api/v1/security/roles?jobId=$offerJob")["message"].asText()).isEqualTo("Radar reads your admin roles once this scan has finished.")
+        // One that began after the scopes were stored reads them itself.
+        jdbc.sql("update scan_job set started_at = now() + interval '1 hour' where id = ?").param(early).update()
         assertThat(json(offer, "/api/v1/security/settings?jobId=$offerJob")["message"].asText()).isEqualTo("Radar reads your settings on the scan now running.")
 
         fun stateOf(client: GoogleWorkspaceClient, scopes: List<String> = allScopes): JsonNode {
@@ -203,10 +209,16 @@ class SecurityReadApiTest : PostgresTestBase() {
         assertThat(failed["state"].asText() to failed["message"].asText())
             .isEqualTo("FAILED" to "Radar could not read your settings on this scan. That does not mean they are fine.")
         assertThat(failed["checks"]).isEmpty()
-        val noUnits = stateOf(FixtureDomain.clientWithSecurityReads(orgUnits = OrgUnitListing.unavailable("PERMISSION_DENIED")))
+        val noUnits = stateOf(fixture, OAuthScopes.SENSITIVE + OAuthScopes.POLICIES_READ + OAuthScopes.ROLES_READ)
         assertThat(noUnits["state"].asText() to noUnits["message"].asText())
             .isEqualTo("NO_OU_ACCESS" to "Radar needs to see your organisational units to tell which setting applies where.")
         assertThat(noUnits["grantUrl"].asText()).describedAs("grant again").contains("feature=SECURITY_READ")
+        // Review fix 3: org units refused or failed are said as such, with no grant to offer.
+        val unitsRefused = stateOf(FixtureDomain.clientWithSecurityReads(orgUnits = OrgUnitListing.unavailable("PERMISSION_DENIED")))
+        assertThat(unitsRefused["state"].asText()).isEqualTo("REFUSED")
+        assertThat(unitsRefused["grantUrl"].isNull).isTrue()
+        val unitsFailed = stateOf(FixtureDomain.clientWithSecurityReads(orgUnits = OrgUnitListing.unavailable("TRANSIENT_ERROR")))
+        assertThat(unitsFailed["state"].asText() to unitsFailed["grantUrl"].isNull).isEqualTo("FAILED" to true)
         val partial = stateOf(object : GoogleWorkspaceClient by fixture {
             override fun getPolicies(types: List<String>, budget: java.time.Duration): PolicyListing {
                 val full = fixture.getPolicies(types, budget)
@@ -238,6 +250,50 @@ class SecurityReadApiTest : PostgresTestBase() {
         // The off tenant's hygiene names no roles: nothing was read.
         val hygiene = json(off, "/api/v1/scans/$offJob/hygiene")
         assertThat(hygiene["seats"]).allSatisfy { assertThat(it["roleNames"].isNull).isTrue() }
+    }
+
+    @Test
+    fun `with the reads off for a tenant its settings findings and reviews are kept but not shown (review fix 6, ruling 542)`() {
+        val off = tenant(customerId = "C-sec-not-previewed")
+        val job = scan(off)
+        val candidate = com.licencereclaim.agent.FindingCandidate(
+            FindingKind.SETTING_DRIVE_PUBLIC_LINKS, com.licencereclaim.agent.SubjectType.DOMAIN, null, null, null, null, null,
+            com.licencereclaim.dormancy.Confidence.HIGH, mapOf("orgUnits" to listOf(mapOf("path" to "/", "activeUsers" to 3, "viaException" to false)), "moreUnits" to 0),
+        )
+        val now = java.time.Instant.now()
+        findings.reconcile(off, job, now, listOf(candidate), emptySet())
+        val f = findings.open(off).single { it.kind == FindingKind.SETTING_DRIVE_PUBLIC_LINKS }
+        val review = com.licencereclaim.agent.ProposalCandidate(
+            ProposalKind.REVIEW, com.licencereclaim.agent.SubjectType.DOMAIN, null, null, listOf(f.id), null, null, null,
+            com.licencereclaim.agent.Realisable.NONE, "Files in the top-level organisational unit can be shared.", "https://admin.google.com/", FindingKind.SETTING_DRIVE_PUBLIC_LINKS,
+        )
+        proposals.insertAll(off, listOf(review), now, now.plusSeconds(86_400))
+
+        val listed = json(off, "/api/v1/agent/findings?kind=SETTING_DRIVE_PUBLIC_LINKS")
+        assertThat(listed).isEmpty()
+        val stored = proposals.open(off, now, java.time.LocalDate.now()).single { f.id in it.findingIds }
+        assertThat(json(off, "/api/v1/agent/proposals?size=200").map { it["id"].asText() }).doesNotContain(stored.id.toString())
+        assertThat(json(off, "/api/v1/agent/home")["proposals"]?.map { it["id"].asText() }.orEmpty()).doesNotContain(stored.id.toString())
+        // Not resolved: the next scan still cannot see it, and it comes back as it stands if the reads are turned on.
+        scan(off)
+        assertThat(findings.open(off).map { it.id }).contains(f.id)
+        assertThat(com.licencereclaim.agent.SettingsVisibility.findings(findings.open(off), securityReads = true).map { it.id }).contains(f.id)
+    }
+
+    @Test
+    fun `the waiting sentence promises the running scan only when it began after the grant (review fix 1)`() {
+        val job = com.licencereclaim.persistence.ScanJob(
+            id = UUID.randomUUID(), tenantId = UUID.randomUUID(), status = com.licencereclaim.persistence.ScanStatus.QUEUED, usageSnapshotDate = null,
+            thresholdDays = 90, errorCode = null, seatCount = null, committedMonthlyMinor = null, unpricedSeatCount = null, sampledDates = null,
+            fetchedDates = null, startedAt = java.time.Instant.parse("2026-11-20T10:00:00Z"),
+        )
+        fun say(running: com.licencereclaim.persistence.ScanJob?, stored: String?, followUp: Boolean) =
+            SecurityReadController.waitingSentence("Radar", "settings", running, stored?.let(java.time.Instant::parse), followUp)
+        assertThat(say(null, "2026-11-20T09:00:00Z", true)).isEqualTo("Radar reads your settings on your next scan.")
+        assertThat(say(job, "2026-11-20T09:00:00Z", false)).isEqualTo("Radar reads your settings on the scan now running.")
+        assertThat(say(job, "2026-11-20T10:30:00Z", true)).isEqualTo("Radar reads your settings once this scan has finished.")
+        assertThat(say(job, "2026-11-20T10:30:00Z", false)).describedAs("the free scan is this one").isEqualTo("Radar reads your settings on your next scan.")
+        assertThat(say(job, null, false)).isEqualTo("Radar reads your settings on your next scan.")
     }
 
     private fun com.licencereclaim.agent.Proposal.about(): FindingKind? = key.split('|').getOrNull(3)?.takeIf { it.isNotEmpty() }?.let(FindingKind::valueOf)

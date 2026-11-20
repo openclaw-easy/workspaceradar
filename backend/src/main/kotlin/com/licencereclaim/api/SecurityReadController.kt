@@ -55,6 +55,7 @@ class SecurityReadController(
     private val results: ScanResultRepository,
     private val proposals: ProposalRepository,
     private val agent: AgentProperties,
+    private val billing: com.licencereclaim.billing.BillingService,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val name: String get() = agent.agentName.ifBlank { DEFAULT_NAME }
@@ -75,13 +76,16 @@ class SecurityReadController(
             settings == SecurityReadStatus.READ -> SettingsAuditState.READ
             settings == SecurityReadStatus.PARTIAL -> SettingsAuditState.PARTIAL
             settings == SecurityReadStatus.PERMISSION_DENIED -> SettingsAuditState.REFUSED
-            view.scan.orgUnits != SecurityReadStatus.READ -> SettingsAuditState.NO_OU_ACCESS
+            // Review fix 3: "grant again" only when the org units were not granted; refused or failed reads say so instead.
+            view.scan.orgUnits == SecurityReadStatus.NOT_GRANTED || view.scan.orgUnits == SecurityReadStatus.NOT_ENABLED ->
+                if (OAuthScopes.holds(granted, OAuthScopes.ORG_UNITS_READ)) SettingsAuditState.WAITING else SettingsAuditState.NO_OU_ACCESS
+            view.scan.orgUnits == SecurityReadStatus.PERMISSION_DENIED -> SettingsAuditState.REFUSED
             else -> SettingsAuditState.FAILED
         }
         val message = when (state) {
             SettingsAuditState.OFFER -> offer()
             // Copy 7 of the Batch 1 review: "the scan now running" only while one runs; a free tenant's next scan may be a while.
-            SettingsAuditState.WAITING -> if (jobs.inFlight(tenant.id) != null) waitingRunning() else waitingNext()
+            SettingsAuditState.WAITING -> waiting(tenant, "settings")
             SettingsAuditState.READ, SettingsAuditState.PARTIAL -> null
             SettingsAuditState.REFUSED -> refused(credentials.adminEmail(tenant.id))
             SettingsAuditState.FAILED -> failed()
@@ -132,7 +136,7 @@ class SecurityReadController(
         }
         val message = when (state) {
             RolesState.OFFER -> offer()
-            RolesState.WAITING -> if (jobs.inFlight(tenant.id) != null) waitingRunning() else waitingNext()
+            RolesState.WAITING -> waiting(tenant, "admin roles")
             RolesState.READ -> null
             RolesState.REFUSED -> rolesRefused()
             RolesState.FAILED -> rolesFailed()
@@ -157,7 +161,7 @@ class SecurityReadController(
             )
         }.sortedWith(compareBy<RoleAssignmentDto> { if (it.superAdmin == true) 0 else 1 }.thenBy { it.roleName }.thenBy { it.assignee })
         val grant = (!OAuthScopes.holds(granted, OAuthScopes.ROLES_READ)).takeIf { it }?.let { GRANT_URL }
-        return ResponseEntity.ok(RolesDto(state, message, job?.id, assignments, RoleText.groupAssignments(rows).size, grant))
+        return ResponseEntity.ok(RolesDto(state, message, job?.id, assignments, RoleText.groupCount(rows), grant))
     }
 
     private sealed interface Resolved {
@@ -192,9 +196,19 @@ class SecurityReadController(
         "$name can check six settings that decide how exposed your domain is: 2-step verification, automatic forwarding, mail apps " +
             "(IMAP and POP), third-party app access, Drive sharing and Marketplace apps. Google will ask you to let $name see your settings, " +
             "organisational units and admin roles. $name only reads them and changes nothing."
-    private fun waitingRunning() = "$name reads your settings on the scan now running."
-    /** Ruling 533: no scan is running (a free tenant's scan used, or one just finished), so none is promised now. */
-    private fun waitingNext() = "$name reads your settings on your next scan."
+    /**
+     * Ruling 541 (review fix 1): "the scan now running" only when that scan started after the scopes were stored, so its token
+     * carries them; a scan begun before the grant reads them in the one it asks for when it finishes, which the free-scan rule
+     * may refuse (ruling 538); otherwise the next scan.
+     */
+    private fun waiting(tenant: Tenant, what: String): String {
+        val running = jobs.inFlight(tenant.id)
+        return waitingSentence(name, what, running, credentials.updatedAt(tenant.id), running != null && followUpAllowed(tenant, running))
+    }
+
+    /** Whether the scan [running] asks for after it finishes would be started: a paid tenant, or a free one whose free scan this is not. */
+    private fun followUpAllowed(tenant: Tenant, running: ScanJob): Boolean =
+        billing.freeScanBlock(tenant) == null && (billing.isPaid(tenant) || running.trigger != com.licencereclaim.persistence.ScanTrigger.MANUAL)
     private fun refused(email: String?) =
         "Google refused to show $name your settings. Only a super administrator can read them: ${email ?: "the connected account"} may no longer be one. " +
             "Nothing is shown as fine."
@@ -208,6 +222,20 @@ class SecurityReadController(
         const val DEFAULT_NAME = "Radar"
         const val GRANT_URL = "/oauth2/grant?feature=SECURITY_READ&return=%2Fsecurity%23settings-audit"
         const val UNREAD_CHECK = "Could not read this setting on this scan."
+
+        /**
+         * Ruling 541: [running] the scan in flight, [storedAt] when the scopes were last stored, [followUp] whether the scan
+         * that [running] asks for when it finishes would be started (the free-scan rule).
+         */
+        fun waitingSentence(name: String, what: String, running: ScanJob?, storedAt: java.time.Instant?, followUp: Boolean): String {
+            val started = running?.startedAt
+            return when {
+                running == null -> "$name reads your $what on your next scan."
+                started != null && storedAt != null && storedAt.isBefore(started) -> "$name reads your $what on the scan now running."
+                followUp -> "$name reads your $what once this scan has finished."
+                else -> "$name reads your $what on your next scan."
+            }
+        }
 
         /** Spec §4.1's names for the six checks. */
         val CHECK_NAMES: Map<SettingCheckId, String> = mapOf(

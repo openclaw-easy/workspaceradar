@@ -10,7 +10,8 @@ import java.util.UUID
 
 /**
  * Everything the agent's producers read of one scan's security reads (settings audit spec §1.5, §2), from stored rows only:
- * the view itself, each seat's org unit path (the Directory's, the only place a user's unit is named), the seats active on
+ * the view itself, each seat's org unit path (the Directory's as stored today, the only place a user's unit is named; for an
+ * older scan that is today's unit, not the one the person was in then), the seats active on
  * the scan (not suspended, not archived: a verdict that is not suspended), and whether the mail-app keys were read.
  */
 data class SecurityFacts(

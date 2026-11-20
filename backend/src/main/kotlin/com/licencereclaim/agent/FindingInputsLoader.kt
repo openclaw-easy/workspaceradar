@@ -120,7 +120,13 @@ class FindingInputsLoader(
             log.warn("Admin log dates could not be read for tenant {}: {}", tenant.id, e.javaClass.name)
             com.licencereclaim.adminlog.AdminLogFindingDates(emptyMap(), emptyMap())
         }
-        val security = securityFacts(tenant, job, verdicts)
+        // Review fix 5, as the admin log (ruling 271): the security reads are optional to the hook; a failure reading them is "not read".
+        val security = try {
+            securityFacts(tenant, job, verdicts)
+        } catch (e: Exception) {
+            log.warn("Security reads could not be read for tenant {}: {}", tenant.id, e.javaClass.name)
+            null
+        }
         return FindingInputs(
             currency = tenant.currency,
             adminGrantedOn = logDates.grantedOn,

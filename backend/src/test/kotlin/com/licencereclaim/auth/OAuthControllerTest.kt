@@ -153,6 +153,34 @@ class OAuthControllerTest {
         verify(provisioner, never()).extendGrant(any(), any(), eq(GrantFeature.DIRECTORY_WRITE))
     }
 
+    @Test
+    fun `the grant's outcome goes in the return path's query, before its fragment, merged with a query already there (ruling 543)`() {
+        assertThat(OAuthController.withQuery("/security#settings-audit", "granted=1")).isEqualTo("/security?granted=1#settings-audit")
+        assertThat(OAuthController.withQuery("/security", "granted=1")).isEqualTo("/security?granted=1")
+        assertThat(OAuthController.withQuery("/home?proposal=p1", "grant_error=partial")).isEqualTo("/home?proposal=p1&grant_error=partial")
+        assertThat(OAuthController.withQuery("/home?proposal=p1#card", "granted=1")).isEqualTo("/home?proposal=p1&granted=1#card")
+        assertThat(OAuthController.withQuery("/home?#x", "granted=1")).isEqualTo("/home?granted=1#x")
+        assertThat(OAuthController.withQuery("/a#b?c", "granted=1")).describedAs("a ? inside the fragment is the fragment's").isEqualTo("/a?granted=1#b?c")
+
+        val tenantId = UUID.randomUUID()
+        fun session() = signedInSession(tenantId).apply {
+            setAttribute(OAuthController.PENDING_CONNECTS_ATTRIBUTE, PendingConnects().apply { add("s1", "v1", java.time.Instant.now()) })
+            setAttribute(OAuthController.GRANT_MARKS_ATTRIBUTE, marks(OAuthController.GrantMark(tenantId, "s1", "/security#settings-audit", GrantFeature.SECURITY_READ)))
+        }
+        val token = fullyGrantedToken().copy(grantedScopes = GoogleOAuthService.SCOPES + OAuthScopes.SECURITY_READ)
+        whenever(oauth.exchange("code", "v1")).thenReturn(token)
+        whenever(provisioner.extendGrant(tenantId, token, GrantFeature.SECURITY_READ)).thenReturn(GrantResult.EXTENDED, GrantResult.PARTIAL)
+        val full = MockHttpServletResponse()
+        controller.callback("s1", "code", null, requestWithSession(session()), full)
+        assertThat(full.redirectedUrl).isEqualTo("/security?granted=1#settings-audit")
+        val partial = MockHttpServletResponse()
+        controller.callback("s1", "code", null, requestWithSession(session()), partial)
+        assertThat(partial.redirectedUrl).isEqualTo("/security?grant_error=partial#settings-audit")
+        val cancelled = MockHttpServletResponse()
+        controller.callback("s1", null, "access_denied", requestWithSession(session()), cancelled)
+        assertThat(cancelled.redirectedUrl).isEqualTo("/security?grant_error=cancelled#settings-audit")
+    }
+
     /** A mark serialised before marks carried a feature reads back with it null: it was a write grant. */
     @Test
     fun `a grant mark without a feature finishes as the write grant`() {

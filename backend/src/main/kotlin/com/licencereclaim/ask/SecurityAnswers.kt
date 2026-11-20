@@ -26,8 +26,11 @@ data class HygieneInputs(
     val roles: AdminRolesRead? = null,
 )
 
-/** A READ roles read for `WHO_ADMINS`: each seat's described roles, and how many assignments name a group. */
-data class AdminRolesRead(val bySeat: Map<UUID, List<String>>, val groupAssignments: Int)
+/**
+ * A READ roles read for `WHO_ADMINS`: each seat's described roles, the seats one of whose roles is the super admin role, and how
+ * many distinct groups hold a role (ruling 540).
+ */
+data class AdminRolesRead(val bySeat: Map<UUID, List<String>>, val groups: Int, val superRoleSeats: Set<UUID> = emptySet())
 
 /** [rows]: the scan's `mail_forwarding`, read only when fetched; [seatByEmail]: lower-cased address to seat. */
 data class ForwardingInputs(val scan: ForwardingScanRecord?, val rows: List<ForwardingRow>, val seatByEmail: Map<String, UUID>, val proposals: OpenProposals)
@@ -125,14 +128,16 @@ object SecurityAnswers {
             if (roleUnknown > 0) AskText.roleUnreported(roleUnknown) else null,
             inactiveAdmins(i.rows)?.let(AskText::inactiveAdmins),
             // Ruling 510: a role held through a group, whose members Radar cannot see.
-            i.roles?.groupAssignments?.takeIf { it > 0 }?.let { AskText.groupAdmins(s.agent, it) },
+            i.roles?.groups?.takeIf { it > 0 }?.let { AskText.groupAdmins(s.agent, it) },
         )
         val items = superFirst(admins, i.emails).map { (r, email) ->
             // Ruling 391: the role names only add to an account the Directory flags; none read, the label is as before.
             val named = i.roles?.bySeat?.get(r.seatId)?.takeIf { it.isNotEmpty() }?.joinToString("; ")
             val parts = if (r.superAdmin == true) {
                 // Never "never": a date only when Google gave one.
-                listOfNotNull(named ?: AskText.SUPER_ADMIN_ITEM, r.lastSignInAt?.let { AskText.lastSignedIn(it.atZone(s.zone).toLocalDate()) })
+                // Review fix 4: the Directory says super admin; the label stays unless a role read names the super admin role.
+                val label = if (named != null && r.seatId in i.roles!!.superRoleSeats) named else listOfNotNull(AskText.SUPER_ADMIN_ITEM, named).joinToString(" · ")
+                listOfNotNull(label, r.lastSignInAt?.let { AskText.lastSignedIn(it.atZone(s.zone).toLocalDate()) })
             } else {
                 val role = current.firstOrNull { it.kind == FindingKind.ADMIN_ROLE && it.subjectId == r.seatId }
                 listOfNotNull(named ?: AskText.ADMIN_ROLE_ITEM, role?.takeIf { it.details["newSinceLastScan"] == true }?.let { AskText.newAdmin(ProposalText.detailDate(it, "grantedOn")) })

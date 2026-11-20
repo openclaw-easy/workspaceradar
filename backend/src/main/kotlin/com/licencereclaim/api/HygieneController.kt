@@ -31,6 +31,7 @@ class HygieneController(
     private val gates: com.licencereclaim.config.FeatureGates,
     private val securityReads: com.licencereclaim.persistence.SecurityReadRepository,
 ) {
+    private val log = org.slf4j.LoggerFactory.getLogger(HygieneController::class.java)
 
     @GetMapping("/api/v1/scans/{id}/hygiene")
     fun hygiene(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<HygieneDto> {
@@ -51,7 +52,10 @@ class HygieneController(
         val emails = if (rows.isEmpty()) emptyMap() else seats.emails(tenantId)
         // Settings audit spec §2: role names only with the gate on and the roles read on this scan.
         val roleNames = if (rows.isNotEmpty() && gates.securityReads(tenant)) {
-            securityReads.roles(tenantId, id)?.takeIf { it.read }?.let { r -> com.licencereclaim.security.RoleText.bySeat(r.rows, r.pathByUnit, tenant.timeZone) }
+            // Review fix 5: optional to the view; a failure reading the roles is "not read", never a failed page.
+            runCatching { securityReads.roles(tenantId, id) }
+                .onFailure { log.warn("roles could not be read for tenant {} scan {}: {}", tenantId, id, it.javaClass.name) }.getOrNull()
+                ?.takeIf { it.read }?.let { r -> com.licencereclaim.security.RoleText.bySeat(r.rows, r.pathByUnit, tenant.timeZone) }
         } else null
         val fwdScan = forwarding.scan(tenantId, id)
         val fwdState = when {

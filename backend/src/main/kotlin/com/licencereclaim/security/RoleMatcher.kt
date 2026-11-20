@@ -23,6 +23,11 @@ data class RoleAssignmentRow(
     val scopeOrgUnitId: String?,
     val conditional: Boolean,
     val expiresAt: Instant?,
+    /**
+     * For a [AssigneeKind.GROUP] assignment only: which of this scan's distinct groups holds it (1, 2, ...), so groups can be
+     * counted (ruling 540). Numbered in Google's order within one scan; never the group's id or anything derived from it.
+     */
+    val groupOrdinal: Int? = null,
 )
 
 /**
@@ -59,6 +64,9 @@ object RoleMatcher {
     fun match(listing: RoleListing, seatByGoogleId: Map<String, UUID>): List<RoleAssignmentRow> {
         if (!listing.fetched) return emptyList()
         val roles = listing.roles.associateBy { it.roleId }
+        // Ruling 540: one number per distinct group within this scan; an assignment naming no group counts as its own.
+        val ordinals = mutableMapOf<String, Int>()
+        var next = 0
         return listing.assignments.map { a ->
             val role = roles[a.roleId]
             val seat = if (a.assigneeType == "GROUP") null else seatByGoogleId[a.assignedTo]
@@ -77,6 +85,8 @@ object RoleMatcher {
                 scopeOrgUnitId = if (a.scopeType == "ORG_UNIT") a.orgUnitId ?: UNKNOWN_UNIT else null,
                 conditional = a.conditional,
                 expiresAt = a.expiresAt,
+                groupOrdinal = if (kind != AssigneeKind.GROUP) null
+                else a.assignedTo.trim().takeIf { it.isNotEmpty() }?.let { ordinals.getOrPut(it) { ++next } } ?: ++next,
             )
         }
     }

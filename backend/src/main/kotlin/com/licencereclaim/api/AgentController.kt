@@ -27,6 +27,7 @@ import com.licencereclaim.agent.ProposalDecisionService
 import com.licencereclaim.agent.ProposalOutcome
 import com.licencereclaim.agent.Proposal
 import com.licencereclaim.agent.ProposalKind
+import com.licencereclaim.agent.SettingsVisibility
 import com.licencereclaim.agent.ProposalState
 import com.licencereclaim.agent.RoutineKind
 import com.licencereclaim.agent.RoutineScheduler
@@ -174,7 +175,7 @@ class AgentController(
         val now = clock.instant()
         val today = today(tenant, now)
         val facts = job?.let { composer.factsFor(tenant, it, sample = false) }
-        val open = proposals.open(tenant.id, now, today)
+        val open = SettingsVisibility.proposals(proposals.open(tenant.id, now, today), gates.securityReads(tenant))
         val byId = open.associateBy { it.id }
         val top = facts?.proposals?.mapNotNull { byId[it.id] } ?: open.take(BriefingFactsBuilder.MAX_PROPOSALS)
         val releases = open.filter { it.kind == ProposalKind.RELEASE_LICENCE }
@@ -296,7 +297,7 @@ class AgentController(
     ): ResponseEntity<List<ProposalDto>> {
         val tenant = tenant(http) ?: return unauthorized()
         val now = clock.instant()
-        val rows = proposals.page(tenant.id, state, now, today(tenant, now), normalizedPage(page), normalizedSize(size))
+        val rows = SettingsVisibility.proposals(proposals.page(tenant.id, state, now, today(tenant, now), normalizedPage(page), normalizedSize(size)), gates.securityReads(tenant))
         return ResponseEntity.ok(ProposalView(tenant.id).dtos(rows))
     }
 
@@ -424,7 +425,7 @@ class AgentController(
         http: HttpServletRequest,
     ): ResponseEntity<List<FindingDto>> {
         val tenant = tenant(http) ?: return unauthorized()
-        val rows = findings.page(tenant.id, kind, includeResolved, seatId, normalizedPage(page), normalizedSize(size))
+        val rows = SettingsVisibility.findings(findings.page(tenant.id, kind, includeResolved, seatId, normalizedPage(page), normalizedSize(size)), gates.securityReads(tenant))
         val emails = if (rows.any { it.subjectId != null }) seats.emails(tenant.id) else emptyMap()
         return ResponseEntity.ok(rows.map { findingDto(it, emails) })
     }

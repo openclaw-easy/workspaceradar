@@ -34,4 +34,10 @@ object RoleText {
 
     /** The assignments held by a group: whoever is in it is an admin, and Radar cannot see who (ruling 393). */
     fun groupAssignments(rows: List<RoleAssignmentRow>): List<RoleAssignmentRow> = rows.filter { it.assigneeKind == AssigneeKind.GROUP }
+
+    /** How many distinct groups hold a role on this scan (ruling 540); a group row without an ordinal counts as its own. */
+    fun groupCount(rows: List<RoleAssignmentRow>): Int {
+        val groups = groupAssignments(rows)
+        return groups.mapNotNull { it.groupOrdinal }.toSet().size + groups.count { it.groupOrdinal == null }
+    }
 }

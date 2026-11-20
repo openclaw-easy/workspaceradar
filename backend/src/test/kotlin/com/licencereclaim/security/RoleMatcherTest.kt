@@ -52,6 +52,21 @@ class RoleMatcherTest {
     }
 
     @Test
+    fun `groups are numbered within the scan, one number per group and none for anyone else, never their id (ruling 540)`() {
+        val groups = RoleListing(
+            true, roles,
+            listOf(
+                assignment("g1", "3", "g-b", type = "GROUP"), assignment("g2", "2", "g-a", type = "GROUP"), assignment("g3", "2", "g-b", type = "GROUP"),
+                assignment("g4", "2", " ", type = "GROUP"), assignment("u1", "1", "u-admin"),
+            ),
+        )
+        val rows = RoleMatcher.match(groups, seats).associateBy { it.assignmentId }
+        assertThat(listOf("g1", "g2", "g3", "g4", "u1").map { rows[it]!!.groupOrdinal }).containsExactly(1, 2, 1, 3, null)
+        assertThat(RoleText.groupCount(rows.values.toList())).describedAs("a group named by nobody counts as its own").isEqualTo(3)
+        assertThat(rows.values.map { it.toString() }).noneMatch { "g-a" in it || "g-b" in it }
+    }
+
+    @Test
     fun `names system roles from the fixed table, custom ones as given cut to 100, and an unknown system name raw`() {
         val rows = RoleMatcher.match(listing, seats).associateBy { it.assignmentId }
         assertThat(rows["a2"]!!.roleName).isEqualTo("Help Desk Admin")

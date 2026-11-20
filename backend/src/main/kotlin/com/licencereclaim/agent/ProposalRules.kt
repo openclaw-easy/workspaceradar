@@ -488,7 +488,7 @@ object ProposalText {
     /** The REVIEW text of a settings finding (spec §1.5, §2, verbatim but for rulings 529, 532); null when its details name nothing. */
     fun settings(f: Finding): String? {
         if (f.kind == FindingKind.ADMIN_ROLE_VIA_GROUP) {
-            val n = (f.details["assignments"] as? Number)?.toInt() ?: return null
+            val n = (f.details["groups"] as? Number)?.toInt()?.takeIf { it > 0 } ?: return null
             return adminRoleViaGroup(n, roleNames(f))
         }
         val units = units(f).ifEmpty { return null }
@@ -542,14 +542,11 @@ object ProposalText {
     fun settingsMarketplace(ous: String) =
         "People in $ous can install any Google Workspace Marketplace app. Allowing only the apps you list keeps unknown apps from reaching your domain's data."
 
-    /**
-     * Spec §2 (ruling 393), worded per assignment (ruling 530): a stored assignment does not name its group, so two roles held
-     * by one group cannot be told from two groups; the sentence counts what it knows.
-     */
-    fun adminRoleViaGroup(assignments: Int, roleNames: List<String>): String {
-        val held = "$assignments admin role ${if (assignments == 1) "assignment names" else "assignments name"} a group, not a person"
+    /** Spec §2 (ruling 393) verbatim; [groups] counts the distinct groups of the scan (ruling 540). */
+    fun adminRoleViaGroup(groups: Int, roleNames: List<String>): String {
+        val held = "$groups ${if (groups == 1) "group holds" else "groups hold"} admin roles"
         val names = if (roleNames.isEmpty()) "" else " (${roleNames.joinToString(", ")})"
-        val group = if (assignments == 1) "that group" else "such a group"
+        val group = if (groups == 1) "that group" else "those groups"
         return "$held$names. Anyone added to $group becomes an admin without an admin role appearing on their account. " +
             "Open the role in the Admin console to see which group."
     }

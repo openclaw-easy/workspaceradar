@@ -14,6 +14,8 @@ scripts/e2e-server.sh stop
 
 Needs Docker (see the gotchas in the project memory if a pull hangs) and Node, since it builds the frontend. Ports are 8080 for
 the app and 8089 for the stub; `E2E_PORT` and `E2E_STUB_PORT` change them. Every start is a fresh, empty database.
+`E2E_SECURITY_READS=false scripts/e2e-server.sh start` runs it with the settings audit off (`licencereclaim.security-reads.enabled=false`),
+for the flag-off regression walk (step 12); unset or `true` it is on, anything else refuses to start. The banner says which.
 The detached form logs to `backend/build/e2e/server.log`. Restart it after changing code: it runs the classes it started with.
 
 | | |
@@ -52,7 +54,7 @@ Postgres; the list-price seeder; the entitlement rules (billing on and charging,
 | Bedrock | Nothing | `AI_ENABLED` is off, so every briefing is template text. Model wording is not exercised |
 
 **Deviations from production settings**, all passed as properties on the command line, which outrank the environment:
-`licencereclaim.security-reads.enabled=true` (off in production until Google verifies the read scopes) and the grant's consent
+`licencereclaim.security-reads.enabled=true` unless `E2E_SECURITY_READS=false` (off in production until Google verifies the read scopes) and the grant's consent
 screen at `/__e2e/consent`; the session cookie is `E2E-SESSION`, not `Secure`, since a browser refuses a `__Host-` cookie on http; `agent.app-base-url` is
 `https://localhost:8080` because `AgentProperties` insists on https, so a captured mail's links need `http` (`/__e2e/mail/{n}.html`
 rewrites them); `scan.force-cooldown` is zero. The app's own `wr_app` marker cookie stays `Secure`: Chrome and Firefox accept that on
@@ -98,7 +100,10 @@ All on Business Standard (`1010020028`). `GET /__stub/fixture` shows the current
 `/Sales/EU`, `info@`, `leaver@` and `small@` in `/Leavers`, everyone else at the root. **Policies:** automatic forwarding to any address at
 the root, to the domain only in `/Sales`; 2-step verification enforced only in `/Sales` (from 300 days before the fixture was made); IMAP
 off in `/Sales`, on in `/Leavers`, not set at the root (`dave@` uses it); POP off at the root; third-party apps "sign-in only" at the root;
-Marketplace limited to a list of two apps at the root; Drive left to Google's defaults (ruling 559). **Admin roles:** `admin@` Super Admin;
+Marketplace limited to a list of two apps at the root; Drive left to Google's defaults except `/Sales/EU` and `/Leavers`, where one policy
+with no `orgUnit` and a query of two unit clauses joined by `||` allows no sharing outside the domain (ruling 537); 2-step verification
+also enforced in `/Leavers` for Business Standard licences only, a licence-conditioned rule that covers part of the unit (rulings 514, 565).
+Ruling 559 has the mail-apps layout. **Admin roles:** `admin@` Super Admin;
 `carol@` Help Desk Admin for `/Sales`, expiring 14 days after the stub's clock; a group holding User Management Admin; a custom role
 "Billing contact" held by a user id the Directory does not list. The Directory's admin flags are as above (carol@ is not flagged), so steps 1
 to 11 read as before.
@@ -267,38 +272,47 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
    Walk it on a fresh start (`scripts/e2e-server.sh stop`, `start`), signed in at `/__e2e/login?next=/security`; the first scan runs. The
    sentences are the ones in `SecurityReadController`, `ProposalText.settings*`, `AskText` and `frontend/src/lib/securityCopy.ts` at the time
    of writing (rulings 529 to 562); a mismatch means read the code, not the doc.
-   - Before any grant: `/__stub/log?contains=cloudidentity` and `?contains=orgunits` are empty (the scopes are not held, so nothing is asked).
+   - Before any grant: `/__stub/log?contains=/policies` and `?contains=orgunits` are empty (the scopes are not held, so nothing is asked;
+     `contains` matches the request's path and query, never the host).
      Security shows "Check your Admin console settings", the offer text ("Radar can check six settings … Radar only reads them and changes
      nothing.") and "Allow Radar to read settings"; no "Admin roles" list. Settings, Approved actions, "Permissions": "Read settings, org units
      and admin roles: not yet" with "Allow in Google".
    - **A partial grant first.** `POST /__stub/log/clear`. Press "Allow Radar to read settings": the address is `/__e2e/consent?...`, listing
      the three read scopes with a box each. Untick `admin.directory.rolemanagement.readonly`, press Continue. Back on
-     `/security#settings-audit` with "Google stored the permission without part of what Radar asked for. The settings section says what Radar
+     `/security?grant_error=partial#settings-audit` with "Google stored the permission without part of what Radar asked for. The settings section says what Radar
      may not see; allow it again and leave every box ticked." (focused, `role="status"`), and a scan running: "Radar reads your settings on the
-     scan now running." with the progress bar. When it finishes: the table, and "Radar was not allowed to see admin roles." with "Allow"; no
-     "Admin roles" list; the hygiene table shows no role names. Settings: "Read settings, org units and admin roles: partly". The stub log has
+     scan now running." with the progress bar. When it finishes: the table, and "Radar was not allowed to see admin roles." with "Allow"; the
+     "Admin roles" section says the same, "Radar was not allowed to see admin roles." with "Allow" (ruling 564), lists nobody, and never
+     shows the "Radar can check six settings" offer; the hygiene table shows no role names. Settings: "Read settings, org units and admin roles: partly". The stub log has
      the code's exchange (`POST /token`; token bodies are never logged), the Directory read of `admin@` the exchange makes, `orgunits` and
      the Policy listings, and no `roles` or `roleassignments` request. `/__stub/fixture`'s `grantedScopes` lists the two read scopes granted.
-   - **Allow again**, every box ticked (the page now lists only the roles scope). Back with "Permission granted." and the next scan. From
+   - **Allow again**, every box ticked (the page now lists only the roles scope). Back on `/security?granted=1#settings-audit` with
+     "Permission granted." and the next scan. From
      here on the full read:
-   - `/__stub/log?contains=cloudidentity` (after `POST /__stub/log/clear` before the rescan, or read the newest entries): thirteen requests,
-     each `filter=setting.type.matches('^(settings/)?{one type}$')` for one of the ten types, `pageSize=100`; the second of a fixture state is
-     a `429`, retried after its `Retry-After`; `gmail.auto_forwarding` and `gmail.imap_access` come in two pages each, the second with
-     `pageToken=` (ruling 561). Each request's `at` is at least 1.1 s after the one before. One `orgunits` request with
+   - `/__stub/log?contains=/policies` (after `POST /__stub/log/clear` before the rescan, or read the newest entries): the scan that first
+     reads them makes thirteen requests, each `filter=setting.type.matches('^(settings/)?{one type}$')` for one of the ten types,
+     `pageSize=100`; the second Policy request of a fixture state is a `429`, retried after its `Retry-After`. That is once per fixture
+     state: a later rescan makes twelve, with no 429, until a `scenario/reset` (or a restart) re-arms it. `gmail.auto_forwarding` and
+     `gmail.imap_access` come in two pages each, the second with `pageToken=` (ruling 561). Each request's `at` is about 1.1 s after the
+     one before (the app's pacing; the retry after the 429 waits its `Retry-After`, 1 s, plus that pacing). One `orgunits` request with
      `type=ALL_INCLUDING_PARENT`, before the first policy one; `roles` and `roleassignments` with `maxResults=100`. `unrecognised` empty.
    - Security, "Admin console settings", "From the scan of {date}.", one heading per check:
      - **Automatic forwarding:** Risky for "/ (the top-level organisational unit)" ("set in the Admin console · Forwarding allowed to any
        address"), `/Leavers` (inherited) and `/Sales` ("seen in Google's sign-in log": bob@ forwards outside though `/Sales` allows the domain
        only, ruling 376); Fine for `/Sales/EU` ("set in the Admin console · Forwarding allowed to your own domain only").
-     - **2-step verification:** Risky at the root and in `/Leavers` ("Google's default · Not enforced · methods: any method"); Fine in `/Sales`
-       and `/Sales/EU` ("set in the Admin console · Enforced from {date 300 days back} · methods: any method").
-     - **Mail apps (IMAP and POP):** Fine at the root, "seen in Google's usage report · IMAP on · POP off"; Fine in `/Sales` and `/Sales/EU`
+     - **2-step verification:** Risky at the root and in `/Leavers` ("Google's default · Not enforced · methods: any method"); `/Leavers` also
+       says "1 group or licence rule also applies to some people here.": its licence-conditioned enforcement covers part of the unit, so it
+       never makes the unit Fine (ruling 514). Fine in `/Sales` and `/Sales/EU` ("set in the Admin console · Enforced from {date 300 days
+       back} · methods: any method").
+     - **Mail apps (IMAP and POP):** Fine at the root, "seen in Google's usage report · IMAP on · POP off" (dave@'s IMAP use, read by the
+       stage from this scan's own usage report); Fine in `/Sales` and `/Sales/EU`
        ("set in the Admin console · IMAP off · POP off") and `/Leavers` ("set in the Admin console · IMAP on · POP off"), with "See the
        suggestion" for the check.
      - **Third-party app access:** "Could not tell" at every unit, "Google says: sign-in only · Radar shows this setting but does not judge it
        yet."; no review.
-     - **Drive sharing:** Risky at all four units, "Google's default · Sharing outside your domain allowed · files can be shared with anyone who
-       has the link".
+     - **Drive sharing:** Risky at the root and in `/Sales`, "Google's default · Sharing outside your domain allowed · files can be shared with
+       anyone who has the link"; Fine in `/Leavers` and `/Sales/EU`, "set in the Admin console · No sharing outside your domain": the
+       two-unit `||` policy is each unit's own value (ruling 537), not a rule for part of it, so no "group or licence rule" line there.
      - **Marketplace apps:** Fine at all four, "set in the Admin console · People can install listed apps only · 2 apps on the list"; no review.
      - Every unit holds an active seat, so no "empty units" line. "Open in Admin console" opens in a new tab; nothing reads "Fine" for an
        unknown.
@@ -310,8 +324,8 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
        domain. Limiting forwarding to your own domain keeps a leaver's or a hijacked account's mail from flowing out unseen."
      - "IMAP is on in /Leavers, but nobody there used a mail app with it in the last {days} days. Turning it off removes a way to reach those
        mailboxes that nobody uses." (not the root: dave@ uses it; not `/Sales`: off there)
-     - "Files in the top-level organisational unit, /Leavers, /Sales and 1 more can be shared with anyone who has the link, including people
-       outside your domain. If that is not intended, limit sharing in the Admin console."
+     - "Files in the top-level organisational unit and /Sales can be shared with anyone who has the link, including people outside your
+       domain. If that is not intended, limit sharing in the Admin console." (not `/Leavers` or `/Sales/EU`: the two-unit policy closes them)
      - "1 group holds admin roles (User Management Admin). Anyone added to that group becomes an admin without an admin role appearing on
        their account. Open the role in the Admin console to see which group."
      - No Marketplace review.
@@ -337,6 +351,12 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      - `roles-refused`: "Admin roles" says "Google refused to show Radar your admin roles. Nothing is shown as complete."; the hygiene table
        shows no role names; the group review stays open; Ask's answer has no group note.
    - `/__e2e/status`: `outboundRefused` empty; `/__stub/log`: `unrecognised` empty.
+   - **The flag off** (regression, on its own start: `scripts/e2e-server.sh stop`, then `E2E_SECURITY_READS=false scripts/e2e-server.sh start`;
+     the banner says "Security reads: off"): the first scan finishes as in step 1; `/api/v1/security/settings`, `/api/v1/security/roles`
+     and `/oauth2/grant?feature=SECURITY_READ` answer 404; the session's `securityReadsEnabled` is false; `/__stub/log?contains=/policies`,
+     `?contains=orgunits` and `?contains=roles` are empty; Security has no settings section and no "Admin roles"; Home's chips, the
+     proposals, findings and the briefing hold no settings kind; Settings offers no settings kind to mute and has no "Permissions" read
+     line; Ask's "Who can administer the domain?" reads as step 11. Then stop it and start again without the variable.
    - **What stays stubbed:** Google's consent screen (the stand-in shows only the scopes and returns a code; the real one also shows the client
      id and the app's name), the Policy API's answers (shapes from Google's reference and the 2026-11-20 live probe: `settings/` prefix,
      camelCase values, `orgUnits/{id}`), whether Google accepts the anchored filter (first preview run, docs/OAUTH-VERIFICATION.md), role

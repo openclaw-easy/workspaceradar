@@ -423,10 +423,25 @@ reply of 2026-11-03). Then, on Security, "Allow Radar to read settings", grant, 
    never limited (absent reads "Could not tell", never fine); what "Allow users to access any third-party apps" looks like in
    `unconfigured_third_party_apps` (a later ruling may judge it; until then shown only); `roleAssignments` page size, whether a
    group-held role sets `isDelegatedAdmin`, and the system role names returned (`RoleMatcher.SYSTEM_NAMES`).
-3. No `TIME_BUDGET` or `TRANSIENT_ERROR` in `unread_types`' reasons, and the 429 count in `scan_evidence` (`http_status = 429`)
-   is small; one Policy query per second per customer is Google's limit across every project.
-4. Security's table against the Admin console: forwarding and 2-step verification for `/Demo` and the root match.
-5. Item 11: each new scope's label in step 2 above (sensitive).
+3. No `TIME_BUDGET` or `TRANSIENT_ERROR` among the unread types' reasons, and the 429 count in `scan_evidence`
+   (`http_status = 429`) is small; one Policy query per second per customer is Google's limit across every project. The
+   reasons are not stored (`security_read_scan` keeps only which types were unread): read them off the app's log, the INFO
+   line `security reads for scan {job} tenant {tenant}: orgUnits=… settings=… roles=…; read n of 10 types; unread reasons
+   {type=REASON, …}; org units reason …; roles reason …` that `SecurityReadStage.run` writes once per scan (ids and Google's reason codes only), with
+   `docker compose logs app | grep 'security reads for scan'`.
+4. **A boolean set to false is in the evidence.** Before the scan, in a test OU (`/Demo`), turn one boolean setting off (for
+   example IMAP access, `enableImapAccess`). In that scan's `cloudidentity` evidence row
+   (`select response_body from scan_evidence where api = 'cloudidentity' and endpoint = 'policies.list' and http_status = 200
+   and response_body::text like '%gmail.imap_access%' order by fetched_at desc limit 1;`) the policy for `/Demo` must carry
+   the key with `false`. If Google omits a false value instead, the reducer reads the missing key as the documented default
+   (IMAP on), so a unit closed by the admin would read "on": stop and write a ruling before filming.
+5. **The org units were read, root included.** `select org_units from security_read_scan order by read_at desc limit 1;` is
+   `READ`, and `select path, parent_id from org_unit_seen where scan_job_id = '{job}' order by path;` holds the root as path
+   `/` with no parent (`parent_id` null), every other unit with one. A listing without such a root is refused as a whole
+   (`org_units` `FAILED`, the log line's "org units reason NO_ROOT"), and then no setting is placed (ruling 520): Security
+   reads "could not read your settings". Stop and look at the raw `orgunits.list` evidence row before filming.
+6. Security's table against the Admin console: forwarding and 2-step verification for `/Demo` and the root match.
+7. Item 11: each new scope's label in step 2 above (sensitive).
 
 ### Rolling back past this release
 

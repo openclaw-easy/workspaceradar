@@ -138,6 +138,8 @@ data class ProposalDto(
     val addOn: Boolean = false,
     /** Spec §3.1: for a release of a suspended seat or a departed-account review, how many offboarding steps the admin log shows. */
     val leaver: LeaverSummaryDto? = null,
+    /** For a REVIEW: the kind of finding it is about (its key, else its first finding), so the card can word its link; null otherwise. */
+    val reviewOf: FindingKind? = null,
 )
 
 /** One line of "what changed". [kind] is one of [KINDS]; [estimated]: the figure rests on at least one list-price estimate. */

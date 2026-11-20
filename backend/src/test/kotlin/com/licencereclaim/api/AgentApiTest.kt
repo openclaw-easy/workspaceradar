@@ -524,6 +524,7 @@ class AgentApiTest : AgentTestBase() {
         orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, client, FixtureDomain.TODAY)
         val reviews = allProposals(tenant.id).filter { it["kind"].asText() == "REVIEW" && it["primaryEmail"]?.asText()?.startsWith("bs-active-") == true }
         assertThat(reviews).hasSize(2)
+        assertThat(reviews.map { it["reviewOf"].asText() }).describedAs("what each review is about, for the card's words").containsOnly("MAIL_FORWARDED_OUTSIDE")
         val learned = reviews.single { it["primaryEmail"].asText().startsWith("bs-active-0@") }
         decide(tenant.id, learned["id"].asText(), """{"decision":"DECLINE","reason":"a known shared inbox","never":true}""").andExpect { status { isNoContent() } }
         decide(tenant.id, reviews.single { it != learned }["id"].asText(), """{"decision":"DECLINE"}""").andExpect { status { isNoContent() } }

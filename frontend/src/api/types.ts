@@ -304,7 +304,10 @@ export interface SeatSignalsDto {
 // EvidenceDto.kt
 // ---------------------------------------------------------------------------
 
-/** One row of a job's evidence bundle -- a raw request/response Google returned for one call. */
+/**
+ * One row of a job's evidence bundle -- a raw request/response Google returned for one call. `api` "dns" (spec
+ * 2026-11-20 §3.3) is a public DNS lookup, not a Google call: its `httpStatus` is 0 and means nothing.
+ */
 export interface EvidenceRowDto {
   id: string;
   api: string;
@@ -726,6 +729,116 @@ export interface HygieneDto {
   /** Mail forwarded outside the domain (feature 14); its own state, since it is a separate read.
    *  Absent from a server older than the feature. */
   forwarding?: ForwardingViewDto | null;
+  /** Spec 2026-11-20 §1.1: Google accepted the strength keys on this report; false or null, key counts are unknown. */
+  strengthRead?: boolean | null;
+  /** Spec §1.4, §2.2: the admin-account read, its own state. Absent from an older server. */
+  adminAccounts?: AdminAccountsViewDto | null;
+  /** Active seats holding an admin role (the Directory's flag); empty unless `state` is READY. */
+  admins?: AdminAccountDto[];
+  /** Spec §3.3: the primary domain's public mail DNS on this scan. */
+  mailDns?: MailDnsDto | null;
+  /** Spec §7: Google's list of third-party apps with access to users' data. */
+  apps?: AuthorizedAppsDto | null;
+}
+
+/** Ruling 453: how an admin account's sign-in is protected. KEY: a passkey or security key is enrolled (not used). */
+export type SignInProtection = "KEY" | "TWO_SV_NO_KEY" | "NOT_PROTECTED" | "UNKNOWN";
+/** PARTIAL: more sign-ins than Radar reads; a method seen counts, nothing is claimed absent. */
+export type SignInState = "READ" | "PARTIAL" | "UNREAD";
+export type RecoveryState = "READ" | "UNREAD";
+
+/** The admin-account stage. Over-cap counts: accounts not asked, so unknown, never "not set". */
+export interface AdminAccountsViewDto {
+  state: HygieneViewState;
+  unavailableReason: string | null;
+  adminsOverCap: number;
+  superAdminsOverCap: number;
+}
+
+/**
+ * One admin account (spec §1.4, §2.2). `signInState` null: not asked. Recovery is presence only, never a value, and read
+ * for super admins only. Every null is unknown, never "none".
+ */
+export interface AdminAccountDto {
+  seatId: string;
+  primaryEmail: string;
+  superAdmin: boolean | null;
+  protection: SignInProtection;
+  twoSvProtected: boolean | null;
+  passkeysEnrolled: number | null;
+  securityKeys: number | null;
+  signInState: SignInState | null;
+  /** Google's `login_challenge_method` values, verbatim. */
+  signInMethods: string[];
+  phoneCodeAt: string | null;
+  recoveryState: RecoveryState | null;
+  recoveryEmailSet: boolean | null;
+  recoveryPhoneSet: boolean | null;
+}
+
+/** dns/MailDnsStatus.kt. A status null: the look did not run; UNKNOWN: a query with no definite answer. */
+export type MxStatus = "GOOGLE" | "OTHER" | "NULL_MX" | "NONE" | "UNKNOWN";
+export type SpfStatus = "MULTIPLE" | "PASS_ALL" | "GOOGLE" | "NOT_DIRECT" | "NONE" | "UNKNOWN";
+export type DmarcStatus = "MULTIPLE" | "INVALID" | "MONITOR" | "ENFORCED" | "NONE" | "UNKNOWN";
+export type DkimStatus = "FOUND" | "EMPTY_KEY" | "NOT_AT_DEFAULT" | "UNKNOWN";
+export type MailDnsGap = "MX_NONE" | "SPF_NONE" | "SPF_MULTIPLE" | "SPF_PASS_ALL" | "DMARC_NONE" | "DMARC_MULTIPLE" | "DMARC_INVALID";
+
+export interface MailDnsDto {
+  state: HygieneViewState;
+  unavailableReason: string | null;
+  domain: string | null;
+  checkedAt: string | null;
+  mx: MxStatus | null;
+  spf: SpfStatus | null;
+  dmarc: DmarcStatus | null;
+  dmarcPolicy: string | null;
+  dmarcFoundAt: string | null;
+  dkim: DkimStatus | null;
+  mxHosts: string[];
+  spfRecords: string[];
+  dmarcRecords: string[];
+  /** Definite failures, in the review's order; empty is "none found", never "all fine" while a status is UNKNOWN. */
+  gaps: MailDnsGap[];
+}
+
+/** UNREADABLE: a shape Radar cannot count (unknown, never "no apps"); NONE_LISTED only for a present, empty list. */
+export type AppsState = "READ" | "NONE_LISTED" | "UNREADABLE" | "UNREAD" | "NOT_READABLE";
+
+export interface AuthorizedAppsDto {
+  state: HygieneViewState;
+  readState: AppsState | null;
+  unavailableReason: string | null;
+  reportDate: string | null;
+  /** Google listed more than the 500 kept. */
+  truncated: boolean;
+  apps: AuthorizedAppDto[];
+}
+
+/** An app and how many users granted it access; never who. A null name is one Google gives no name for. */
+export interface AuthorizedAppDto {
+  name: string | null;
+  users: number;
+}
+
+/** `GET /api/v1/scans/{id}/google-flagged` (spec §4.3). UNAVAILABLE: none of the ten names was read, never "no warnings". */
+export interface GoogleFlaggedDto {
+  jobId: string;
+  state: HygieneViewState;
+  unavailableReason: string | null;
+  months: number;
+  since: string | null;
+  /** Some names were not read: the list may be missing some. */
+  incomplete: boolean;
+  rows: GoogleFlaggedRowDto[];
+}
+
+/** One warning: the day in the tenant's zone, the server's sentence (naming the account as People does), Google's event name. */
+export interface GoogleFlaggedRowDto {
+  at: string;
+  date: string;
+  eventName: string;
+  sentence: string;
+  seatId: string | null;
 }
 
 /** Who turned on forwarding to an outside address (login audit log). UNAVAILABLE is "couldn't
@@ -806,6 +919,25 @@ export interface EditionFitDto {
   realisation: BankedRealisation;
   renewalDate: string | null;
   caveats: EditionCaveat[];
+  /** Spec 2026-11-20 §6: Home's storage line; null while the scan runs, absent from an older server. */
+  storagePressure?: StoragePressureDto | null;
+}
+
+/** google/GoogleModel.kt `ReadState`. */
+export type ReadState = "READ" | "UNREAD" | "NOT_READABLE";
+
+/**
+ * Google's count of users by storage quota used, and the domain's pool. `bandsState` null: not recorded. A band is null
+ * when unknown, and every band is null unless READ: never 0. `usedMb`/`poolMb` both set (one Business edition) or both null.
+ */
+export interface StoragePressureDto {
+  bandsState: ReadState | null;
+  bandsReportDate: string | null;
+  usersQuotaLt50: number | null;
+  usersQuota50To80: number | null;
+  usersQuotaGe80: number | null;
+  usedMb: number | null;
+  poolMb: number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -917,7 +1049,16 @@ export type FindingKind =
   | "USER_GONE"
   | "SOLE_SUPER_ADMIN"
   | "SUPER_ADMIN_NOT_SIGNING_IN"
-  | "ADDON_ON_IDLE_SEAT";
+  | "ADDON_ON_IDLE_SEAT"
+  | "ADMIN_NO_PASSKEY"
+  | "SUPER_ADMIN_NO_RECOVERY"
+  | "MAIL_DNS_GAP";
+
+/**
+ * agent/BriefingFacts.kt: `enum class BriefingPart`, in the email's order. No DTO carries one today; Home's lead is chosen
+ * server-side (`AgentController.LEAD_ORDER`, FLAGGED last). FLAGGED (spec 2026-11-20 §4.2) is template-only.
+ */
+export type BriefingPart = "NUMBER" | "DONE" | "CHANGES" | "ADMIN_LOG" | "FLAGGED" | "PROPOSE" | "WATCH";
 
 /** agent/AgentModel.kt: `enum class SubjectType { SEAT, DOMAIN }` */
 export type SubjectType = "SEAT" | "DOMAIN";
@@ -1216,6 +1357,8 @@ export interface ProposalDto {
    * not know: its figure never takes the Workspace plan's timing (rulings 194, 197). Absent reads as false.
    */
   addOn?: boolean;
+  /** For a REVIEW: the finding kind it is about, so the card can word its link; null otherwise, absent from an older server. */
+  reviewOf?: FindingKind | null;
 }
 
 /** One line of "what changed": `ChangeLineDto.KINDS`. */

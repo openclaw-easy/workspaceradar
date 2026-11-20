@@ -41,10 +41,13 @@ export const FINDING_ORDER: FindingKind[] = [
   "SHARED_MAILBOX_ON_PAID_SEAT",
   "EDITION_OVERSIZED",
   "MAIL_FORWARDED_OUTSIDE",
+  "MAIL_DNS_GAP",
   "NO_2SV",
+  "ADMIN_NO_PASSKEY",
   "ADMIN_ROLE",
   "SOLE_SUPER_ADMIN",
   "SUPER_ADMIN_NOT_SIGNING_IN",
+  "SUPER_ADMIN_NO_RECOVERY",
   "THIRD_PARTY_APP",
   "NEW_USER",
   "USER_GONE",
@@ -103,6 +106,9 @@ const FINDING_LABEL: Record<FindingKind, string> = {
   SOLE_SUPER_ADMIN: "sole super admin",
   SUPER_ADMIN_NOT_SIGNING_IN: "super admins not signing in",
   ADDON_ON_IDLE_SEAT: "add-ons on idle accounts",
+  ADMIN_NO_PASSKEY: "admin accounts without a passkey or security key",
+  SUPER_ADMIN_NO_RECOVERY: "super admins without a recovery email or phone",
+  MAIL_DNS_GAP: "gaps in the domain's mail DNS",
 };
 
 /** What a finding-count chip says after its count: "4 inactive seats". */
@@ -122,6 +128,9 @@ const FINDING_LABEL_ONE: Partial<Record<FindingKind, string>> = {
   USER_GONE: "user gone",
   SUPER_ADMIN_NOT_SIGNING_IN: "super admin not signing in",
   ADDON_ON_IDLE_SEAT: "add-on on an idle account",
+  ADMIN_NO_PASSKEY: "admin account without a passkey or security key",
+  SUPER_ADMIN_NO_RECOVERY: "super admin without a recovery email or phone",
+  MAIL_DNS_GAP: "gap in the domain's mail DNS",
 };
 
 /** A finding-count chip: "4 inactive seats", "1 inactive seat". */
@@ -245,6 +254,9 @@ export function findingHref(kind: FindingKind): string | null {
     case "SOLE_SUPER_ADMIN":
     case "SUPER_ADMIN_NOT_SIGNING_IN":
     case "THIRD_PARTY_APP":
+    case "ADMIN_NO_PASSKEY":
+    case "SUPER_ADMIN_NO_RECOVERY":
+    case "MAIL_DNS_GAP":
       return "/security";
     default:
       return null;

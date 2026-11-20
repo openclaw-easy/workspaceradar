@@ -41,6 +41,20 @@ object StorageCheck {
         return Tight(roundedGb(usedMb), roundedGb(poolMb), leaving)
     }
 
+    /** What the domain uses and its whole pool now, in MB. */
+    data class Pool(val usedMb: Long, val poolMb: Long)
+
+    /**
+     * Spec 2026-11-20 §6, Home's storage line: the domain's pool today, on the same terms as [afterRelease] (one licence type
+     * held, a Business edition, a used figure that is not Google's negative oddity); null when any is unknown, never a guess.
+     */
+    fun pool(storage: DomainStorage?): Pool? {
+        val usedMb = storage?.usedMb?.takeIf { it >= 0 } ?: return null
+        val (sku, seats) = storage.seatsBySku.filterValues { it > 0 }.entries.singleOrNull()?.toPair() ?: return null
+        val edition = BusinessEdition.ofSku(sku) ?: return null
+        return Pool(usedMb, edition.poolMbPerUser * seats)
+    }
+
     fun sentence(t: Tight): String {
         val after = if (t.releases > 1) "if every proposed licence is released" else "without this licence"
         return "Check storage first: the domain uses about ${grouped(t.usedGb)} GB, and $after the pool is about ${grouped(t.poolGb)} GB."

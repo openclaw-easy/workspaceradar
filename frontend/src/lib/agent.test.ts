@@ -47,6 +47,9 @@ const FINDING_KINDS: FindingKind[] = [
   "USER_GONE",
   "SOLE_SUPER_ADMIN",
   "SUPER_ADMIN_NOT_SIGNING_IN",
+  "ADMIN_NO_PASSKEY",
+  "SUPER_ADMIN_NO_RECOVERY",
+  "MAIL_DNS_GAP",
 ];
 const CHANGE_KINDS: ChangeLineKind[] = [
   "BECAME_DORMANT",
@@ -83,6 +86,21 @@ describe("agent labels", () => {
       looksFinished(proposalTitle(k, "Business Standard"));
       looksFinished(proposalTitle(k, null));
     }
+  });
+
+  it("names the three hygiene-extras kinds as facts, orders them and sends them to Security (spec 2026-11-20)", () => {
+    expect(findingCountLabel("ADMIN_NO_PASSKEY", 1)).toBe("1 admin account without a passkey or security key");
+    expect(findingCountLabel("ADMIN_NO_PASSKEY", 3)).toBe("3 admin accounts without a passkey or security key");
+    expect(findingCountLabel("SUPER_ADMIN_NO_RECOVERY", 1)).toBe("1 super admin without a recovery email or phone");
+    expect(findingCountLabel("SUPER_ADMIN_NO_RECOVERY", 2)).toBe("2 super admins without a recovery email or phone");
+    expect(findingCountLabel("MAIL_DNS_GAP", 1)).toBe("1 gap in the domain's mail DNS");
+    for (const k of ["ADMIN_NO_PASSKEY", "SUPER_ADMIN_NO_RECOVERY", "MAIL_DNS_GAP"] as const) {
+      expect(findingHref(k)).toBe("/security");
+      expect(FINDING_ORDER).toContain(k);
+      expect(findingLabel(k)).not.toMatch(/risk|danger|threat|alert|warning|breach|urgent/i);
+    }
+    // Every kind the server sends has a chip place, exactly once.
+    expect([...FINDING_ORDER].sort()).toEqual([...FINDING_KINDS].sort());
   });
 
   it("keeps the hygiene labels factual", () => {

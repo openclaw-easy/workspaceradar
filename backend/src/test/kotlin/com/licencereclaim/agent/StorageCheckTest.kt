@@ -124,4 +124,17 @@ class StorageCheckTest {
         )
         assertThat(StorageCheck.releasesBySku(keys)).isEqualTo(mapOf(starter to 2, standard to 1))
     }
+
+    @Test
+    fun `the domain's pool today is the edition's per-user pool times its seats, only when every fact is known`() {
+        // Spec 2026-11-20 §6: Home's storage line. Three Starter seats: 90 GB.
+        assertThat(StorageCheck.pool(DomainStorage(1_024, mapOf(starter to 3)))).isEqualTo(StorageCheck.Pool(usedMb = 1_024, poolMb = 92_160))
+        assertThat(StorageCheck.pool(DomainStorage(0, mapOf(standard to 2)))).isEqualTo(StorageCheck.Pool(usedMb = 0, poolMb = 4L * 1024 * 1024))
+        assertThat(StorageCheck.pool(DomainStorage(null, mapOf(starter to 3)))).describedAs("unknown use").isNull()
+        assertThat(StorageCheck.pool(DomainStorage(-5, mapOf(starter to 3)))).describedAs("Google's negative oddity").isNull()
+        assertThat(StorageCheck.pool(DomainStorage(1_024, mapOf(starter to 3, standard to 1)))).describedAs("two editions").isNull()
+        assertThat(StorageCheck.pool(DomainStorage(1_024, mapOf(enterprise to 3)))).describedAs("no pool figure").isNull()
+        assertThat(StorageCheck.pool(DomainStorage(1_024, emptyMap()))).describedAs("no seats").isNull()
+        assertThat(StorageCheck.pool(null)).isNull()
+    }
 }

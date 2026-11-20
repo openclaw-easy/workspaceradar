@@ -26,6 +26,7 @@ import com.licencereclaim.agent.ProposalDecision
 import com.licencereclaim.agent.ProposalDecisionService
 import com.licencereclaim.agent.ProposalOutcome
 import com.licencereclaim.agent.Proposal
+import com.licencereclaim.agent.ProposalKey
 import com.licencereclaim.agent.ProposalKind
 import com.licencereclaim.agent.ProposalState
 import com.licencereclaim.agent.RoutineKind
@@ -604,6 +605,7 @@ class AgentController(
                         latest[p.id]?.outcome.let { it != ActionOutcome.RUNNING && it != ActionOutcome.UNKNOWN_OUTCOME },
                     addOn = AddOnRelease.of(p, p.findingIds.mapNotNull(byFinding::get)),
                     leaver = p.subjectId?.takeIf { p.id in onLeaverIds }?.let(leaverSummaries::get)?.toDto(),
+                    reviewOf = if (p.kind == ProposalKind.REVIEW) ProposalKey.about(p.key) ?: p.findingIds.firstNotNullOfOrNull { byFinding[it]?.kind } else null,
                 )
             }
         }

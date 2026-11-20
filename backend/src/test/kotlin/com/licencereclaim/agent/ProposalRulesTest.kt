@@ -783,4 +783,15 @@ class ProposalRulesTest {
         }
         assertThat(ProposalRules.propose(ctx(listOf(dnsGap())))).describedAs("a finding with no gap listed raises nothing").isEmpty()
     }
+
+    @Test
+    fun `a review's key names the finding kind it is about, and no other key does`() {
+        val seat = UUID.randomUUID()
+        assertThat(ProposalKey.about(ProposalKey.of(ProposalKind.REVIEW, seat, null, FindingKind.ADMIN_NO_PASSKEY))).isEqualTo(FindingKind.ADMIN_NO_PASSKEY)
+        assertThat(ProposalKey.about(ProposalKey.of(ProposalKind.REVIEW, null, null, FindingKind.MAIL_DNS_GAP))).isEqualTo(FindingKind.MAIL_DNS_GAP)
+        assertThat(ProposalKey.about(ProposalKey.of(ProposalKind.REVIEW, seat, null))).describedAs("an older review's key").isNull()
+        assertThat(ProposalKey.about(ProposalKey.of(ProposalKind.RELEASE_LICENCE, seat, "1010020027"))).isNull()
+        assertThat(ProposalKey.about("REVIEW|domain||NOT_A_KIND")).isNull()
+        assertThat(ProposalKey.about("garbage")).isNull()
+    }
 }

@@ -1,7 +1,12 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.agent.DomainStorageReader
+import com.licencereclaim.agent.StorageCheck
 import com.licencereclaim.api.dto.EditionFitDto
 import com.licencereclaim.api.dto.MoneyDto
+import com.licencereclaim.api.dto.StoragePressureDto
+import com.licencereclaim.google.ReadState
+import com.licencereclaim.persistence.CustomerReportRepository
 import com.licencereclaim.history.BankedRealisation
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanStatus
@@ -20,6 +25,8 @@ class EditionFitController(
     private val tenants: TenantRepository,
     private val jobs: ScanJobRepository,
     private val editionFit: EditionFitService,
+    private val customerReports: CustomerReportRepository,
+    private val storage: DomainStorageReader,
 ) {
 
     @GetMapping("/api/v1/scans/{id}/edition-fit")
@@ -31,9 +38,10 @@ class EditionFitController(
 
         val finished = job.status == ScanStatus.COMPLETE || job.status == ScanStatus.PARTIAL
         val assessed = if (finished) editionFit.assess(tenant, id) else null
+        val pressure = if (finished) storagePressure(tenantId, id) else null
         fun empty(state: String) = EditionFitDto(
             id, state, null, null, null, 0, 0, null, null, null, null, null, null,
-            BankedRealisation.DEPENDS_ON_PLAN, tenant.renewalDate, emptyList(),
+            BankedRealisation.DEPENDS_ON_PLAN, tenant.renewalDate, emptyList(), pressure,
         )
         if (!finished) return ResponseEntity.ok(empty("PENDING"))
         val (record, fit) = assessed ?: return ResponseEntity.ok(empty("NOT_RECORDED"))
@@ -55,7 +63,24 @@ class EditionFitController(
                 realisation = fit.realisation,
                 renewalDate = tenant.renewalDate,
                 caveats = fit.caveats,
+                storagePressure = pressure,
             ),
+        )
+    }
+
+    /** Spec 2026-11-20 §6: a separate read from the edition check's, each with its own date; neither changes the other. */
+    private fun storagePressure(tenantId: UUID, jobId: UUID): StoragePressureDto {
+        val bands = customerReports.find(tenantId, jobId)
+        val read = bands?.takeIf { it.bandsState == ReadState.READ }
+        val pool = StorageCheck.pool(storage.forScan(tenantId, jobId))
+        return StoragePressureDto(
+            bandsState = bands?.bandsState,
+            bandsReportDate = read?.bandsReportDate,
+            usersQuotaLt50 = read?.usersQuotaLt50,
+            usersQuota50To80 = read?.usersQuota50To80,
+            usersQuotaGe80 = read?.usersQuotaGe80,
+            usedMb = pool?.usedMb,
+            poolMb = pool?.poolMb,
         )
     }
 }

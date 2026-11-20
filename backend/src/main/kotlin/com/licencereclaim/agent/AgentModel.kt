@@ -98,6 +98,10 @@ object ProposalKey {
     fun of(kind: ProposalKind, subjectId: UUID?, skuId: String?, about: FindingKind? = null): String =
         listOf(kind.name, subjectId?.toString() ?: "domain", skuId ?: "", about?.name ?: "").joinToString("|")
 
+    /** The finding kind a review's key is about; null for any other key, or a review keyed before reviews named one. */
+    fun about(key: String): FindingKind? =
+        key.split('|').takeIf { it.size == 4 && it[0] == ProposalKind.REVIEW.name }?.get(3)?.let { n -> FindingKind.entries.firstOrNull { it.name == n } }
+
     /** The licence a release's key names; null for any other key. */
     fun releasedSku(key: String): String? =
         key.split('|').takeIf { it.size == 4 && it[0] == ProposalKind.RELEASE_LICENCE.name }?.get(2)?.ifEmpty { null }

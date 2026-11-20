@@ -48,7 +48,7 @@ import {
   unknownReason,
   VERDICT_LABEL,
   VIA_EXCEPTION,
-  WAITING_RUNNING,
+  WAITING_FALLBACK,
 } from "../lib/securityCopy";
 import { visuallyHidden } from "../styles/visuallyHidden";
 
@@ -153,7 +153,7 @@ function Body({ data, scanRunning }: { data: SettingsAuditDto; scanRunning: bool
       return (
         <>
           <Typography component="p" variant="body2" role="status">
-            {data.message || WAITING_RUNNING}
+            {data.message || WAITING_FALLBACK}
           </Typography>
           {scanRunning && <LinearProgress aria-hidden sx={{ mt: 1, maxWidth: 420 }} />}
           {missing}
@@ -252,14 +252,19 @@ function Missing({ data }: { data: SettingsAuditDto }) {
 const ORDER: Record<SettingVerdict, number> = { RISKY: 0, UNKNOWN: 1, OK: 2 };
 const TONE: Record<SettingVerdict, "error" | "success" | "default"> = { RISKY: "error", OK: "success", UNKNOWN: "default" };
 
-/** Ruling 387: only a link into the Admin console is followed; anything else is the console's home. */
-const consoleHref = (url: string) => (url.startsWith(CONSOLE_HOME) ? url : CONSOLE_HOME);
+/** A verdict this screen does not know (a newer server) is no answer: it reads "Could not tell", never fine (ruling 556). */
+const verdictOf = (v: unknown): SettingVerdict => (v === "RISKY" || v === "OK" ? v : "UNKNOWN");
+
+/** Ruling 387: only a link into the Admin console is followed; anything else, or no link at all, is the console's home. */
+const consoleHref = (url: unknown) => (typeof url === "string" && url.startsWith(CONSOLE_HOME) ? url : CONSOLE_HOME);
 
 function Check({ check }: { check: SettingCheckDto }) {
   const [all, setAll] = useState(false);
   const headingId = `settings-check-${check.id}`;
   // Risky first, then the unknowns, then the fine ones; by path within each.
-  const rows = [...check.rows].sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict] || a.path.localeCompare(b.path));
+  const rows = check.rows
+    .map((r) => ({ ...r, verdict: verdictOf(r.verdict) }))
+    .sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict] || a.path.localeCompare(b.path));
   const shown = all ? rows : rows.slice(0, ROWS_SHOWN);
   return (
     <Box component="section" aria-labelledby={headingId} data-check={check.id}>

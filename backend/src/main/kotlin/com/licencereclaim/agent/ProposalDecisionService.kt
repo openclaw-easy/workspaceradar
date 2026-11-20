@@ -66,7 +66,7 @@ class ProposalDecisionService(
     /** [snoozeDays] and [reason] are already validated by the caller. */
     fun decide(tenant: Tenant, id: UUID, decision: ProposalDecision, reason: String?, snoozeDays: Int, never: Boolean, by: String?, channel: DecisionChannel = DecisionChannel.APP): ProposalOutcome {
         jobs.lockTenant(tenant.id)
-        val p = proposals.find(tenant.id, id) ?: return ProposalOutcome.NotFound
+        val p = visible(tenant, proposals.find(tenant.id, id)) ?: return ProposalOutcome.NotFound
         // In the app the signed-in admin is checked by the request's guard; from an email only the decider named on the message is
         // known, so it is checked here, under the lock the credential swap also takes.
         if (channel != DecisionChannel.APP && isReplaced(tenant, by)) return ProposalOutcome.Refused(SIGN_IN_AGAIN)
@@ -195,7 +195,7 @@ class ProposalDecisionService(
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     fun approve(tenant: Tenant, id: UUID, by: String?, channel: DecisionChannel = DecisionChannel.APP): ApproveOutcome {
         val stored: ApproveOutcome = jobs.inTenantLock(tenant.id) {
-            val p = proposals.find(tenant.id, id) ?: return@inTenantLock ApproveOutcome.NotFound
+            val p = visible(tenant, proposals.find(tenant.id, id)) ?: return@inTenantLock ApproveOutcome.NotFound
             if (p.kind == ProposalKind.REVIEW) return@inTenantLock ApproveOutcome.Refused(NOT_APPROVABLE)
             if (!props.actionsEnabled || suspensionOff(tenant, p.kind)) return@inTenantLock ApproveOutcome.Refused(ACTIONS_UNAVAILABLE)
             if (isReplaced(tenant, by)) return@inTenantLock ApproveOutcome.Refused(SIGN_IN_AGAIN)
@@ -211,6 +211,9 @@ class ProposalDecisionService(
         if (stored is ApproveOutcome.Approved) runner.runSoon(tenant.id)
         return stored
     }
+
+    /** Ruling 542: a settings review hidden with the security reads off is not there to see, decide or approve. */
+    private fun visible(tenant: Tenant, p: Proposal?): Proposal? = p?.takeUnless { SettingsVisibility.hidden(it, gates.securityReads(tenant)) }
 
     data class ApproveAllOutcome(val approved: List<UUID>, val refused: List<Pair<UUID, String>>, val needsGrant: Boolean)
 
@@ -229,7 +232,7 @@ class ProposalDecisionService(
             val now = clock.instant()
             val stale = isReplaced(tenant, by)
             ids.distinct().forEachIndexed { i, id ->
-                val p = proposals.find(tenant.id, id)
+                val p = visible(tenant, proposals.find(tenant.id, id))
                 when {
                     p == null -> refused += id to NOT_FOUND
                     p.kind == ProposalKind.REVIEW -> refused += id to NOT_APPROVABLE

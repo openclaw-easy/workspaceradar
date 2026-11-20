@@ -102,12 +102,12 @@ function Security({ jobId, scanStatus, securityReadsEnabled = false }: SecurityP
         </Typography>
       </Box>
       {/* Keyed by the job, as the admin log: one scan's settings never carry over to another. Its own `#settings-audit` scroll. */}
-      {securityReadsEnabled && <SettingsAuditSection key={jobId} jobId={jobId} scanStatus={scanStatus} />}
+      {securityReadsEnabled && <SettingsAuditSection key={`settings-${jobId}`} jobId={jobId} scanStatus={scanStatus} />}
       {/* Keyed by the job: a previous scan's rows, failure note or six-month request never carry over to another scan. */}
       <AdminLogSection key={jobId} jobId={jobId} scanStatus={scanStatus} />
       {load.kind === "ok" && load.value.forwarding && <ForwardingSection forwarding={load.value.forwarding} />}
       <Box id="account-hygiene">{content(load, securityReadsEnabled)}</Box>
-      {securityReadsEnabled && <AdminRolesList key={jobId} jobId={jobId} scanStatus={scanStatus} />}
+      {securityReadsEnabled && <AdminRolesList key={`roles-${jobId}`} jobId={jobId} scanStatus={scanStatus} />}
     </Box>
   );
 }
@@ -357,8 +357,9 @@ function SeatRow({ seat, roleNames }: { seat: SeatHygieneDto; roleNames: boolean
         {/* Settings audit spec §2: the roles by name, with the feature on and the roles read. An empty list adds nothing: never "no role". */}
         {roleNames && seat.roleNames && seat.roleNames.length > 0 && (
           <Box component="span" sx={{ display: "block" }}>
-            {seat.roleNames.map((name) => (
-              <Typography key={name} component="span" variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+            {seat.roleNames.map((name, i) => (
+              // By position: two assignments can carry the same name (one role for two units).
+              <Typography key={i} component="span" variant="caption" sx={{ display: "block", color: "text.secondary" }}>
                 {name}
               </Typography>
             ))}

@@ -19,7 +19,11 @@ export const OFFER_TEXT =
   `(IMAP and POP), third-party app access, Drive sharing and Marketplace apps. Google will ask you to let ${NAME} see your settings, ` +
   `organisational units and admin roles. ${NAME} only reads them and changes nothing.`;
 export const OFFER_BUTTON = `Allow ${NAME} to read settings`;
-export const WAITING_RUNNING = `${NAME} reads your settings on the scan now running.`;
+/**
+ * For an answer that carries no sentence: it promises no scan, since only the server knows whether the running one can read the
+ * grant (ruling 541); the server's own sentence says when.
+ */
+export const WAITING_FALLBACK = `${NAME} has not read your settings yet.`;
 export const REFUSED_FALLBACK =
   `Google refused to show ${NAME} your settings. Only a super administrator can read them: the connected account may no longer be one. ` +
   "Nothing is shown as fine.";
@@ -45,14 +49,20 @@ export const fromScan = (date: string) => `From the scan of ${date}.`;
 export const showAll = (n: number) => `Show all ${n} units`;
 export const SHOW_FEWER = "Show fewer";
 
-/** The server's "{settings / org units / admin roles}" sentence, for an answer that carries none. */
-export function missingScopeFallback(scope: string): string {
-  const what = scope.includes("cloud-identity.policies")
+/**
+ * The server's "{settings / org units / admin roles}" sentence, for an answer that carries none; a scope this screen does not
+ * know is named as a permission, never as one of the three.
+ */
+export function missingScopeFallback(scope: unknown): string {
+  const s = typeof scope === "string" ? scope : "";
+  const what = s.includes("cloud-identity.policies")
     ? "settings"
-    : scope.includes("orgunit")
+    : s.includes("orgunit")
       ? "org units"
-      : "admin roles";
-  return `${NAME} was not allowed to see ${what}.`;
+      : s.includes("rolemanagement")
+        ? "admin roles"
+        : null;
+  return what === null ? `${NAME} was not given one of the permissions it asked for.` : `${NAME} was not allowed to see ${what}.`;
 }
 
 /** Ruling 531's words for the root unit, as the table writes it: the path stays, so it matches the Admin console. */
@@ -179,6 +189,10 @@ const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const SECURITY_GRANT_PARTIAL =
   `Google stored the permission without part of what ${NAME} asked for. The settings section says what ${NAME} may not see; ` +
   "allow it again and leave every box ticked.";
+/** The same, on Settings, whose own sections are not the one meant (ruling 557). */
+export const SECURITY_GRANT_PARTIAL_FROM_SETTINGS =
+  `Google stored the permission without part of what ${NAME} asked for. Security's settings section says what ${NAME} may not see; ` +
+  "allow it again and leave every box ticked.";
 
 // ---- admin roles ----
 
@@ -189,6 +203,7 @@ export const ROLES_NONE = "Google listed no admin role assignments on this scan.
 export const ROLES_LOADING = "Loading the admin roles…";
 export const ROLES_LOAD_FAILED = "Could not load the admin roles right now. That does not mean there are none.";
 export const ROLES_REFUSED_FALLBACK = `Google refused to show ${NAME} your admin roles. Nothing is shown as complete.`;
+export const ROLES_WAITING_FALLBACK = `${NAME} has not read your admin roles yet.`;
 export const ROLES_FAILED_FALLBACK = `${NAME} could not read your admin roles on this scan. That does not mean there are none.`;
 
 /**

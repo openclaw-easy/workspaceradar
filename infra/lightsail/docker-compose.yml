@@ -87,6 +87,11 @@ services:
       # Suspending users, the only use of the write scope admin.directory.user: off until Google has
       # verified that scope (docs/OAUTH-VERIFICATION.md, "Second submission").
       AGENT_SUSPENSIONS_ENABLED: ${AGENT_SUSPENSIONS_ENABLED:-false}
+      # The settings audit's read scopes (settings, org units, admin roles): off until Google has verified
+      # them (docs/OAUTH-VERIFICATION.md, "Third submission"). The preview list names Google customer ids
+      # (comma-separated) to turn them on for, set only in the instance's .env, never in this file.
+      SECURITY_READS_ENABLED: ${SECURITY_READS_ENABLED:-false}
+      SECURITY_READS_PREVIEW_CUSTOMER_IDS: ${SECURITY_READS_PREVIEW_CUSTOMER_IDS:-}
       AGENT_FROM: ${AGENT_FROM:-}
       AGENT_NAME: ${AGENT_NAME:-}
       AGENT_LINK_KEY: ${AGENT_LINK_KEY:-}

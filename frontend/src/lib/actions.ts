@@ -18,7 +18,7 @@ import type {
 } from "../api/types";
 import { fetchJson, type FetchResult } from "../api/client";
 import { formatLongDate } from "../format/date";
-import { SECURITY_GRANT_PARTIAL } from "./securityCopy";
+import { SECURITY_GRANT_PARTIAL, SECURITY_GRANT_PARTIAL_FROM_SETTINGS } from "./securityCopy";
 import { formatMoney } from "../format/money";
 import { DECIDED_TEXT, proposalStateText, SIGN_IN_AGAIN_TEXT } from "./agent";
 
@@ -552,9 +552,13 @@ export function grantNoticeOf(
   granted: string | null,
   error: string | null,
   feature: GrantFeature = "DIRECTORY_WRITE",
+  /** The read grant was started from Settings (its `?grant=` marker), so the section meant is Security's (ruling 557). */
+  fromSettings = false,
 ): { severity: "success" | "error"; text: string } | null {
   // The write grant's partial names the permission to suspend; the read grant's names what it reads.
-  if (error === "partial" && feature === "SECURITY_READ") return { severity: "error", text: SECURITY_GRANT_PARTIAL };
+  if (error === "partial" && feature === "SECURITY_READ") {
+    return { severity: "error", text: fromSettings ? SECURITY_GRANT_PARTIAL_FROM_SETTINGS : SECURITY_GRANT_PARTIAL };
+  }
   if (error !== null) return { severity: "error", text: GRANT_ERROR[error] ?? GRANT_FAILED };
   if (granted === "1") return { severity: "success", text: "Permission granted." };
   return null;

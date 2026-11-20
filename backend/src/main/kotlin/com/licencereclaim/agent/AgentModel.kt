@@ -56,11 +56,16 @@ enum class AdminState { OPEN, SNOOZED, IGNORED }
  * the reads are turned on again.
  */
 object SettingsVisibility {
-    fun findings(list: List<Finding>, securityReads: Boolean): List<Finding> =
-        if (securityReads) list else list.filter { it.kind !in FindingKind.SETTINGS_KINDS }
+    /** The finding kinds hidden for a tenant: the settings kinds with the reads off, none with them on. Paged queries leave these out in SQL. */
+    fun hiddenKinds(securityReads: Boolean): Set<FindingKind> = if (securityReads) emptySet() else FindingKind.SETTINGS_KINDS
 
-    fun proposals(list: List<Proposal>, securityReads: Boolean): List<Proposal> =
-        if (securityReads) list else list.filter { ProposalKey.about(it.key) !in FindingKind.SETTINGS_KINDS }
+    fun hidden(f: Finding, securityReads: Boolean): Boolean = f.kind in hiddenKinds(securityReads)
+
+    fun hidden(p: Proposal, securityReads: Boolean): Boolean = ProposalKey.about(p.key) in hiddenKinds(securityReads)
+
+    fun findings(list: List<Finding>, securityReads: Boolean): List<Finding> = list.filterNot { hidden(it, securityReads) }
+
+    fun proposals(list: List<Proposal>, securityReads: Boolean): List<Proposal> = list.filterNot { hidden(it, securityReads) }
 }
 
 /** Stable identity of a situation across scans (spec §2.1). */

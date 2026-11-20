@@ -16,8 +16,9 @@ type Notice = NonNullable<ReturnType<typeof grantNoticeOf>>;
 export function useGrantNotice(feature: GrantFeature = "DIRECTORY_WRITE"): Notice | null {
   const [params, setParams] = useSearchParams();
   const [notice, setNotice] = useState<Notice | null>(null);
-  const marked: GrantFeature = params.get(GRANT_MARK) === "SECURITY_READ" ? "SECURITY_READ" : feature;
-  const fresh = grantNoticeOf(params.get("granted"), params.get("grant_error"), marked);
+  const fromSettings = params.get(GRANT_MARK) === "SECURITY_READ";
+  const marked: GrantFeature = fromSettings ? "SECURITY_READ" : feature;
+  const fresh = grantNoticeOf(params.get("granted"), params.get("grant_error"), marked, fromSettings);
 
   // Keep what the address said once it has been taken out of it (derived while rendering, not in an effect).
   if (fresh !== null && notice?.text !== fresh.text) setNotice(fresh);

@@ -184,7 +184,7 @@ describe("AgentSettings", () => {
       renderSettings({ securityReads: true, path: "/settings?grant=SECURITY_READ&grant_error=partial" });
       expect(
         await screen.findByText(
-          "Google stored the permission without part of what Radar asked for. The settings section says what Radar may not see; allow it again and leave every box ticked.",
+          "Google stored the permission without part of what Radar asked for. Security's settings section says what Radar may not see; allow it again and leave every box ticked.",
         ),
       ).toBeVisible();
     });

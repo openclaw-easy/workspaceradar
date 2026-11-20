@@ -41,7 +41,8 @@ describe("useGrantNotice", () => {
   it("reads the ?grant= marker on a screen that offers both, and takes it out with the result (ruling 552)", async () => {
     const { result } = render("/settings?grant=SECURITY_READ&grant_error=partial&tab=x");
     await waitFor(() => expect(result.current.search).toBe("?tab=x"));
-    expect(result.current.notice?.text).toBe(READ_PARTIAL);
+    // On Settings the section meant is Security's (ruling 557).
+    expect(result.current.notice?.text).toBe(READ_PARTIAL.replace("The settings section", "Security's settings section"));
   });
 
   it("leaves a lone marker alone: there is no result to show", () => {

@@ -371,5 +371,16 @@ describe("Security", () => {
       const cells = rowFor("person2@example.com").getAllByRole("cell");
       expect(cells[0]).toHaveTextContent(/^Admin$/);
     });
+
+    it("lists a role name twice when two assignments carry it, without a key warning", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      serveAll(view({ seats: [seat(1, { adminRoles: 2, roleNames: ["Help Desk Admin", "Help Desk Admin"] })] }));
+      await act(async () => {
+        renderAt("/security", <Security jobId="job-1" securityReadsEnabled />);
+      });
+      expect(rowFor("person1@example.com").getAllByText("Help Desk Admin")).toHaveLength(2);
+      expect(error.mock.calls.filter((c) => String(c[0]).includes("same key")).map((c) => c.join(" "))).toEqual([]);
+      error.mockRestore();
+    });
   });
 });

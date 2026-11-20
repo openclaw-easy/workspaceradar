@@ -297,7 +297,8 @@ class AgentController(
     ): ResponseEntity<List<ProposalDto>> {
         val tenant = tenant(http) ?: return unauthorized()
         val now = clock.instant()
-        val rows = SettingsVisibility.proposals(proposals.page(tenant.id, state, now, today(tenant, now), normalizedPage(page), normalizedSize(size)), gates.securityReads(tenant))
+        val hidden = SettingsVisibility.hiddenKinds(gates.securityReads(tenant))
+        val rows = proposals.page(tenant.id, state, now, today(tenant, now), normalizedPage(page), normalizedSize(size), hidden)
         return ResponseEntity.ok(ProposalView(tenant.id).dtos(rows))
     }
 
@@ -336,7 +337,8 @@ class AgentController(
     @GetMapping("/proposals/{id}")
     fun proposal(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<ProposalDto> {
         val tenant = tenant(http) ?: return unauthorized()
-        val p = proposals.find(tenant.id, id) ?: return ResponseEntity.notFound().build()
+        val p = proposals.find(tenant.id, id)?.takeUnless { SettingsVisibility.hidden(it, gates.securityReads(tenant)) }
+            ?: return ResponseEntity.notFound().build()
         return ResponseEntity.ok(ProposalView(tenant.id).dtos(listOf(p)).single())
     }
 
@@ -425,7 +427,8 @@ class AgentController(
         http: HttpServletRequest,
     ): ResponseEntity<List<FindingDto>> {
         val tenant = tenant(http) ?: return unauthorized()
-        val rows = SettingsVisibility.findings(findings.page(tenant.id, kind, includeResolved, seatId, normalizedPage(page), normalizedSize(size)), gates.securityReads(tenant))
+        val hidden = SettingsVisibility.hiddenKinds(gates.securityReads(tenant))
+        val rows = findings.page(tenant.id, kind, includeResolved, seatId, normalizedPage(page), normalizedSize(size), hidden)
         val emails = if (rows.any { it.subjectId != null }) seats.emails(tenant.id) else emptyMap()
         return ResponseEntity.ok(rows.map { findingDto(it, emails) })
     }
@@ -440,6 +443,8 @@ class AgentController(
         }
         val reason = body.reason?.trim()?.takeIf { it.isNotEmpty() }
         if (reason != null && reason.length > MAX_REASON) return badRequest("REASON_TOO_LONG")
+        // A finding hidden with the security reads off is not there to decide on (ruling 542).
+        if (findings.find(tenant.id, id)?.let { SettingsVisibility.hidden(it, gates.securityReads(tenant)) } == true) return ResponseEntity.notFound().build()
         if (!findings.setAdminState(tenant.id, id, body.state, body.until, reason)) return ResponseEntity.notFound().build()
         return ResponseEntity.noContent().build()
     }

@@ -15,7 +15,7 @@ import {
   ROLES_LOAD_FAILED,
   ROLES_NONE,
   ROLES_REFUSED_FALLBACK,
-  WAITING_RUNNING,
+  ROLES_WAITING_FALLBACK,
 } from "../lib/securityCopy";
 
 type Answer = { kind: "ok"; value: RolesDto } | { kind: "hidden" } | { kind: "error" };
@@ -63,7 +63,7 @@ function Body({ roles }: { roles: RolesDto }) {
     case "WAITING":
       return (
         <Typography component="p" variant="body2" role="status">
-          {roles.message || WAITING_RUNNING}
+          {roles.message || ROLES_WAITING_FALLBACK}
         </Typography>
       );
     case "REFUSED":

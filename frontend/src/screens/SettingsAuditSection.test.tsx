@@ -123,6 +123,11 @@ describe("SettingsAuditSection", () => {
       expect(section().querySelector(".MuiLinearProgress-root")).toHaveAttribute("aria-hidden", "true");
     });
 
+    it("promises no scan when the answer carries no sentence (ruling 541)", async () => {
+      await show(audit({ state: "WAITING", message: null }));
+      expect(screen.getByRole("status")).toHaveTextContent("Radar has not read your settings yet.");
+    });
+
     it("promises no scan when none is running (ruling 533), and lists what is still not allowed", async () => {
       await show(audit({ state: "WAITING", message: "Radar reads your settings on your next scan.", missingScopes: [MISSING_ROLES], grantUrl: GRANT }));
       expect(screen.getByText("Radar reads your settings on your next scan.")).toBeVisible();
@@ -213,6 +218,29 @@ describe("SettingsAuditSection", () => {
       const third = checkRegion("Third-party app access").getByRole("listitem");
       expect(third).toHaveTextContent("Could not tell");
       expect(third).toHaveTextContent("Google says: sign-in only · Radar shows this setting but does not judge it yet.");
+    });
+
+    it("reads a verdict it does not know, and a missing console link, from a newer server as unknown and the console's home (ruling 556)", async () => {
+      const odd = check({
+        id: "DRIVE_SHARING",
+        name: "Drive sharing",
+        consoleUrl: undefined as unknown as string,
+        rows: [row({ path: "/Ops", verdict: "SOMETIMES" as unknown as SettingRowDto["verdict"], source: "POLICY" }), row({ path: "/A", verdict: "OK" })],
+      });
+      await show(audit({ checks: [odd] }));
+      const drive = checkRegion("Drive sharing");
+      const [first, second] = drive.getAllByRole("listitem");
+      expect(first).toHaveAttribute("data-verdict", "UNKNOWN");
+      expect(within(first).getByText("Could not tell")).toBeVisible();
+      expect(first.querySelector(".MuiChip-colorSuccess")).toBeNull();
+      expect(first).not.toHaveTextContent("set in the Admin console");
+      expect(second).toHaveAttribute("data-verdict", "OK");
+      expect(drive.getByRole("link", { name: /Open in Admin console/ })).toHaveAttribute("href", "https://admin.google.com/");
+    });
+
+    it("names an unknown missing scope as a permission, never as one of the three", async () => {
+      await show(audit({ state: "PARTIAL", missingScopes: [{ scope: "https://www.googleapis.com/auth/something.new", sentence: null as unknown as string }] }));
+      expect(screen.getByText("Radar was not given one of the permissions it asked for.")).toBeVisible();
     });
 
     it("says a check it could not read could not be read, and an empty one how many units it skipped", async () => {

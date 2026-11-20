@@ -97,6 +97,12 @@ describe("AdminRolesList", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Radar reads your settings on your next scan.");
   });
 
+  it("waiting without a sentence names the admin roles and promises no scan", async () => {
+    await show(jsonResponse(200, roles({ state: "WAITING", message: null })));
+    expect(screen.getByRole("status")).toHaveTextContent("Radar has not read your admin roles yet.");
+    expect(screen.queryByText(/settings/)).toBeNull();
+  });
+
   it("Refused and Failed never read as complete or as none", async () => {
     await show(jsonResponse(200, roles({ state: "REFUSED", message: null })));
     expect(screen.getByText("Google refused to show Radar your admin roles. Nothing is shown as complete.")).toBeVisible();

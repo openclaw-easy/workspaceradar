@@ -54,6 +54,8 @@ describe("security copy", () => {
     expect(missingScopeFallback("https://www.googleapis.com/auth/cloud-identity.policies.readonly")).toBe("Radar was not allowed to see settings.");
     expect(missingScopeFallback("https://www.googleapis.com/auth/admin.directory.orgunit.readonly")).toBe("Radar was not allowed to see org units.");
     expect(missingScopeFallback("https://www.googleapis.com/auth/admin.directory.rolemanagement.readonly")).toBe("Radar was not allowed to see admin roles.");
+    expect(missingScopeFallback("https://www.googleapis.com/auth/something.new")).toBe("Radar was not given one of the permissions it asked for.");
+    expect(missingScopeFallback(undefined)).toBe("Radar was not given one of the permissions it asked for.");
   });
 
   it("states each check's facts in words, never a verdict, and an unlisted value as Google wrote it", () => {

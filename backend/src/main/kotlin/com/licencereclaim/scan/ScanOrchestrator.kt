@@ -95,6 +95,7 @@ class ScanOrchestrator(
     private val leaver: LeaverStage,
     private val addOns: AddOnStage,
     private val adminLog: AdminLogStage,
+    private val adminAccount: AdminAccountStage,
     private val customerReport: CustomerReportStage,
     private val recompute: SavingsRecomputeService,
     /** See [failUnfinishedScansOnShutdown]. After the web server's own graceful drain, and inside
@@ -477,6 +478,17 @@ class ScanOrchestrator(
             } catch (e: Exception) {
                 log.warn("admin log for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
                 runCatching { adminLog.recordUnavailable(tenant, job, "ADMIN_LOG_STAGE_ERROR") }
+            }
+
+            // How the admin accounts are protected (spec 2026-11-20 §1, §2, ruling 435): the same isolation.
+            if (!stillInFlight("admin accounts")) return
+            try {
+                adminAccount.run(tenant, job, recording, rosterResult.roster)
+            } catch (e: JobNoLongerInFlightException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn("admin accounts for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
+                runCatching { adminAccount.recordUnavailable(tenant, job, "ADMIN_ACCOUNT_STAGE_ERROR") }
             }
 
             // The customer report's storage bands and app list (spec 2026-11-20 §6, §7, ruling 435): the same isolation.

@@ -305,3 +305,40 @@ data class AuthorizedApps(
     }
 }
 
+/**
+ * Spec 2026-11-20 §1.1: one admin's `login_success` events over the window. [methods]: the distinct `login_challenge_method`
+ * values seen (each `[a-z_]{1,40}`), and nothing else of the sign-ins; [phoneCodeAt]: the latest sign-in with a phone code.
+ * [SignInState.PARTIAL]: more pages than read; a method seen counts, none is claimed absent.
+ */
+data class SignInMethods(val state: SignInState, val methods: Set<String>, val phoneCodeAt: Instant?) {
+    companion object {
+        val UNREAD = SignInMethods(SignInState.UNREAD, emptySet(), null)
+    }
+}
+
+/**
+ * Per admin asked, keyed by the address lower-cased. An address asked but absent here is unread, never "no second step".
+ * [unavailableReason]: why the listing as a whole could not run (then the map is empty).
+ */
+data class SignInMethodListing(val byEmail: Map<String, SignInMethods>, val unavailableReason: String?) {
+    companion object {
+        fun unavailable(reason: String) = SignInMethodListing(emptyMap(), reason)
+    }
+}
+
+/**
+ * Spec 2026-11-20 §2.1: whether a super admin's recovery email and phone are set, reduced from Google's answer inside the
+ * client before anything else sees it. The value itself is never here, nor anywhere else. Booleans only with [RecoveryState.READ].
+ */
+data class RecoveryPresence(val state: RecoveryState, val emailSet: Boolean?, val phoneSet: Boolean?) {
+    companion object {
+        val UNREAD = RecoveryPresence(RecoveryState.UNREAD, null, null)
+    }
+}
+
+/** Per super admin asked, keyed by Google user id. An id asked but absent here is unread, never "not set". */
+data class RecoveryListing(val byUserId: Map<String, RecoveryPresence>, val unavailableReason: String?) {
+    companion object {
+        fun unavailable(reason: String) = RecoveryListing(emptyMap(), reason)
+    }
+}

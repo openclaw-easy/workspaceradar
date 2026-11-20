@@ -43,7 +43,8 @@ class AdminLogController(
         val job = jobs.find(tenantId, id) ?: return ResponseEntity.notFound().build()
         if (job.status == ScanStatus.FAILED) throw ScanFailedException(job.id, job.errorCode)
         val finished = job.status == ScanStatus.COMPLETE || job.status == ScanStatus.PARTIAL
-        val scan = adminLogs.scan(tenantId, id)
+        // Ruling 402: Admin changes are the admin log's names only; Google's login warnings have their own view (spec 2026-11-20 §4.3).
+        val scan = adminLogs.scan(tenantId, id)?.admin
         val state = when {
             !finished -> HygieneViewState.PENDING
             scan == null -> HygieneViewState.NOT_RECORDED
@@ -74,7 +75,7 @@ class AdminLogController(
     fun evidence(@PathVariable id: UUID, @PathVariable eventName: String, http: HttpServletRequest): ResponseEntity<List<AdminLogEvidenceDto>> {
         val tenantId = http.tenantId() ?: return ResponseEntity.status(401).build()
         tenants.find(tenantId) ?: return ResponseEntity.status(401).build()
-        if (eventName !in AdminLogEvents.NAMES) return ResponseEntity.notFound().build()
+        if (eventName !in AdminLogEvents.ADMIN_NAMES) return ResponseEntity.notFound().build()
         jobs.find(tenantId, id) ?: return ResponseEntity.notFound().build()
         return ResponseEntity.ok(evidence.forEndpoint(tenantId, id, EVIDENCE_PREFIX + eventName).map {
             AdminLogEvidenceDto(it.fetchedAt, it.httpStatus, json.readTree(it.requestParams), json.readTree(it.responseBody))

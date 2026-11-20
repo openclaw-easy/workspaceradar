@@ -385,14 +385,15 @@ class HttpGoogleWorkspaceClient(
     /** One name, every page or nothing: more than [MAX_ADMIN_LOG_PAGES] pages is `TOO_MANY_EVENTS`, since Google states no order. */
     private fun listAdminLogName(spec: AdminLogEventSpec, start: Instant): AdminLogNameRead {
         val out = mutableListOf<AdminLogEvent>()
-        val endpoint = "activities.list admin ${spec.name}"
+        // Spec 2026-11-20 §4.1: the name's own log; the admin names' endpoint is unchanged ("activities.list admin {name}").
+        val endpoint = "activities.list ${spec.application.path} ${spec.name}"
         val cursor = PageCursor("reports.$endpoint")
         val startTime = start.truncatedTo(ChronoUnit.SECONDS).toString()
         var pageToken: String? = null
         var pages = 0
         while (true) {
             val url = buildString {
-                append("$adminBaseUrl/admin/reports/v1/activity/users/all/applications/admin")
+                append("$adminBaseUrl/admin/reports/v1/activity/users/all/applications/${spec.application.path}")
                 append("?eventName=${queryValue(spec.name)}&startTime=${queryValue(startTime)}&maxResults=1000")
                 append("&fields=${queryValue(ADMIN_LOG_FIELDS)}")
                 if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
@@ -436,12 +437,116 @@ class HttpGoogleWorkspaceClient(
                 key = "$at|$qualifier|${spec.name}|$index",
                 name = spec.name, group = spec.group, at = at,
                 actorEmail = actorEmail, actorCallerType = callerType,
-                userEmail = address("USER_EMAIL"),
+                // Spec 2026-11-20 §4.1: the account the event is about; with no target parameter, the actor (gov_attack_warning).
+                userEmail = spec.targetParameter?.let(::address) ?: actorEmail.takeIf { spec.targetParameter == null },
                 destinationUserEmail = address("DESTINATION_USER_EMAIL"),
                 renamedTo = if (spec.name == AdminLogEvents.RENAME_USER) address("NEW_VALUE") else null,
                 details = AdminLogParameters.details(spec.name, params),
             )
         }
+    }
+
+    /**
+     * Spec 2026-11-20 §1.1: each admin's `login_success` events from [start], one listing per admin, at most [MAX_SIGN_IN_PAGES]
+     * pages. No `ipAddress`, no `actor`; the evidence keeps each event's time and method only ([SignInMethodEvidence.rebuild]).
+     * The ruling 193 pattern: a 404 or 400 is that admin's; a 401/403, or one admin spending the retry budget, makes every
+     * admin after it unread without a request.
+     */
+    override fun getSignInMethods(userEmails: List<String>, start: Instant): SignInMethodListing {
+        val startTime = start.truncatedTo(ChronoUnit.SECONDS).toString()
+        val out = linkedMapOf<String, SignInMethods>()
+        var stopped = false
+        for (email in userEmails.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()) {
+            if (stopped) { out[email] = SignInMethods.UNREAD; continue }
+            out[email] = try {
+                when (val r = listSignIns(email, startTime)) {
+                    is SignInRead.Read -> r.methods
+                    is SignInRead.Stop -> { stopped = true; SignInMethods.UNREAD }
+                    SignInRead.Unread -> SignInMethods.UNREAD
+                }
+            } catch (e: RetryableGoogleException) {
+                stopped = true
+                SignInMethods.UNREAD
+            } catch (e: PermanentGoogleException) {
+                SignInMethods.UNREAD
+            }
+        }
+        return SignInMethodListing(out, null)
+    }
+
+    private sealed interface SignInRead {
+        data class Read(val methods: SignInMethods) : SignInRead
+        data object Unread : SignInRead
+        data object Stop : SignInRead
+    }
+
+    private fun listSignIns(email: String, startTime: String): SignInRead {
+        val endpoint = "activities.list login ${SignInMethodEvidence.EVENT}"
+        val cursor = PageCursor("reports.$endpoint")
+        val methods = linkedSetOf<String>()
+        var phoneAt: Instant? = null
+        var pageToken: String? = null
+        var pages = 0
+        while (true) {
+            val url = buildString {
+                append("$adminBaseUrl/admin/reports/v1/activity/users/${UriUtils.encodePathSegment(email, Charsets.UTF_8)}/applications/login")
+                append("?eventName=${SignInMethodEvidence.EVENT}&startTime=${queryValue(startTime)}&maxResults=1000")
+                append("&fields=${queryValue(SIGN_IN_FIELDS)}")
+                if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
+            }
+            val requestParams = requestParamsOf("userKey" to email, "eventName" to SignInMethodEvidence.EVENT, "startTime" to startTime, "pageToken" to pageToken)
+            val body = when (val r = fetchOptional("reports", endpoint, requestParams, url, SignInMethodEvidence::rebuild)) {
+                is Optional.Unavailable -> return if (r.reason == "PERMISSION_DENIED") SignInRead.Stop else SignInRead.Unread
+                is Optional.Body -> r.body
+            }
+            val root = runCatching { json.readTree(body) }.getOrNull()?.takeIf { it.isObject } ?: return SignInRead.Unread
+            for ((at, seen) in SignInMethodEvidence.signIns(root)) {
+                methods += seen
+                if (at != null && seen.any { it in SignInMethodEvidence.PHONE_METHODS }) phoneAt = maxOf(phoneAt ?: at, at)
+            }
+            pages++
+            pageToken = cursor.next(root["nextPageToken"].textOrNull())
+            if (pageToken == null) return SignInRead.Read(SignInMethods(SignInState.READ, methods, phoneAt))
+            // Ruling 406: past the pages read, a method seen still counts and nothing is claimed absent.
+            if (pages >= MAX_SIGN_IN_PAGES) return SignInRead.Read(SignInMethods(SignInState.PARTIAL, methods, phoneAt))
+        }
+    }
+
+    /**
+     * Spec 2026-11-20 §2.1, ruling 410: one `users.get` per super admin with the mask `id,recoveryEmail,recoveryPhone`; the
+     * `users` listing's mask is never widened. The answer is reduced to presence here: the recorder receives
+     * [RecoveryEvidence.rebuild]'s `[present]`/`[absent]` body (any other status, [RecoveryEvidence.errorBody]), and the parse
+     * returns booleans. Nothing here logs a body or puts one in an exception. A 404 or 400 is that user's; a 401/403, or a spent
+     * retry budget, makes every user after it unread without a request.
+     */
+    override fun getRecoveryPresence(userIds: List<String>): RecoveryListing {
+        val out = linkedMapOf<String, RecoveryPresence>()
+        var stopped = false
+        for (id in userIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()) {
+            if (stopped) { out[id] = RecoveryPresence.UNREAD; continue }
+            val url = "$adminBaseUrl/admin/directory/v1/users/${UriUtils.encodePathSegment(id, Charsets.UTF_8)}?fields=${queryValue(RECOVERY_FIELDS)}"
+            val requestParams = requestParamsOf("userKey" to id, "fields" to RECOVERY_FIELDS)
+            out[id] = try {
+                GoogleRetry.withBackoff(maxAttempts, baseBackoffMs, maxBackoffMs, maxRetryAfterMs) {
+                    val raw = performGet(url)
+                    val ok = raw.status in 200..299
+                    rawRecorder.record(
+                        "directory", "users.get recovery", json.writeValueAsString(requestParams),
+                        if (ok) RecoveryEvidence.rebuild(raw.body) else RecoveryEvidence.errorBody(raw.body), raw.status,
+                    )
+                    when {
+                        ok -> RecoveryEvidence.presence(raw.body, id)
+                        isRetryable(raw) -> throw RetryableGoogleException("Google directory.users.get recovery returned ${raw.status}", retryAfterMs = raw.retryAfterMs)
+                        raw.status == 401 || raw.status == 403 -> { stopped = true; RecoveryPresence.UNREAD }
+                        else -> RecoveryPresence.UNREAD
+                    }
+                }
+            } catch (e: RetryableGoogleException) {
+                stopped = true
+                RecoveryPresence.UNREAD
+            }
+        }
+        return RecoveryListing(out, null)
     }
 
     /**
@@ -1066,6 +1171,12 @@ class HttpGoogleWorkspaceClient(
         /** Spec 2026-11-19 (admin log) §1.2, verbatim: no `ipAddress`, `ownerDomain`, `resourceDetails` or `actor.profileId`. */
         const val ADMIN_LOG_FIELDS =
             "nextPageToken,items(id(time,uniqueQualifier),actor(email,callerType),events(type,name,parameters(name,value,multiValue,boolValue,intValue)))"
+        /** Spec 2026-11-20 §1.1, verbatim: no `ipAddress`, no `actor`. */
+        const val SIGN_IN_FIELDS = "nextPageToken,items(id/time,events(name,parameters(name,value,multiValue)))"
+        /** Ruling 406: past this many pages an admin's sign-ins are PARTIAL. */
+        const val MAX_SIGN_IN_PAGES = 3
+        /** Spec 2026-11-20 §2.1: the one `users.get` mask for recovery; the `users` listing's mask stays as it is. */
+        const val RECOVERY_FIELDS = "id,recoveryEmail,recoveryPhone"
         /** A name that needs more pages than this is unread on the scan (`TOO_MANY_EVENTS`). */
         const val MAX_ADMIN_LOG_PAGES = 5
         private const val LICENCE_FIELDS = "nextPageToken,items(userId,productId,skuId,skuName)"

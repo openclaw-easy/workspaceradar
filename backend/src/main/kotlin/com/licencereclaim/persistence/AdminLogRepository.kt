@@ -27,6 +27,19 @@ data class AdminLogScanRecord(
     /** Ruling 207: nothing of the log is known on this scan. */
     val wholeLogUnread: Boolean get() = !fetched || readEvents.isEmpty()
 
+    /**
+     * Ruling 402: this read as the admin log's consumers see it, the `admin` names alone, so a login warning is never an admin
+     * change and an unread login name never makes the admin log partly unread. [unmatchedTargets] already counts admin names only.
+     */
+    val admin: AdminLogScanRecord get() = only(AdminLogEvents.ADMIN_NAMES)
+
+    /** Spec 2026-11-20 §4: the `login` warnings alone. [unmatchedTargets] is not theirs, so it is 0 here. */
+    val login: AdminLogScanRecord get() = only(AdminLogEvents.LOGIN_NAMES).copy(unmatchedTargets = 0)
+
+    private fun only(names: Set<String>) = copy(
+        readEvents = readEvents intersect names, unreadEvents = unreadEvents intersect names, notReadableEvents = notReadableEvents intersect names,
+    )
+
     fun windowStart(group: AdminLogGroup): Instant = windowEnd.minus(group.window)
 
     /**

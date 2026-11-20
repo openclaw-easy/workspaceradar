@@ -14,27 +14,30 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 
-/** The read side of the admin log for one scan: its view, and what is new on it. Everything else reads the log through here. */
+/**
+ * The read side of the admin log for one scan: its view, and what is new on it. Everything else reads the log through here, and
+ * through here sees the `admin` names only ([AdminLogScanRecord.admin], ruling 402): Google's login warnings are not admin changes.
+ */
 @Component
 class AdminLogReader(private val repo: AdminLogRepository, private val jobs: ScanJobRepository) {
 
-    fun scan(tenantId: UUID, jobId: UUID): AdminLogScanRecord? = repo.scan(tenantId, jobId)
+    fun scan(tenantId: UUID, jobId: UUID): AdminLogScanRecord? = repo.scan(tenantId, jobId)?.admin
 
-    fun view(tenantId: UUID, jobId: UUID): List<AdminLogEventRow> = repo.scan(tenantId, jobId)?.let { repo.view(tenantId, it) }.orEmpty()
+    fun view(tenantId: UUID, jobId: UUID): List<AdminLogEventRow> = scan(tenantId, jobId)?.let { repo.view(tenantId, it) }.orEmpty()
 
     /** [scan]'s view, only the events matched to one of [seats]. */
-    fun viewFor(tenantId: UUID, scan: AdminLogScanRecord, seats: Set<UUID>): List<AdminLogEventRow> = repo.view(tenantId, scan, targetSeats = seats)
+    fun viewFor(tenantId: UUID, scan: AdminLogScanRecord, seats: Set<UUID>): List<AdminLogEventRow> = repo.view(tenantId, scan.admin, targetSeats = seats)
 
     fun newOn(tenantId: UUID, jobId: UUID): List<AdminLogEventRow> {
-        val scan = repo.scan(tenantId, jobId)?.takeIf { !it.wholeLogUnread } ?: return emptyList()
+        val scan = scan(tenantId, jobId)?.takeIf { !it.wholeLogUnread } ?: return emptyList()
         return AdminLogNews.newOn(repo.view(tenantId, scan), scan, repo.earlierReads(tenantId, scan.windowEnd))
     }
 
     /** The briefing's admin-log facts for [job] (spec §2.2), from its read and the finished scans before it. */
     fun briefing(tenant: Tenant, job: ScanJob): BriefingAdminLog {
-        val scan = repo.scan(tenant.id, job.id) ?: return BriefingAdminLog.NONE
+        val scan = scan(tenant.id, job.id) ?: return BriefingAdminLog.NONE
         val previous = jobs.previousFinished(tenant.id, job)
-        val previousRead = previous?.let { repo.scan(tenant.id, it.id) }?.let { !it.wholeLogUnread } ?: false
+        val previousRead = previous?.let { scan(tenant.id, it.id) }?.let { !it.wholeLogUnread } ?: false
         if (scan.wholeLogUnread) return AdminLogNews.briefing(scan, emptyList(), emptyList(), tenant.timeZone, previousRead)
         val earlier = repo.earlierReads(tenant.id, scan.windowEnd)
         return AdminLogNews.briefing(scan, AdminLogNews.newOn(repo.view(tenant.id, scan), scan, earlier), earlier, tenant.timeZone, previousRead)

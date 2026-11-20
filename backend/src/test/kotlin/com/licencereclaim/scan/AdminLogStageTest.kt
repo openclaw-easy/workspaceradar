@@ -56,7 +56,7 @@ class AdminLogStageTest(
 
         val scan = repo.scan(t.id, job.id)!!
         assertThat(scan.windowEnd).isEqualTo(now)
-        assertThat(scan.readEvents).hasSize(42)
+        assertThat(scan.readEvents).hasSize(52)
         assertThat(scan.unmatchedTargets).isEqualTo(1)
         val byName = repo.view(t.id, scan).groupBy { it.name }
         val suspend = byName.getValue("SUSPEND_USER").single { it.targetKind == AdminLogTargetKind.SEAT }

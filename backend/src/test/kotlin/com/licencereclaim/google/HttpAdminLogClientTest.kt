@@ -59,11 +59,13 @@ class HttpAdminLogClientTest {
         val listing = client().getAdminLogEvents(since)
 
         assertThat(listing.readNames).containsExactlyInAnyOrderElementsOf(AdminLogEvents.NAMES)
-        assertThat(asked).hasSize(42)
+        assertThat(asked).hasSize(52)
         assertThat(asked.map { it.requestUrl!!.queryParameter("eventName") }).containsExactlyElementsOf(AdminLogEvents.NAMES)
         assertThat(asked).allSatisfy { r ->
             val url = r.requestUrl!!
-            assertThat(url.encodedPath).isEqualTo("/admin/reports/v1/activity/users/all/applications/admin")
+            // Spec 2026-11-20 §4.1: the ten account warnings go to the login log, every other name to the admin log.
+            val log = if (url.queryParameter("eventName") in AdminLogEvents.LOGIN_NAMES) "login" else "admin"
+            assertThat(url.encodedPath).isEqualTo("/admin/reports/v1/activity/users/all/applications/$log")
             assertThat(url.queryParameter("endTime")).isNull()
             assertThat(url.queryParameter("maxResults")).isEqualTo("1000")
             assertThat(url.queryParameter("fields")).isEqualTo(
@@ -73,6 +75,26 @@ class HttpAdminLogClientTest {
         fun startOf(name: String) = asked.single { it.requestUrl!!.queryParameter("eventName") == name }.requestUrl!!.queryParameter("startTime")
         assertThat(startOf("SUSPEND_USER")).isEqualTo("2026-05-23T08:00:00Z")
         assertThat(startOf("CHANGE_APPLICATION_SETTING")).isEqualTo("2026-10-15T08:00:00Z")
+    }
+
+    @Test
+    fun `an account warning names the affected account, the attack warning its actor, and the evidence keeps only who`() {
+        answer("suspicious_login", page(item("2026-11-18T09:30:00Z", "w1",
+            event("suspicious_login", param("affected_email_address", "Bob@X.test"), param("login_type", "google_password"), param("is_second_factor", "false")),
+            actor = """{"email":"bob@x.test","profileId":"222"}""")))
+        answer("gov_attack_warning", page(item("2026-11-18T10:00:00Z", "w2", event("gov_attack_warning"), actor = """{"email":"Alice@X.test"}""")))
+
+        val listing = client().getAdminLogEvents(since)
+
+        val warning = listing.events.single { it.name == "suspicious_login" }
+        assertThat(warning.group).isEqualTo(AdminLogGroup.GOOGLE_FLAGGED)
+        assertThat(warning.userEmail).isEqualTo("bob@x.test")
+        assertThat(warning.details).isEmpty()
+        assertThat(listing.events.single { it.name == "gov_attack_warning" }.userEmail).isEqualTo("alice@x.test")
+        val body = recorded.single { it.first == "activities.list login suspicious_login" }.second
+        assertThat(body).contains("Bob@X.test").doesNotContain("login_type").doesNotContain("is_second_factor").doesNotContain("203.0.113")
+        assertThat(asked.single { it.requestUrl!!.queryParameter("eventName") == "gov_attack_warning" }.requestUrl!!.encodedPath)
+            .isEqualTo("/admin/reports/v1/activity/users/all/applications/login")
     }
 
     @Test
@@ -117,7 +139,7 @@ class HttpAdminLogClientTest {
         assertThat(listing.reasonByName["CHANGE_APPLICATION_SETTING"]).isEqualTo("TOO_MANY_EVENTS")
         assertThat(listing.events.filter { it.name == "CHANGE_APPLICATION_SETTING" }).isEmpty()
         assertThat(asked.count { it.requestUrl!!.queryParameter("eventName") == "CHANGE_APPLICATION_SETTING" }).isEqualTo(5)
-        assertThat(listing.readNames).hasSize(41)
+        assertThat(listing.readNames).hasSize(51)
     }
 
     @Test
@@ -142,7 +164,7 @@ class HttpAdminLogClientTest {
 
         assertThat(listing.unreadNames).containsExactlyInAnyOrder("SUSPEND_USER", "UNSUSPEND_USER", "DELETE_USER")
         assertThat(listing.reasonByName.filterKeys { it in listing.unreadNames }.values).containsOnly("UNREADABLE_RESPONSE")
-        assertThat(listing.readNames).hasSize(39)
+        assertThat(listing.readNames).hasSize(49)
     }
 
     @Test
@@ -169,7 +191,7 @@ class HttpAdminLogClientTest {
         assertThat(listing.notReadableNames).containsExactlyInAnyOrder("UNSUSPEND_USER", "DELETE_USER")
         assertThat(listing.unreadNames).containsExactly("ARCHIVE_USER")
         assertThat(listing.events.filter { it.name == "ARCHIVE_USER" }).isEmpty()
-        assertThat(listing.readNames).hasSize(39)
+        assertThat(listing.readNames).hasSize(49)
     }
 
     @Test
@@ -179,7 +201,7 @@ class HttpAdminLogClientTest {
         val listing = client().getAdminLogEvents(since)
 
         assertThat(listing.readNames).containsExactlyInAnyOrder("SUSPEND_USER", "UNSUSPEND_USER")
-        assertThat(listing.unreadNames).hasSize(40)
+        assertThat(listing.unreadNames).hasSize(50)
         assertThat(listing.reasonByName.values).containsOnly("TRANSIENT_ERROR")
         assertThat(asked).hasSize(4)
     }
@@ -193,7 +215,7 @@ class HttpAdminLogClientTest {
 
         assertThat(listing.unreadNames).containsExactlyInAnyOrder("SUSPEND_USER", "UNSUSPEND_USER")
         assertThat(listing.reasonByName["SUSPEND_USER"]).isEqualTo("UNREADABLE_RESPONSE")
-        assertThat(listing.readNames).hasSize(40)
+        assertThat(listing.readNames).hasSize(50)
         assertThat(recorded.single { it.first == "activities.list admin SUSPEND_USER" }.second).contains("omitted")
     }
 

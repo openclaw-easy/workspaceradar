@@ -39,8 +39,9 @@ class AdminLogStage(
         // Ruling 243: without the renames an address may be one a later account took over; no address is matched to a seat.
         val matcher = if (AdminLogEvents.RENAME_USER in read) AdminLogMatcher(seats.emails(tenant.id), AdminLogMatcher.renamesOf(events)) else null
         val rows = events.map { row(it, matcher, job.id, windowEnd) }
-        // Ruling 244: counted over what this scan's view shows (AdminLogRepository.view), once per event.
-        val unmatched = rows.distinctBy { it.key }.count {
+        // Ruling 244: counted over what this scan's view shows (AdminLogRepository.view), once per event. Ruling 443: of the admin
+        // names only, since the leaver checklist reads it and a login warning is never an admin change (ruling 402).
+        val unmatched = rows.distinctBy { it.key }.filter { it.name in AdminLogEvents.ADMIN_NAMES }.count {
             it.targetKind == AdminLogTargetKind.UNMATCHED && !it.occurredAt.isAfter(windowEnd) && it.occurredAt.isAfter(windowEnd.minus(it.group.window))
         }
         repo.save(

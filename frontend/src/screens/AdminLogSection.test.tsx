@@ -58,6 +58,72 @@ describe("AdminLogSection", () => {
   beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
   afterEach(() => vi.unstubAllGlobals());
 
+  it("brings itself into view for /security#admin-changes once its own read has rendered the card (spec 2026-11-20 §2.4)", async () => {
+    const original = Element.prototype.scrollIntoView;
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    window.history.replaceState(null, "", "/security#admin-changes");
+    try {
+      let land: (r: Response) => void = () => {};
+      vi.mocked(fetch).mockImplementation((input) =>
+        String(input) === "/api/v1/scans/job-1/admin-log" ? new Promise<Response>((resolve) => (land = resolve)) : Promise.resolve(new Response(null, { status: 404 })),
+      );
+      render(<AdminLogSection jobId="job-1" />);
+      expect(scroll).not.toHaveBeenCalled();
+      await act(async () => land(jsonResponse(200, view())));
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(scroll.mock.contexts[0]).toBe(document.getElementById("admin-changes"));
+      expect(document.getElementById("admin-changes")).toHaveAttribute("aria-labelledby", "admin-log-heading");
+    } finally {
+      Element.prototype.scrollIntoView = original;
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("scrolls for /security#admin-changes when a pending log turns READY on a later read", async () => {
+    const original = Element.prototype.scrollIntoView;
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    window.history.replaceState(null, "", "/security#admin-changes");
+    try {
+      let reads = 0;
+      vi.mocked(fetch).mockImplementation(async (input) =>
+        String(input) === "/api/v1/scans/job-1/admin-log"
+          ? jsonResponse(200, ++reads === 1 ? view({ state: "PENDING", days: [] }) : view())
+          : new Response(null, { status: 404 }),
+      );
+      let rerender: (ui: React.ReactElement) => void = () => {};
+      await act(async () => {
+        rerender = render(<AdminLogSection jobId="job-1" scanStatus="RUNNING" />).rerender;
+      });
+      expect(document.getElementById("admin-changes")).toBeNull();
+      expect(scroll).not.toHaveBeenCalled();
+      await act(async () => rerender(<AdminLogSection jobId="job-1" scanStatus="COMPLETE" />));
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(scroll.mock.contexts[0]).toBe(document.getElementById("admin-changes"));
+    } finally {
+      Element.prototype.scrollIntoView = original;
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("opens straight in the 6-month view for ?adminLog=full, the view Ask Radar's mail-access count is of (ruling 366)", async () => {
+    window.history.replaceState(null, "", "/security?adminLog=full#admin-changes");
+    try {
+      vi.mocked(fetch).mockImplementation(async (input) =>
+        String(input) === "/api/v1/scans/job-1/admin-log?full=true" ? jsonResponse(200, view({ full: true })) : new Response(null, { status: 404 }),
+      );
+      await act(async () => {
+        render(<AdminLogSection jobId="job-1" />);
+      });
+      expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toEqual(["/api/v1/scans/job-1/admin-log?full=true"]);
+      expect(screen.getByText(ADMIN_LOG_INTRO_FULL)).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Show 6 months" })).not.toBeInTheDocument();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("lists the scan's admin changes by day, newest first, with Google's event names and the evidence link", async () => {
     await show(jsonResponse(200, view()));
     expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/v1/scans/job-1/admin-log");

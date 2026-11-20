@@ -196,6 +196,16 @@ class EditionFitEngineTest {
     }
 
     @Test
+    fun `an edition that stays says over how many kept seats it was judged (ruling 278)`() {
+        // 40 Standard seats, 10 counted elsewhere: Starter for the 30 kept pools 900 GB, 80 % is 720 GB; 1,000 GB does not fit.
+        val f = fit(mapOf(STANDARD to 40), usedMb = 1000 * gb, alreadyCounted = 10)
+        assertThat(f.state).isEqualTo(EditionFitState.FITS_CURRENT)
+        assertThat(f.reason).isEqualTo("STORAGE")
+        assertThat(f.seats).isEqualTo(40)
+        assertThat(f.keptSeats).isEqualTo(30)
+    }
+
+    @Test
     fun `storage that only fits the cheaper pool with the counted seats still in it is no fit`() {
         // Starter for 40 seats pools 1200 GB (80 % = 960 GB); for the 20 kept, 600 GB (80 % = 480 GB).
         val f = fit(mapOf(STANDARD to 40), usedMb = 700 * gb, alreadyCounted = 20)

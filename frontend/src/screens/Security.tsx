@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { HygieneDto, HygieneSummary, SeatHygieneDto, Tally } from "../api/types";
 import { formatLongDate } from "../format/date";
+import { useHashScroll } from "../hooks/useHashScroll";
 import AdminLogSection from "./AdminLogSection";
 import ForwardingSection from "./ForwardingSection";
 import {
@@ -66,6 +67,8 @@ const PROMISE =
 
 function Security({ jobId, scanStatus }: SecurityProps) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
+  // Spec 2026-11-20 §2.4: Ask Radar's links land here. `admin-changes` is AdminLogSection's own: its card waits on its own fetch.
+  useHashScroll(["account-hygiene", "forwarding"], load.kind !== "loading");
 
   useEffect(() => {
     let cancelled = false;
@@ -97,7 +100,7 @@ function Security({ jobId, scanStatus }: SecurityProps) {
       {/* Keyed by the job: a previous scan's rows, failure note or six-month request never carry over to another scan. */}
       <AdminLogSection key={jobId} jobId={jobId} scanStatus={scanStatus} />
       {load.kind === "ok" && load.value.forwarding && <ForwardingSection forwarding={load.value.forwarding} />}
-      {content(load)}
+      <Box id="account-hygiene">{content(load)}</Box>
     </Box>
   );
 }

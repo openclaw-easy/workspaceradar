@@ -53,6 +53,11 @@ data class ProposalContext(
     val raisedReviews: Map<String, Set<UUID>> = emptyMap(),
     /** Null (the default, and every context but the scan hook's): no Archived User review is raised. */
     val archivedUser: ArchivedUserFacts? = null,
+    /**
+     * Ruling 273: the add-on products this scan READ ([com.licencereclaim.persistence.AddOnScanRecord.readProducts]). Only the
+     * scan hook's context supplies it; null raises no add-on release, as [archivedUser] null raises no Archived User review.
+     */
+    val addOnProductsRead: Set<String>? = null,
 )
 
 /** Pure (spec §4.2). Code decides what is proposed; the model never does. */
@@ -184,6 +189,8 @@ object ProposalRules {
             val skuName = c.skuNames[sku] ?: (f.details["skuName"] as? String) ?: sku
             when (AddOnProducts.treatment(productId, sku)) {
                 AddOnTreatment.RELEASABLE -> {
+                    // Ruling 273: a release rests on a licence this scan saw; an unread or not readable product saw nothing.
+                    if (productId !in c.addOnProductsRead.orEmpty()) continue
                     val minor = f.monthlyMinor ?: continue
                     val currency = f.currency ?: continue
                     // Ruling 194: an add-on is its own subscription, whose plan the app does not know; never the Workspace plan's.

@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { AdminLogDto, AdminLogGroup, AdminLogRowDto } from "../api/types";
 import { formatLongDate } from "../format/date";
+import { useHashScroll } from "../hooks/useHashScroll";
 import { visuallyHidden } from "../styles/visuallyHidden";
 import {
   ADMIN_LOG_FOOTER,
@@ -37,8 +38,12 @@ const FILTERS: Array<{ value: Filter; label: string; groups: AdminLogGroup[] | n
 
 export default function AdminLogSection({ jobId, scanStatus = null }: { jobId: string; scanStatus?: string | null }) {
   // `request` carries a counter so a failed six-month read can be asked for again. Its parent keys it by the job, so its
-  // state is one scan's.
-  const [request, setRequest] = useState({ full: false, n: 0 });
+  // state is one scan's. Ruling 366: `?adminLog=full` (Ask Radar's mail-access link, whose count is of the 6-month view) opens
+  // it in that view; read once, on mount, from `window.location` so a screen rendered without a router works.
+  const [request, setRequest] = useState(() => ({
+    full: typeof window !== "undefined" && new URLSearchParams(window.location.search).get("adminLog") === "full",
+    n: 0,
+  }));
   const [data, setData] = useState<AdminLogDto | null>(null);
   const [failed, setFailed] = useState(false);
   const [doneKey, setDoneKey] = useState<string | null>(null);
@@ -65,10 +70,13 @@ export default function AdminLogSection({ jobId, scanStatus = null }: { jobId: s
       cancelled = true;
     };
   }, [jobId, full, key]);
+  // Spec 2026-11-20 §2.4: `/security#admin-changes` scrolls once this card is rendered, which waits on its own fetch.
+  // Not on PENDING or NOT_RECORDED: no card is drawn then, and a later READY must still scroll.
+  useHashScroll(["admin-changes"], failed || (data !== null && data.state !== "PENDING" && data.state !== "NOT_RECORDED"));
 
   if (data === null && failed) {
     return (
-      <Card variant="outlined" component="section" aria-labelledby="admin-log-heading" sx={{ p: { xs: 2, md: 2.5 }, mb: 3 }}>
+      <Card id="admin-changes" variant="outlined" component="section" aria-labelledby="admin-log-heading" sx={{ p: { xs: 2, md: 2.5 }, mb: 3 }}>
         <Typography id="admin-log-heading" variant="h3" component="h2" sx={{ mb: 0.5 }}>
           Admin changes
         </Typography>
@@ -86,7 +94,7 @@ export default function AdminLogSection({ jobId, scanStatus = null }: { jobId: s
   const empty = data.days.length === 0;
 
   return (
-    <Card variant="outlined" component="section" aria-labelledby="admin-log-heading" sx={{ p: { xs: 2, md: 2.5 }, mb: 3 }}>
+    <Card id="admin-changes" variant="outlined" component="section" aria-labelledby="admin-log-heading" sx={{ p: { xs: 2, md: 2.5 }, mb: 3 }}>
       <Typography id="admin-log-heading" variant="h3" component="h2" sx={{ mb: 0.5 }}>
         Admin changes
       </Typography>

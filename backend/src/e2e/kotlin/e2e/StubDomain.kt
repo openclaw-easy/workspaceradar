@@ -197,6 +197,10 @@ object StubDomain {
         @Volatile var negativeTotalQuota: Boolean = false
         /** `POST /__stub/scenario/reject-mail-app-keys`: Google answers 400 to any request naming a mail-app key. */
         @Volatile var rejectMailAppKeys: Boolean = false
+        /** `POST /__stub/scenario/hygiene-empty`: the Accounts report asked for the hygiene parameters has no rows, every date only partly landed. */
+        @Volatile var hygieneEmpty: Boolean = false
+        /** `POST /__stub/scenario/forwarding-refused`: the login audit log answers 403. */
+        @Volatile var forwardingRefused: Boolean = false
 
         fun user(key: String): StubUser? = users.firstOrNull { it.id == key || it.email.equals(key, ignoreCase = true) }
 

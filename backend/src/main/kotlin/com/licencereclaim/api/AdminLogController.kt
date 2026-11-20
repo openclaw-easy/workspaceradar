@@ -82,7 +82,7 @@ class AdminLogController(
     }
 
     companion object {
-        val RECENT: Duration = Duration.ofDays(30)
+        val RECENT: Duration = AdminLogTimeline.RECENT
         const val EVIDENCE_PREFIX = "activities.list admin "
         private val HH_MM: java.time.format.DateTimeFormatter = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
     }

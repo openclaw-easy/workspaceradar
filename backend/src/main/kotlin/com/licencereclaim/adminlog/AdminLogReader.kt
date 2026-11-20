@@ -33,11 +33,7 @@ class AdminLogReader(private val repo: AdminLogRepository, private val jobs: Sca
     /** The briefing's admin-log facts for [job] (spec §2.2), from its read and the finished scans before it. */
     fun briefing(tenant: Tenant, job: ScanJob): BriefingAdminLog {
         val scan = repo.scan(tenant.id, job.id) ?: return BriefingAdminLog.NONE
-        val started = job.startedAt
-        val previous = jobs.finishedOldestFirst(tenant.id).lastOrNull { j ->
-            val at = j.startedAt
-            j.id != job.id && at != null && started != null && at.isBefore(started)
-        }
+        val previous = jobs.previousFinished(tenant.id, job)
         val previousRead = previous?.let { repo.scan(tenant.id, it.id) }?.let { !it.wholeLogUnread } ?: false
         if (scan.wholeLogUnread) return AdminLogNews.briefing(scan, emptyList(), emptyList(), tenant.timeZone, previousRead)
         val earlier = repo.earlierReads(tenant.id, scan.windowEnd)

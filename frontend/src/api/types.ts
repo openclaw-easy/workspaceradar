@@ -395,6 +395,11 @@ export interface TenantSkuPriceDto {
   seatsDeclarable?: boolean;
   /** Ruling 228: an Archived User SKU offered for pricing only. Absent means false. */
   archivedUserOption?: boolean;
+  /** Ruling 274: false for a licence listed only for its declared rate or an open add-on finding. Absent means true. */
+  seenOnLatestScan?: boolean;
+  notSeen?: "PRODUCT_UNREAD" | "NOT_HELD" | null;
+  /** Ruling 292: the add-on product's name, for the not-seen line. */
+  productName?: string | null;
 }
 
 /** Whether an unassigned licence costs money: until renewal (annual), never (Flexible), unknown. */
@@ -1015,6 +1020,88 @@ export interface ApproveAllResponseDto {
   grantUrl: string | null;
 }
 
+/** Spec 2026-11-20 (Ask Radar) §3. Every word an answer shows is the server's (ruling 282). */
+export type AskQuestionId =
+  | "SAVINGS_WHEN"
+  | "SUSPENDED_LICENSED"
+  | "NEVER_USED"
+  | "CHEAPER_EDITION"
+  | "GEMINI_NO_ACTIVITY"
+  | "ADDONS_ON_IDLE"
+  | "PAID_UNASSIGNED"
+  | "LEAVERS"
+  | "JOINED_LEFT"
+  | "LAST_LOGIN_WRONG"
+  | "ADMINS_NO_2SV"
+  | "WHO_ADMINS"
+  | "FORWARDING_OUTSIDE"
+  | "ADMIN_CHANGES"
+  | "MAIL_ACCESS";
+export type AskGroup = "LICENCES" | "PEOPLE" | "SECURITY" | "ADMIN_CHANGES";
+export type AskState = "ANSWERED" | "PARTIAL" | "UNKNOWN" | "NOT_YET" | "LOCKED";
+export type AskProvenance = "MEASURED" | "ADMIN_DECLARED" | "LIST_PRICE_ESTIMATE" | "UNPRICED";
+export type AskStepKind = "PEOPLE" | "SECURITY" | "SETTINGS" | "HOME" | "CONSOLE" | "PROPOSAL" | "APPROVE_ALL" | "UPGRADE";
+
+export interface AskQuestionDto {
+  id: AskQuestionId;
+  group: AskGroup;
+  groupHeading: string;
+  text: string;
+  starred: boolean;
+  /** A paid question for a free domain: it answers "Paid plan". */
+  locked: boolean;
+}
+
+export interface AskFigureDto {
+  value: number;
+  unit: "COUNT" | "MONEY_MONTHLY";
+  currency: Currency | null;
+  provenance: AskProvenance;
+  parts: Partial<Record<AskProvenance, number>>;
+  source: string;
+  /** "counted", "your rate", "list price", "your rates and list prices", "you entered". */
+  label: string;
+  /** "{value} · {label} · {source}", the counting disclosure's line. */
+  line: string;
+}
+
+export interface AskItemDto {
+  label: string;
+  detail: string;
+  seatId: string | null;
+  /** Where the label links (a People anchor). */
+  href: string | null;
+  proposalId: string | null;
+  proposalLabel: string | null;
+}
+
+export interface AskStepDto {
+  kind: AskStepKind;
+  label: string;
+  href: string | null;
+  proposalIds: string[];
+}
+
+export interface AskAnswerDto {
+  question: AskQuestionId;
+  questionText: string;
+  jobId: string;
+  scanOn: string;
+  scanAgeDays: number;
+  state: AskState;
+  sentence: string;
+  notes: string[];
+  figures: AskFigureDto[];
+  items: AskItemDto[];
+  itemsHeading: string | null;
+  moreCount: number;
+  listHref: string | null;
+  listLabel: string | null;
+  next: AskStepDto[];
+  related: AskQuestionDto[];
+  footer: string;
+}
+
 /** Home: what the agent would say about the scan it speaks from, plus what is waiting on the admin. */
 export interface HomeDto {
   enabled: boolean;
@@ -1064,6 +1151,8 @@ export interface HomeDto {
   canSuspend: boolean;
   /** Spec §2.4: the briefing's admin-log lead for this scan; absent or null when it has none. */
   adminLogLine?: string | null;
+  /** Spec 2026-11-20 §3: Ask Radar's chips. Absent reads as none, and the section is not shown. */
+  ask?: AskQuestionDto[];
 }
 
 export interface LeadDto {

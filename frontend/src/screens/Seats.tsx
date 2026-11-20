@@ -68,6 +68,8 @@ export type SeatsFilterValue =
   | "AT_RISK"
   | "NEVER_USED"
   | "NEVER_SIGNED_IN"
+  | "IDLE"
+  | "SUSPENDED_LICENSED"
   | BriefSeatsFilter;
 
 /**
@@ -83,6 +85,9 @@ const FILTER_OPTIONS: Array<{ value: SeatsFilterValue; label: string }> = [
   { value: "DORMANT", label: "Dormant" },
   { value: "DORMANT_SUSPENDED", label: "Dormant, suspended" },
   { value: "DORMANT_ENABLED", label: "Dormant, not suspended" },
+  // Spec 2026-11-20 §2.4: the lists Ask Radar's answers counted (Rule 9).
+  { value: "IDLE", label: "Idle (dormant, holds a licence)" },
+  { value: "SUSPENDED_LICENSED", label: "Suspended, still licensed" },
   { value: "ACTIVE", label: "Active" },
   { value: "UNKNOWN", label: "Unknown" },
   { value: "MISSED_BY_LAST_LOGIN", label: "In use, but not signed in recently" },
@@ -117,6 +122,12 @@ function buildSeatsUrl(jobId: string, page: number, size: number, filter: SeatsF
     params.set("neverUsed", "true");
   } else if (filter === "NEVER_SIGNED_IN") {
     params.set("neverSignedIn", "true");
+  } else if (filter === "IDLE") {
+    params.set("state", "DORMANT");
+    params.set("licensed", "true");
+  } else if (filter === "SUSPENDED_LICENSED") {
+    params.set("suspended", "true");
+    params.set("licensed", "true");
   } else if (filter === "DORMANT_SUSPENDED" || filter === "DORMANT_ENABLED") {
     params.set("state", "DORMANT");
     params.set("suspended", String(filter === "DORMANT_SUSPENDED"));

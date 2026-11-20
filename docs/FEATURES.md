@@ -442,6 +442,19 @@ Spec `docs/superpowers/specs/2026-11-07-agent-step3-design.md`; rulings in `docs
 - **Approve from the email**: numbered proposal lines with signed confirm links and an "approve all N releases" batch link (batch frozen at queue time, capped at 50), `RELEASE_LICENCE` only, names in email on only. The confirm page `/agent/a?t=` is server-rendered: GET reads and changes nothing, POST decides through every approval gate.
 - **Your domain as I see it**: a card on Home with three questions (plan, seats to leave alone), saved to Settings, and an upgrade notice, both under the savings number.
 
+### 22. Ask Radar — built 2026-11-20, not deployed
+
+Fifteen fixed questions on Home, under the agent's lead ([spec](superpowers/specs/2026-11-20-ask-radar-design.md), rulings 273 to
+346 in `docs/decisions/2026-11-20-ask-radar-rulings.md`). Each answer is counted by code from the rows the newest finished scan
+already stored, through the reader the linked screen uses, so "4 accounts" opens a list of 4 (Rule 9). No Google call, no write, no
+new table, no model: `AI_ENABLED` is not read, and `ArchitectureTest` fails on any model type or unlisted reader in the ask path.
+An answer opens only `/p/{id}` and the existing Approve all dialog. Unknown is never "none": an unread or partial source answers
+"Could not check" or "Partly checked" and names what was not read, and no answer says "all", "each" or "every" over zero. The
+Gemini question is paid, as the AI seat screen is. Free text with a model is designed (spec §4.2) and not built.
+
+With it, two add-on follow-ups: no add-on release is raised while its product is unread on the scan (ruling 273), and Settings keeps
+a declared add-on rate visible, marked "Not seen on the latest scan", while its product is unread (ruling 274).
+
 ---
 
 ## Around the product (not numbered features)

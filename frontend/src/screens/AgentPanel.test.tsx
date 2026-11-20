@@ -53,6 +53,29 @@ describe("AgentPanel", () => {
   beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
   afterEach(() => vi.unstubAllGlobals());
 
+  it("puts Ask Radar between the lead and the proposals when Home carries questions", async () => {
+    serve(
+      homeDto({
+        ask: [{ id: "SAVINGS_WHEN", group: "LICENCES", groupHeading: "Licences and money", text: "What can I save, and when?", starred: true, locked: false }],
+      }),
+      approvedRead([]),
+    );
+    renderPanel();
+    const lead = await screen.findByRole("heading", { level: 2, name: "Four seats are idle" });
+    const ask = screen.getByRole("heading", { level: 2, name: "Ask Radar" });
+    const proposals = screen.getByRole("heading", { level: 2, name: "What I propose" });
+    expect(lead.compareDocumentPosition(ask) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(ask.compareDocumentPosition(proposals) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(calls("/api/v1/agent/ask/")).toHaveLength(0);
+  });
+
+  it("shows no Ask section when Home carries no questions", async () => {
+    serve(homeDto(), approvedRead([]));
+    renderPanel();
+    await screen.findByRole("heading", { level: 2, name: "Four seats are idle" });
+    expect(screen.queryByRole("heading", { level: 2, name: "Ask Radar" })).toBeNull();
+  });
+
   it("waits for the scan to finish before asking for Home", () => {
     serve(homeDto());
     renderPanel({ status: "ROSTER_READY" });

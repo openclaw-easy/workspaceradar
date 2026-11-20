@@ -1,6 +1,7 @@
 package com.licencereclaim.agent
 
 import com.licencereclaim.dormancy.Confidence
+import com.licencereclaim.google.AddOnProducts
 import com.licencereclaim.money.Currency
 import com.licencereclaim.pricing.PriceProvenance
 import com.licencereclaim.savings.PlanType
@@ -23,8 +24,8 @@ class ProposalRulesTest {
         Finding(UUID.randomUUID(), tenant, kind, if (seatId == null) SubjectType.DOMAIN else SubjectType.SEAT, seatId, null, FindingKey.of(kind, seatId, null),
             minor, minor?.let { Currency.EUR }, minor?.let { PriceProvenance.LIST_PRICE_ESTIMATE }, confidence, details, t0, t0, UUID.randomUUID(), UUID.randomUUID(), null, null, state, null, null)
 
-    private fun ctx(findings: List<Finding>, plan: PlanType = PlanType.FLEXIBLE, renewal: LocalDate? = null, adminSeats: Set<UUID> = emptySet(), ignoredSeats: Set<UUID> = emptySet(), openKeys: Set<String> = emptySet(), declined: Set<String> = emptySet(), suspendedSeats: Set<UUID> = emptySet(), skuNames: Map<String, String> = mapOf("1010020027" to "Business Standard"), activeSeats: Set<UUID> = emptySet(), degradedSeats: Set<UUID> = emptySet(), connectedAdminSeat: UUID? = null, suspensionsEnabled: Boolean = true) =
-        ProposalContext(findings, plan, renewal, adminSeats, connectedAdminSeat, ignoredSeats, setOf(), openKeys, declined, suspendedSeats, activeSeats, degradedSeats, skuNames, thisScan, LocalDate.of(2026, 10, 28), suspensionsEnabled)
+    private fun ctx(findings: List<Finding>, plan: PlanType = PlanType.FLEXIBLE, renewal: LocalDate? = null, adminSeats: Set<UUID> = emptySet(), ignoredSeats: Set<UUID> = emptySet(), openKeys: Set<String> = emptySet(), declined: Set<String> = emptySet(), suspendedSeats: Set<UUID> = emptySet(), skuNames: Map<String, String> = mapOf("1010020027" to "Business Standard"), activeSeats: Set<UUID> = emptySet(), degradedSeats: Set<UUID> = emptySet(), connectedAdminSeat: UUID? = null, suspensionsEnabled: Boolean = true, addOnRead: Set<String>? = AddOnProducts.IDS.toSet()) =
+        ProposalContext(findings, plan, renewal, adminSeats, connectedAdminSeat, ignoredSeats, setOf(), openKeys, declined, suspendedSeats, activeSeats, degradedSeats, skuNames, thisScan, LocalDate.of(2026, 10, 28), suspensionsEnabled, addOnProductsRead = addOnRead)
 
     @Test
     fun `a high-confidence priced dormant seat gets a release and a suspend proposal`() {
@@ -454,6 +455,26 @@ class ProposalRulesTest {
         assertThat(release.monthlyMinor).isEqualTo(900L)
         assertThat(release.explanation).startsWith("No activity for 140 days. This seat holds an AppSheet Enterprise Standard licence. Releasing it saves 9.00 EUR a month")
         assertThat(ProposalRules.propose(ctx(listOf(addOnFinding("101038", "1010380002", null))))).isEmpty()
+    }
+
+    @Test
+    fun `a releasable add-on whose product was not read on this scan gets no release (ruling 273)`() {
+        val f = addOnFinding("101038", "1010380002", 900)
+        val notRead = mapOf(
+            "unread" to AddOnProducts.IDS.toSet() - "101038",
+            "nothing read" to emptySet<String>(),
+            "no read set" to null,
+        )
+        for ((why, read) in notRead) {
+            assertThat(ProposalRules.propose(ctx(listOf(f), addOnRead = read))).describedAs(why).isEmpty()
+        }
+        assertThat(ProposalRules.propose(ctx(listOf(f), addOnRead = setOf("101038"))).map { it.kind }).containsExactly(ProposalKind.RELEASE_LICENCE)
+    }
+
+    @Test
+    fun `an add-on review is raised whatever the add-on read, as before (ruling 273)`() {
+        val vault = addOnFinding("Google-Vault", "Google-Vault", null, holder = "SUSPENDED")
+        assertThat(ProposalRules.propose(ctx(listOf(vault), addOnRead = null)).map { it.kind }).containsExactly(ProposalKind.REVIEW)
     }
 
     @Test

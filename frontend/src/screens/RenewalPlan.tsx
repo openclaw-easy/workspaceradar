@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
 import type { AtRiskGroupDto, Money, RenewalPlanDto, RenewalSeatDto } from "../api/types";
 import { useBilling } from "../hooks/useBilling";
+import { useHashScroll } from "../hooks/useHashScroll";
 import { formatLongDate, formatShortDate } from "../format/date";
 import { formatMoney } from "../format/money";
 import { isLocked } from "../lib/billing";
@@ -70,6 +71,8 @@ function RenewalPlan({ jobId, onDeclarePlan }: RenewalPlanProps) {
       cancelled = true;
     };
   }, [jobId]);
+  // Spec 2026-11-20 §2.4: before the early returns (Rules of Hooks); the anchor exists only on a READY plan.
+  useHashScroll(["renewal-plan"], load.kind === "ok" && load.value.state === "READY");
 
   if (load.kind === "loading") return <LinearProgress aria-label="Loading renewal plan" sx={{ mt: 3 }} />;
   if (load.kind === "error") {
@@ -105,7 +108,7 @@ function RenewalPlan({ jobId, onDeclarePlan }: RenewalPlanProps) {
   const shown = showAll ? plan.seats : plan.seats.slice(0, RENEWAL_PREVIEW_ROWS);
   const totalEstimated = plan.seats.some(isEstimated);
   return (
-    <Paper component="section" aria-labelledby="renewal-plan-title" variant="outlined" sx={{ mt: 3, p: { xs: 2, md: 3 } }}>
+    <Paper component="section" id="renewal-plan" aria-labelledby="renewal-plan-title" variant="outlined" sx={{ mt: 3, p: { xs: 2, md: 3 } }}>
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ justifyContent: "space-between", mb: 2 }}>
         <Box>
           <Typography id="renewal-plan-title" variant="h5" component="h2">

@@ -79,6 +79,8 @@ data class HomeDto(
     val addOnReleaseEstimated: Boolean = false,
     /** Spec §2.4: the ADMIN_LOG lead from the same facts as the email; null when there is no such part. */
     val adminLogLine: String? = null,
+    /** Spec 2026-11-20 §3: Ask Radar's chips, their words from `AskText`; none before the first finished scan. */
+    val ask: List<AskQuestionDto> = emptyList(),
 )
 
 data class LeadDto(val headline: String, val text: String, val writtenBy: WrittenBy)

@@ -127,6 +127,8 @@ describe("Seats", () => {
       "More views",
       "Dormant, suspended",
       "Dormant, not suspended",
+      "Idle (dormant, holds a licence)",
+      "Suspended, still licensed",
       "In use, but not signed in recently",
       "At risk",
       "Likely unused by renewal",
@@ -194,6 +196,28 @@ describe("Seats", () => {
       renderAt("/people?filter=NEVER_SIGNED_IN", <Seats jobId="job-1" sessionCurrency="EUR" />);
     });
     expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toContainEqual(expect.stringContaining("neverSignedIn=true"));
+  });
+
+  // Routed by URL (Global Constraints): only the seat list answers, so a request for anything else cannot pass as it.
+  const serveSeats = () =>
+    vi.mocked(fetch).mockImplementation(async (input) =>
+      String(input).startsWith("/api/v1/scans/job-1/seats?") ? jsonResponse(200, seatPage({})) : new Response(null, { status: 404 }),
+    );
+
+  it("asks the server for exactly the seats Ask Radar's two answers counted", async () => {
+    serveSeats();
+    await act(async () => {
+      renderAt("/people?filter=IDLE", <Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toContainEqual("/api/v1/scans/job-1/seats?page=0&size=50&state=DORMANT&licensed=true");
+  });
+
+  it("lists suspended accounts that still hold a licence, whatever their dormancy", async () => {
+    serveSeats();
+    await act(async () => {
+      renderAt("/people?filter=SUSPENDED_LICENSED", <Seats jobId="job-1" sessionCurrency="EUR" />);
+    });
+    expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toContainEqual("/api/v1/scans/job-1/seats?page=0&size=50&suspended=true&licensed=true");
   });
 
   it("a quick-filter chip filters like the menu, marks itself pressed and keeps the menu in step", async () => {

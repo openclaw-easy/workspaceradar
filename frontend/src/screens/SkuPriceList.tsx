@@ -34,7 +34,7 @@ import { isSignInAgain } from "../lib/agent";
 import { SignInAgainAlert } from "./SignInAgain";
 import type { Money, PlanType, TenantPricesDto, TenantSkuPriceDto } from "../api/types";
 import { formatMoney } from "../format/money";
-import { shortLicenceName } from "../lib/licence";
+import { notSeenText, shortLicenceName } from "../lib/licence";
 
 export interface SkuPriceListProps {
   /** Fills the price form with this SKU. */
@@ -114,9 +114,14 @@ export default function SkuPriceList({ onPick, refreshKey = 0, planType = "UNKNO
               <TableCell component="th" scope="row">
                 <Box sx={{ fontWeight: 500 }}>{shortLicenceName(sku.skuName) ?? sku.skuId}</Box>
                 <Box sx={{ color: "text.secondary", fontFamily: "monospace", fontSize: "0.75rem" }}>{sku.skuId}</Box>
+                {sku.seenOnLatestScan === false && (
+                  <Typography component="p" variant="caption" sx={{ color: "text.secondary", mt: 0.25, maxWidth: "40ch" }}>
+                    {notSeenText(sku)}
+                  </Typography>
+                )}
               </TableCell>
-              <TableCell align="right" sx={{ typography: "figure" }}>
-                {sku.seatCount}
+              <TableCell align="right" data-cell="seats" sx={{ typography: "figure" }}>
+                {sku.seenOnLatestScan === false ? <Box component="span" sx={{ color: "text.secondary" }}>—</Box> : sku.seatCount}
               </TableCell>
               <TableCell align="right" sx={{ typography: "figure", color: "text.secondary", ...WIDE_ONLY }}>
                 {sku.listPrice ? money(sku.listPrice) : "—"}
@@ -200,6 +205,12 @@ export default function SkuPriceList({ onPick, refreshKey = 0, planType = "UNKNO
                 <TableCell component="th" scope="row">
                   <Box sx={{ fontWeight: 500 }}>{shortLicenceName(sku.skuName) ?? sku.skuId}</Box>
                   <Box sx={{ color: "text.secondary", fontFamily: "monospace", fontSize: "0.75rem" }}>{sku.skuId}</Box>
+                  {/* Ruling 367: a kept rate for an edition no longer held sits here (ruling 359), still marked not seen. */}
+                  {sku.seenOnLatestScan === false && (
+                    <Typography component="p" variant="caption" sx={{ color: "text.secondary", mt: 0.25, maxWidth: "40ch" }}>
+                      {notSeenText(sku)}
+                    </Typography>
+                  )}
                 </TableCell>
                 <TableCell align="right">
                   {sku.declaredPrice ? (

@@ -3,6 +3,7 @@ package com.licencereclaim.adminlog
 import com.licencereclaim.google.AdminLogGroup
 import com.licencereclaim.persistence.AdminLogActorKind
 import com.licencereclaim.persistence.AdminLogEventRow
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -26,6 +27,8 @@ data class Timeline(val days: List<TimelineDay>, val truncated: Boolean)
 /** Spec §2.3, ruling 217: the scan's view as the Security screen shows it. Pure; no order of the input is assumed. */
 object AdminLogTimeline {
     const val MAX_ROWS = 1000
+    /** How far back the Security screen's default view reaches from the read's end; "Show 6 months" lifts it (ruling 366). */
+    val RECENT: Duration = Duration.ofDays(30)
 
     fun build(view: List<AdminLogEventRow>, labels: AdminLogLabels, zone: ZoneId, max: Int = MAX_ROWS): Timeline {
         val (settings, others) = view.partition { it.group == AdminLogGroup.SETTINGS }

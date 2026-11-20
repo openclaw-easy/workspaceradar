@@ -243,6 +243,12 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         "warnings" to listOf(mapOf("code" to "DATA_NOT_AVAILABLE", "message" to "Data for dates later than ${today().minusDays(StubDomain.LANDED_LAG_DAYS)} is not yet available. Please check back later")),
     )))
 
+    /** A date Google holds only partly, with no row: the shape `HttpGoogleWorkspaceClient` reads as no data for the date. */
+    private fun partlyLanded(): Reply = Reply(200, json.valueToTree(mapOf(
+        "kind" to "admin#reports#usageReports", "etag" to "\"stub\"",
+        "warnings" to listOf(mapOf("code" to "PARTIAL_DATA_AVAILABLE", "message" to "Data for some applications is not available for this date.")),
+    )))
+
     private fun userUsage(req: Req, userKey: String, rawDate: String): Reply {
         requireQuery(req, setOf("parameters", "maxResults", "pageToken"), "parameters")
         val date = reportDate(req, rawDate)
@@ -258,6 +264,8 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             listOf(state.user(userKey) ?: throw Refused(404, errorBody(404, "Resource Not Found: userKey", "notFound")))
         }
         if (date.isAfter(today().minusDays(StubDomain.LANDED_LAG_DAYS))) return notLanded()
+        // `scenario/hygiene-empty`: Google has the date only partly, and no row, for the hygiene parameters (HygieneStage: NO_REPORT_DATA).
+        if (state.hygieneEmpty && names.any { it in HYGIENE_KEYS }) return partlyLanded()
         val (rows, next) = page(req, subjects, 1..1000)
         return Reply(200, json.valueToTree(mapOf(
             "kind" to "admin#reports#usageReports", "etag" to "\"stub\"",
@@ -363,6 +371,7 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             "login" -> {
                 if (userKey != "all") unrecognised(req, "the login log is read for the domain")
                 if (req.query["eventName"] != "email_forwarding_out_of_domain") unrecognised(req, "the only login event the app reads is email_forwarding_out_of_domain")
+                if (state.forwardingRefused) throw Refused(403, errorBody(403, "Not Authorized to access this resource/api", "forbidden"))
                 state.users.filter { it.local == FORWARDER }.map { u ->
                     u to activityItem(u, today, 12, "login", "email_forwarding_out_of_domain", listOf(mapOf("name" to "email_forwarding_destination_address", "value" to StubDomain.FORWARDS_TO)))
                 }
@@ -535,6 +544,9 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             method == "POST" && path == "/__stub/scenario/admin-log-unknown-event" -> {
                 state.adminLogUnknown = "WEAK_PROGRAMMATIC_LOGIN_SETTINGS_CHANGED"; state.label += ", one admin event name refused"; mapOf("scenario" to state.label)
             }
+            method == "POST" && path == "/__stub/scenario/addon-accepted" -> { state.refusedProducts -= StubDomain.APPSHEET; state.label += ", AppSheet accepted"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/hygiene-empty" -> { state.hygieneEmpty = true; state.label += ", hygiene report empty"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/forwarding-refused" -> { state.forwardingRefused = true; state.label += ", login log refused"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/reset" -> { state = StubDomain.State(); mapOf("scenario" to state.label) }
             else -> null
         }
@@ -580,6 +592,11 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             "accounts:password_strength", "accounts:password_length_compliance", "accounts:is_less_secure_apps_access_allowed",
             "accounts:used_quota_in_mb",
             "gmail:timestamp_last_imap", "gmail:timestamp_last_pop", "gmail:timestamp_last_webmail",
+        )
+        /** `HygieneEngine.PARAMETERS`: what the hygiene stage asks the Accounts report for. */
+        val HYGIENE_KEYS = setOf(
+            "accounts:is_2sv_enrolled", "accounts:is_2sv_enforced", "accounts:num_roles_assigned", "accounts:num_authorized_apps",
+            "accounts:password_strength", "accounts:password_length_compliance", "accounts:is_less_secure_apps_access_allowed",
         )
         val MAIL_APP_KEYS = setOf("gmail:timestamp_last_imap", "gmail:timestamp_last_pop", "gmail:timestamp_last_webmail")
     }

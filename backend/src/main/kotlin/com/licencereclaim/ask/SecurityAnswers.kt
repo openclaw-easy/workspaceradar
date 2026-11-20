@@ -1,0 +1,163 @@
+package com.licencereclaim.ask
+
+import com.licencereclaim.agent.Finding
+import com.licencereclaim.agent.FindingKind
+import com.licencereclaim.agent.ProposalRules
+import com.licencereclaim.agent.ProposalText
+import com.licencereclaim.hygiene.HygieneEngine
+import com.licencereclaim.hygiene.SeatHygiene
+import com.licencereclaim.persistence.ForwardingRow
+import com.licencereclaim.persistence.ForwardingScanRecord
+import com.licencereclaim.persistence.HygieneScanRecord
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.UUID
+
+/** [rows]: the scan's `seat_hygiene`, read only when the report was fetched; [findings]: the tenant's open findings. */
+data class HygieneInputs(
+    val scan: HygieneScanRecord?,
+    val rows: List<SeatHygiene>,
+    val emails: Map<UUID, String>,
+    val findings: List<Finding>,
+    val proposals: OpenProposals,
+    /** Ruling 349: the agent's hook reconciled the scan's findings. */
+    val reconciled: Boolean = true,
+)
+
+/** [rows]: the scan's `mail_forwarding`, read only when fetched; [seatByEmail]: lower-cased address to seat. */
+data class ForwardingInputs(val scan: ForwardingScanRecord?, val rows: List<ForwardingRow>, val seatByEmail: Map<String, UUID>, val proposals: OpenProposals)
+
+/** Spec 2026-11-20 §1.4: facts from the account report and the sign-in log, in plain words (no alarm words). Pure. */
+object SecurityAnswers {
+    const val HYGIENE_ANCHOR = "/security#account-hygiene"
+    const val FORWARDING_ANCHOR = "/security#forwarding"
+    private val engine = HygieneEngine()
+
+    private fun superFirst(rows: List<SeatHygiene>, emails: Map<UUID, String>): List<Pair<SeatHygiene, String>> =
+        // `seat_hygiene.seat_id` references `seat`, so every row has an address: nothing is dropped here.
+        rows.mapNotNull { r -> emails[r.seatId]?.let { r to it } }
+            .sortedWith(compareBy<Pair<SeatHygiene, String>> { if (it.first.superAdmin == true) 0 else 1 }.thenBy { it.second })
+
+    /** Ruling 327: accounts Security's Admins filter lists but the tallies leave out (suspended or archived); null when none. */
+    private fun inactiveAdmins(rows: List<SeatHygiene>): Int? = rows.count { it.admin == true && (it.suspended || it.archived) }.takeIf { it > 0 }
+
+    /** The forwarding card shows `windowStart.slice(0, 10)` and `turnedOnAt.slice(0, 10)`: UTC days (ruling 328). */
+    private fun utcDay(i: Instant): String = AskText.date(i.atZone(ZoneOffset.UTC).toLocalDate())
+
+    fun adminsNo2sv(s: AskScan, i: HygieneInputs): AskAnswer {
+        val q = AskQuestion.ADMINS_NO_2SV
+        val hygiene = AskStep(AskStepKind.SECURITY, AskText.SEE_HYGIENE, HYGIENE_ANCHOR)
+        val console = AskStep(AskStepKind.CONSOLE, AskText.OPEN_2SV_CONSOLE, ProposalRules.CONSOLE_2SV)
+        val scan = i.scan
+        if (scan == null || !scan.fetched) return AskAnswers.answer(q, AskState.UNKNOWN, AskText.hygieneUnread(s.agent, AskText.USES_2SV), next = listOf(hygiene, console))
+        // Ruling 353: Google's report date only; with none, no date is named rather than the scan's under Google's name.
+        val date = scan.reportDate?.let(AskText::date)
+        // Ruling 289: Security's own tallies, over its own population.
+        val summary = engine.summarise(i.rows)
+        val admins = summary.admins.yes
+        val without = summary.adminsTwoSvEnrolled.no
+        val unreported = summary.adminsTwoSvEnrolled.unknown
+        val roleUnknown = summary.admins.unknown
+        // Ruling 337: with every admin unreported, nothing is known about their 2-step verification.
+        val noneReported = admins > 0 && without == 0 && unreported == admins
+        val sentence = when {
+            admins == 0 -> AskText.noAdminShown(date)
+            without > 0 -> AskText.adminsWithout2sv(without, admins, date)
+            noneReported -> AskText.adminsAllUnreported(admins, date)
+            unreported == 0 && roleUnknown == 0 -> AskText.allAdmins2sv(admins, date)
+            else -> AskText.reportedAdmins2sv(admins - unreported, date)
+        }
+        val active = HygieneEngine.active(i.rows)
+        val notEnforced = active.count { it.twoSvEnrolled == false && it.twoSvEnforced == false }
+        val notes = listOfNotNull(
+            if (unreported > 0 && !noneReported) AskText.adminsUnreported(unreported) else null,
+            if (roleUnknown > 0) AskText.roleUnreported(roleUnknown) else null,
+            AskText.domainWide2sv(summary.seatCount, summary.twoSvEnrolled.no, summary.twoSvEnrolled.unknown, date),
+            if (notEnforced > 0) AskText.notEnforced(notEnforced) else null,
+            // Ruling 343: the linked list (Security's Admins filter) shows these too.
+            inactiveAdmins(i.rows)?.let(AskText::inactiveAdmins),
+        )
+        val items = superFirst(active.filter { it.admin == true && it.twoSvEnrolled == false }, i.emails).map { (r, email) ->
+            AskItem(email, if (r.superAdmin == true) AskText.SUPER_ADMIN_ITEM else AskText.ADMIN_ROLE_ITEM, r.seatId)
+        }
+        val review = i.proposals.review(null, FindingKind.NO_2SV)
+        return AskAnswers.answer(
+            q, when {
+                noneReported -> AskState.UNKNOWN
+                unreported > 0 || roleUnknown > 0 -> AskState.PARTIAL
+                else -> AskState.ANSWERED
+            }, sentence, notes,
+            listOfNotNull(
+                // Rulings 329, 340: each count is the complement, within what Google reported, of the Security card it names.
+                // Ruling 356: with every admin unreported there is no count of admins without it to state.
+                if (noneReported) null else AskAnswers.count(without, "admin without it", "admins without it", AskText.source(AskText.ADMINS_2SV_COMPLEMENT, s.scanOn)),
+                AskAnswers.count(summary.twoSvEnrolled.no, "active account without it", "active accounts without it", AskText.source(AskText.ENROLLED_2SV_COMPLEMENT, s.scanOn)),
+            ),
+            items, HYGIENE_ANCHOR, AskText.SEE_HYGIENE,
+            listOf(review?.let { AskStep(AskStepKind.PROPOSAL, AskText.REVIEW, proposalIds = listOf(it.id)) }, hygiene, console),
+        )
+    }
+
+    fun whoAdmins(s: AskScan, i: HygieneInputs): AskAnswer {
+        val q = AskQuestion.WHO_ADMINS
+        val console = AskStep(AskStepKind.CONSOLE, AskText.OPEN_ROLES_CONSOLE, ProposalRules.CONSOLE_ROLES)
+        val scan = i.scan
+        if (scan == null || !scan.fetched) return AskAnswers.answer(q, AskState.UNKNOWN, AskText.hygieneUnread(s.agent, AskText.HOLDS_ADMIN_ROLE), next = listOf(console))
+        val date = scan.reportDate?.let(AskText::date)
+        val summary = engine.summarise(i.rows)
+        val active = HygieneEngine.active(i.rows)
+        val admins = active.filter { it.admin == true }
+        // "{s} of them": super admins among the admins counted, so the part is never larger than the whole.
+        val supers = admins.count { it.superAdmin == true }
+        val roleUnknown = summary.admins.unknown
+        // Ruling 330: only what this scan saw; a finding kept open from an older scan says nothing about S.
+        val current = i.findings.filter { it.lastScanJobId == s.jobId }
+        val sole = current.any { it.kind == FindingKind.SOLE_SUPER_ADMIN }
+        val notes = listOfNotNull(
+            if (sole) AskText.SOLE_SUPER_ADMIN else null,
+            // Ruling 349: before the hook reconciled S, no sole-super-admin note or "new" mark is a judgement.
+            if (!i.reconciled) AskText.adminFindingsPending(s.agent) else null,
+            if (roleUnknown > 0) AskText.roleUnreported(roleUnknown) else null,
+            inactiveAdmins(i.rows)?.let(AskText::inactiveAdmins),
+        )
+        val items = superFirst(admins, i.emails).map { (r, email) ->
+            val parts = if (r.superAdmin == true) {
+                // Never "never": a date only when Google gave one.
+                listOfNotNull(AskText.SUPER_ADMIN_ITEM, r.lastSignInAt?.let { AskText.lastSignedIn(it.atZone(s.zone).toLocalDate()) })
+            } else {
+                val role = current.firstOrNull { it.kind == FindingKind.ADMIN_ROLE && it.subjectId == r.seatId }
+                listOfNotNull(AskText.ADMIN_ROLE_ITEM, role?.takeIf { it.details["newSinceLastScan"] == true }?.let { AskText.newAdmin(ProposalText.detailDate(it, "grantedOn")) })
+            }
+            val review = i.proposals.review(r.seatId, FindingKind.SUPER_ADMIN_NOT_SIGNING_IN) ?: i.proposals.review(r.seatId, FindingKind.ADMIN_ROLE)
+            AskItem(email, parts.joinToString(" · "), r.seatId, proposalId = review?.id, proposalLabel = review?.let { AskText.REVIEW })
+        }
+        val soleReview = i.proposals.review(null, FindingKind.SOLE_SUPER_ADMIN)
+        return AskAnswers.answer(
+            q, if (roleUnknown > 0 || !i.reconciled) AskState.PARTIAL else AskState.ANSWERED,
+            if (admins.isEmpty()) AskText.noAdminShown(date) else AskText.admins(admins.size, supers, date), notes,
+            listOf(AskAnswers.count(admins.size, "admin account", "admin accounts", AskText.source("Security, account hygiene", s.scanOn))),
+            items, HYGIENE_ANCHOR, AskText.SEE_HYGIENE,
+            listOf(soleReview?.let { AskStep(AskStepKind.PROPOSAL, AskText.REVIEW, proposalIds = listOf(it.id)) }, console),
+        )
+    }
+
+    fun forwardingOutside(s: AskScan, i: ForwardingInputs): AskAnswer {
+        val q = AskQuestion.FORWARDING_OUTSIDE
+        val step = AskStep(AskStepKind.SECURITY, AskText.SEE_FORWARDING, FORWARDING_ANCHOR)
+        val scan = i.scan
+        if (scan == null || !scan.fetched) return AskAnswers.answer(q, AskState.UNKNOWN, AskText.forwardingUnread(s.agent), next = listOf(step))
+        val since = utcDay(scan.windowStart)
+        // Ruling 303: people, by address; one item per (person, outside domain).
+        val people = i.rows.map { it.actorEmail.lowercase() }.distinct().size
+        val items = i.rows.sortedWith(compareByDescending<ForwardingRow> { it.turnedOnAt }.thenBy { it.actorEmail }).map { r ->
+            val seat = i.seatByEmail[r.actorEmail.lowercase()]
+            val review = seat?.let { i.proposals.review(it, FindingKind.MAIL_FORWARDED_OUTSIDE) }
+            AskItem(r.actorEmail, AskText.forwardingItem(r.destinationDomain, utcDay(r.turnedOnAt)), seat, proposalId = review?.id, proposalLabel = review?.let { AskText.REVIEW })
+        }
+        return AskAnswers.answer(
+            q, AskState.ANSWERED, if (people > 0) AskText.forwarding(people, since) else AskText.noForwarding(since), listOf(AskText.FORWARDING_ROUTING),
+            listOf(AskAnswers.count(people, "person", "people", AskText.source("Security, Mail forwarded outside your domain", s.scanOn))),
+            items, FORWARDING_ANCHOR, AskText.SEE_FORWARDING, listOf(step),
+        )
+    }
+}

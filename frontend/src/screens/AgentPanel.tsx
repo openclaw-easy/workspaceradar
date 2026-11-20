@@ -1,6 +1,7 @@
 /**
  * The agent's part of Home (agent spec §5.2): what it would say about the scan the dashboard
  * shows, what it proposes, what changed, what is worth watching, and the weekly briefing switch.
+ * Ask Radar (spec 2026-11-20) sits under the lead: the questions an admin asks next.
  * It loads on its own, once the scan has finished, so the dashboard never waits for it.
  *
  * One part does not wait: approvals still pending, and the notice from Google's permission screen.
@@ -43,6 +44,7 @@ import { figureText, planRealisable } from "../lib/agent";
 import { wrappingChip } from "../styles/wrappingChip";
 import { AgentLines, FindingChips } from "./AgentLines";
 import { useApproveAll } from "./ApproveAll";
+import AskRadar from "./AskRadar";
 import BriefingSwitch from "./BriefingSwitch";
 import ProposalCard from "./ProposalCard";
 import RecentActions from "./RecentActions";
@@ -232,6 +234,17 @@ export default function AgentPanel({ jobId, status, openProposalId = null, planT
     <Box component="section" aria-label={`What ${home.agentName} found`} sx={{ mb: 3 }}>
       {notice}
       <Lead home={home} />
+      {home.jobId !== null && home.ask && home.ask.length > 0 && (
+        <AskRadar
+          questions={home.ask}
+          jobId={home.jobId}
+          agentName={home.agentName}
+          currency={home.currency}
+          planType={planType}
+          pollMs={pollMs}
+          onChanged={refresh}
+        />
+      )}
       <Proposals
         home={home}
         jobId={jobId}

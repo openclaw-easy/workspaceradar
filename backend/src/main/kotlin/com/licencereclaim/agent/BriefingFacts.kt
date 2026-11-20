@@ -227,14 +227,31 @@ data class BriefingInputs(
 object BriefingFactsBuilder {
     const val MAX_PROPOSALS = 5
 
+    /**
+     * The dashboard's idle figure from the savings summary (ruling 9, ruling 283): "paying for" counts only the seats that hold a
+     * licence, the money is the dashboard's whatever the count. One rule for Home, the email and Ask Radar.
+     */
+    fun idleAmount(summary: SavingsSummary): BriefingAmount = BriefingAmount(
+        count = summary.licensedDormantSeatCount,
+        monthlyMinor = (summary.realisableNow ?: summary.realisableAtRenewal)?.minorUnits?.takeIf { summary.licensedDormantSeatCount > 0 },
+        unpricedCount = summary.unpricedDormantSeatCount,
+        estimated = (summary.byProvenance[PriceProvenance.LIST_PRICE_ESTIMATE]?.minorUnits ?: 0) > 0,
+    )
+
+    /** Idle findings holding a licence that the admin snoozed or ignored, or left alone by kind or seat: in the figure, not nagged about. */
+    fun idleIgnored(openFindings: List<Finding>, ignoredSeats: Set<UUID>, ignoredKinds: Set<FindingKind>): Int =
+        openFindings.count { it.kind in FindingKind.IDLE_KINDS && it.holdsLicence && setAside(it, ignoredSeats, ignoredKinds) }
+
+    private fun setAside(f: Finding, ignoredSeats: Set<UUID>, ignoredKinds: Set<FindingKind>): Boolean =
+        f.adminState != AdminState.OPEN || f.kind in ignoredKinds || (f.kind in LICENCE_KINDS && f.subjectId in ignoredSeats)
+
     fun build(i: BriefingInputs): BriefingFacts {
         // A seat rule covers what the seat's licence costs, as it covers releases and suspensions: a seat left alone can
         // still lose its 2-step verification or gain an admin role, and the domain's counts of those stay true (ruling 57).
-        fun ignored(f: Finding) = f.adminState != AdminState.OPEN || f.kind in i.ignoredKinds ||
-            (f.kind in LICENCE_KINDS && f.subjectId in i.ignoredSeats)
+        fun ignored(f: Finding) = setAside(f, i.ignoredSeats, i.ignoredKinds)
         val open = i.openFindings.filterNot(::ignored)
         // Only what the figure counts: a dormant seat holding no licence is a finding too, and costs nothing.
-        val idleIgnored = i.openFindings.count { it.kind in FindingKind.IDLE_KINDS && it.holdsLicence && ignored(it) }
+        val idleIgnored = idleIgnored(i.openFindings, i.ignoredSeats, i.ignoredKinds)
         val created = i.createdThisScan.filterNot(::ignored)
         val listPrice = i.summary.byProvenance[PriceProvenance.LIST_PRICE_ESTIMATE]
         val change = i.latestChange
@@ -262,13 +279,7 @@ object BriefingFactsBuilder {
             scanOn = i.scanStartedAt.atZone(i.zone).toLocalDate(),
             previousScanOn = change?.from?.startedAt?.atZone(i.zone)?.toLocalDate(),
             thresholdDays = i.thresholdDays,
-            idle = BriefingAmount(
-                // "Paying for" counts only the seats that hold a licence; the money is the dashboard's whatever the count (ruling 9).
-                count = i.summary.licensedDormantSeatCount,
-                monthlyMinor = (i.summary.realisableNow ?: i.summary.realisableAtRenewal)?.minorUnits?.takeIf { i.summary.licensedDormantSeatCount > 0 },
-                unpricedCount = i.summary.unpricedDormantSeatCount,
-                estimated = (listPrice?.minorUnits ?: 0) > 0,
-            ),
+            idle = idleAmount(i.summary),
             idleIgnored = idleIgnored,
             realisableNowMinor = i.summary.realisableNow?.minorUnits,
             realisableAtRenewalMinor = i.summary.realisableAtRenewal?.minorUnits,

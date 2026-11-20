@@ -8,7 +8,6 @@ import com.licencereclaim.adminlog.StepStatus
 import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.dormancy.DormancyState
 import com.licencereclaim.insight.SeatExplainer
-import com.licencereclaim.insight.SeatExplanationInput
 import com.licencereclaim.money.Currency
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.SeatRow
@@ -80,9 +79,7 @@ fun SeatRow.toDto(currency: Currency, atRisk: AtRiskDto?) = SeatDto(
     provenance = provenance,
     unpricedSkuCount = unpricedSkuCount,
     lastLoginMisleading = lastLoginMisleading,
-    why = SeatExplainer.explain(
-        SeatExplanationInput(state, confidence, suspended, lastActivityAt, determiningSignal, lastLoginMisleading, holdsLicence = skuIds.isNotEmpty()),
-    ),
+    why = SeatExplainer.explain(this),
     atRisk = atRisk,
     neverUsed = neverUsed,
     neverSignedIn = neverSignedIn,

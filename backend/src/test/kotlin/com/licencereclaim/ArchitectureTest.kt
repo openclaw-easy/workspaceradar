@@ -4,6 +4,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.io.File
+import kotlin.reflect.KClass
+import kotlin.reflect.full.primaryConstructor
 
 /**
  * Rule 8 (CLAUDE.md): we change nothing without the admin's explicit approval of that specific
@@ -241,6 +243,56 @@ class ArchitectureTest {
         assertThat(offenders).describedAs("framework, model SDK or ambient clock in pure agent code").isEmpty()
     }
 
+    /**
+     * Spec 2026-11-20 §3, ruling 276: Ask Radar reaches stored rows only. No file of it names a Google client, a write, the
+     * runner, a credential, JDBC or the model (the SDK, the briefing and brief writers, their client and properties), its service
+     * calls only the read methods pinned here, and it is built from only the types pinned here (ruling 344), whatever their name.
+     */
+    @Test
+    fun `Ask Radar reads stored rows only, through pinned read methods`() {
+        val ask = mainSources.filter { it.path.replace('\\', '/').contains("/com/licencereclaim/ask/") || it.name == "AskController.kt" }
+        assertThat(ask.map { it.name }).contains("AskService.kt", "AskText.kt", "AskAnswers.kt", "AskController.kt")
+        val forbidden = listOf(
+            "GoogleWorkspaceClient", "MonitoringClientFactory", "ScanOrchestrator", "RestClient", "google.write", "GoogleWriterFactory",
+            "ActionExecutor", "ActionRunner", "ProposalDecisionService", "CredentialRepository", "JdbcClient", "Bedrock",
+            "com.anthropic", "BriefingWriter", "BriefWriter", "BriefModelClient", "AiProperties", "BriefingService",
+        )
+        assertThat(ask.filter { f -> forbidden.any { it in f.readText() } }.map { it.name }).describedAs("a reach beyond stored rows").isEmpty()
+        val service = ask.single { it.name == "AskService.kt" }.readText()
+        val calls = ASK_RECEIVER_CALL.findAll(service).map { "${it.groupValues[1]}.${it.groupValues[2]}" }.toSet()
+        assertThat(calls).isNotEmpty()
+        assertThat(calls).describedAs("AskService calls only read methods").isSubsetOf(ASK_READS)
+        val injected = com.licencereclaim.ask.AskService::class.primaryConstructor!!.parameters.map { (it.type.classifier as KClass<*>).qualifiedName }
+        assertThat(injected).describedAs("AskService is built from the pinned readers only").containsExactlyInAnyOrderElementsOf(ASK_SERVICE_TYPES)
+    }
+
+    /**
+     * Pure, as the agent's decision code is, and with no floating-point type: an answer's money is minor units end to end. The
+     * money rule above keys on "minor", which every money answer legitimately says, so this one names the types themselves
+     * (ruling 335). `StorageText` alone may divide in floating point: it formats storage, never money.
+     */
+    @Test
+    fun `Ask Radar's answers stay pure`() {
+        val pure = mainSources.filter { it.path.replace('\\', '/').contains("/com/licencereclaim/ask/") && it.name in PURE_ASK_FILES }
+        assertThat(pure.map { it.name }).describedAs("every named pure ask file was found").containsExactlyInAnyOrderElementsOf(PURE_ASK_FILES)
+        val offenders = pure.filter { f ->
+            val text = f.readText()
+            "org.springframework" in text || ".now(" in text || CLOCK_TYPE.containsMatchIn(text)
+        }
+        assertThat(offenders).describedAs("framework or ambient clock in pure ask code").isEmpty()
+        val floating = pure.filter { it.name !in FLOAT_ALLOWED_ASK_FILES && FLOAT_TYPE.containsMatchIn(it.readText()) }
+        assertThat(floating.map { it.name }).describedAs("a floating-point type in an answer's money").isEmpty()
+    }
+
+    @Test
+    fun `the floating-point rule for Ask Radar matches the types, not the word minor`() {
+        assertThat(FLOAT_TYPE.containsMatchIn("val x: Double = 1.0")).isTrue()
+        assertThat(FLOAT_TYPE.containsMatchIn("amount.toFloat()")).isTrue()
+        assertThat(FLOAT_TYPE.containsMatchIn("BigDecimal(monthlyMinor)")).isTrue()
+        assertThat(FLOAT_TYPE.containsMatchIn("val monthlyMinor: Long = line.monthlyMinor ?: 0")).isFalse()
+        assertThat(FLOAT_TYPE.containsMatchIn("DoubledCount")).describedAs("a name that merely contains it").isFalse()
+    }
+
     private companion object {
         /** The clock type itself, not a name that merely contains it (`RoutineClock` is a pure class). */
         val CLOCK_TYPE = Regex("""\bClock\b|java\.time\.Clock""")
@@ -249,6 +301,59 @@ class ArchitectureTest {
             "BriefingTemplate.kt", "BriefingValidator.kt", "BriefingWriter.kt", "RoutineClock.kt", "ActionRules.kt", "ActionModel.kt",
         )
         val PURE_BILLING_FILES = setOf("BillingModel.kt", "EntitlementRules.kt")
+        val PURE_ASK_FILES = setOf(
+            "AskModel.kt", "AskText.kt", "AskAnswers.kt", "StorageText.kt", "MoneyAnswers.kt", "EditionAddOnAnswers.kt",
+            "PeopleAnswers.kt", "SecurityAnswers.kt", "AdminLogAnswers.kt",
+        )
+        /** The floating-point types and conversions, as words: `monthlyMinor` and `1_024.0` are not matches. */
+        val FLOAT_TYPE = Regex("""\b(Double|Float|BigDecimal)\b|\.to(Double|Float|BigDecimal)\(""")
+        /** `StorageText` divides megabytes by a literal for its one decimal: storage, not money (ruling 335). */
+        val FLOAT_ALLOWED_ASK_FILES = setOf("StorageText.kt")
+        val ASK_RECEIVER_CALL = Regex(
+            """\b(jobs|results|findings|proposals|seats|savings|contexts|editionFit|aiSeats|addOnWatch|addOns|licences|leavers|hygiene|forwarding|adminLogs|entitlement)\.(\w+)\(""",
+        )
+        /** Every type `AskService` is built from (ruling 344): one more injected type, of any name, fails until it is added here. */
+        val ASK_SERVICE_TYPES = listOf(
+            "com.licencereclaim.agent.AgentProperties",
+            "com.licencereclaim.persistence.ScanJobRepository",
+            "com.licencereclaim.persistence.ScanResultRepository",
+            "com.licencereclaim.persistence.FindingRepository",
+            "com.licencereclaim.persistence.ProposalRepository",
+            "com.licencereclaim.persistence.SeatRepository",
+            "com.licencereclaim.scan.SavingsReader",
+            "com.licencereclaim.agent.ProposalContexts",
+            "com.licencereclaim.scan.EditionFitService",
+            "com.licencereclaim.persistence.AiSeatRepository",
+            "com.licencereclaim.agent.AddOnWatch",
+            "com.licencereclaim.persistence.AddOnRepository",
+            "com.licencereclaim.scan.DomainLicenceService",
+            "com.licencereclaim.adminlog.LeaverChecklistService",
+            "com.licencereclaim.persistence.HygieneRepository",
+            "com.licencereclaim.persistence.ForwardingRepository",
+            "com.licencereclaim.adminlog.AdminLogReader",
+            "com.licencereclaim.billing.Entitlement",
+            "java.time.Clock",
+        )
+        /** Every repository and reader method `AskService` may call: reads, each one (spec §3). */
+        val ASK_READS = setOf(
+            "jobs.previousFinished",
+            "results.seatRows", "results.seatRowCount", "results.savingsLines", "results.skuNames", "results.licenceFirstSeen", "results.neverUsedSeatSkus", "results.usageEvidenceComplete",
+            "findings.open", "findings.createdByScan", "findings.touchedByScan",
+            "proposals.open",
+            "seats.emails", "seats.creationTimes",
+            "savings.read",
+            "contexts.ignoredSeats", "contexts.ignoredKinds",
+            "editionFit.assess",
+            "aiSeats.scan", "aiSeats.seats",
+            "addOnWatch.read",
+            "addOns.scan",
+            "licences.unassigned",
+            "leavers.leaverFindings", "leavers.forScan",
+            "hygiene.scan", "hygiene.seats",
+            "forwarding.scan", "forwarding.rows",
+            "adminLogs.scan", "adminLogs.briefing", "adminLogs.newOn", "adminLogs.view",
+            "entitlement.isPaid",
+        )
         val PURE_INSIGHT_FILES = setOf(
             "AtRiskProjector.kt", "BriefFactsBuilder.kt", "BriefModel.kt", "BriefPrompt.kt",
             "BriefValidator.kt", "SeatExplainer.kt", "TemplateBriefWriter.kt", "TextChecks.kt",

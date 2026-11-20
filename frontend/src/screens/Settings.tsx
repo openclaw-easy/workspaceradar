@@ -75,6 +75,7 @@ import type {
 } from "../api/types";
 import { formatMoney, parseMoneyInputMinorUnits } from "../format/money";
 import { useBilling } from "../hooks/useBilling";
+import { useHashScroll } from "../hooks/useHashScroll";
 import { isLocked } from "../lib/billing";
 import { ESTIMATE_SOURCE } from "../lib/copy";
 import { PaidButton } from "./PaidFeature";
@@ -176,6 +177,8 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
   const [priceSaveState, setPriceSaveState] = useState<SaveState>("idle");
   const [pricesVersion, setPricesVersion] = useState(0);
   const priceInputRef = useRef<HTMLInputElement>(null);
+  // Spec 2026-11-20 §2.4: Ask Radar's "Set your plan" and price links land on these two cards.
+  useHashScroll(["plan", "licences"]);
 
   const renewalRequired = planType === "ANNUAL_COMMITMENT";
 
@@ -287,7 +290,7 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
       <Stack spacing={3}>
         {/* Billing (spec §5). Renders nothing while billing is dark. */}
         <PlanSection />
-        <SettingsCard id="settings-plan-heading" title="Your Workspace plan">
+        <SettingsCard id="settings-plan-heading" title="Your Workspace plan" anchor="plan">
           <Hint>
             No Google API tells us which billing plan you're on, so we ask. Your answer changes
             which savings figure the rest of this app is allowed to show: on a flexible plan we
@@ -410,7 +413,7 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
           </Stack>
         </SettingsCard>
 
-        <SettingsCard id="settings-price-heading" title="Price overrides">
+        <SettingsCard id="settings-price-heading" title="Price overrides" anchor="licences">
           <Hint>
             Google's licensing API tells us which SKU a seat holds, not what you pay for it. Until
             you declare a rate,{" "}

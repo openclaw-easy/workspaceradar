@@ -583,6 +583,17 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         jdbc.sql("select $EVIDENCE_COMPLETE from scan_job j where j.tenant_id = ? and j.id = ?").params(tenantId, jobId)
             .query { rs, _ -> rs.getBoolean(1) }.optional().orElse(false)
 
+    /**
+     * Spec 2026-11-20 §1.2 (`NEVER_USED`): each (seat, SKU) [jobId] holds, with when it was first seen ([LICENCE_FIRST_SEEN], the
+     * licence half of never-used), so the answer's "not yet" and "licensed since" use the very bound the filter does.
+     */
+    fun licenceFirstSeen(tenantId: UUID, jobId: UUID): Map<Pair<UUID, String>, Instant> =
+        jdbc.sql("select sl.seat_id, sl.sku_id, $LICENCE_FIRST_SEEN as first_seen from seat_licence sl where sl.tenant_id = ? and sl.scan_job_id = ?")
+            .params(tenantId, jobId)
+            // A scan with no start time never qualifies in NEVER_USED_LICENCE either (null compares as unknown): left out, never a guess.
+            .query { rs, _ -> rs.getTimestamp("first_seen")?.let { (rs.getObject("seat_id", UUID::class.java) to rs.getString("sku_id")) to it.toInstant() } }
+            .list().filterNotNull().toMap()
+
     fun latestJobIdForSeat(tenantId: UUID, seatId: UUID): UUID? =
         jdbc.sql(
             """select dv.scan_job_id
@@ -932,12 +943,14 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
                  and not exists (select 1 from seat_activity a
                                  where a.scan_job_id = dv.scan_job_id and a.seat_id = dv.seat_id and a.last_active_at is not null$NOT_PASSIVE))"""
 
+        /** Over alias sl (seat_licence): when the (seat, SKU) pair was first seen, the start of the oldest kept scan that held it. */
+        const val LICENCE_FIRST_SEEN = """(select min(j2.started_at) from seat_licence sl2 join scan_job j2 on j2.id = sl2.scan_job_id
+                  where sl2.tenant_id = sl.tenant_id and sl2.seat_id = sl.seat_id and sl2.sku_id = sl.sku_id)"""
+
         /** The licence half, over aliases sl (seat_licence), dv and j: the (seat, SKU) pair was
          *  first seen at least 30 days (exactly 720 hours: a day interval on a timestamptz would
          *  be stretched or shrunk by a DST change in the session time zone) before this scan started. */
-        const val NEVER_USED_LICENCE = """((select min(j2.started_at) from seat_licence sl2 join scan_job j2 on j2.id = sl2.scan_job_id
-                  where sl2.tenant_id = dv.tenant_id and sl2.seat_id = sl.seat_id and sl2.sku_id = sl.sku_id)
-                 <= j.started_at - interval '720 hours')"""
+        const val NEVER_USED_LICENCE = """($LICENCE_FIRST_SEEN <= j.started_at - interval '720 hours')"""
 
         /** A seat holding at least one never-used licence, over aliases dv, j: the seat-list
          *  flag and filter. Built from the same two halves as [neverUsedSeatSkus]. */

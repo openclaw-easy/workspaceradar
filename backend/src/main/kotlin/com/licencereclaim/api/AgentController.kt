@@ -42,6 +42,7 @@ import com.licencereclaim.api.dto.AgentSettingsUpdateDto
 import com.licencereclaim.api.dto.ApprovalDto
 import com.licencereclaim.api.dto.ApproveAllRequestDto
 import com.licencereclaim.api.dto.ApproveAllResponseDto
+import com.licencereclaim.api.dto.AskQuestionDto
 import com.licencereclaim.api.dto.ChangeLineDto
 import com.licencereclaim.api.dto.CreateProposalRequestDto
 import com.licencereclaim.api.dto.DecisionRequestDto
@@ -135,8 +136,7 @@ class AgentController(
     private val executor: ActionExecutor,
     private val entitlement: Entitlement,
     private val profile: DomainProfile,
-    private val contexts: com.licencereclaim.agent.ProposalContexts,
-    private val licences: com.licencereclaim.scan.DomainLicenceService,
+    private val addOnWatch: com.licencereclaim.agent.AddOnWatch,
     private val leaverChecklists: LeaverChecklistService,
     private val clock: Clock = Clock.systemUTC(),
 ) {
@@ -218,6 +218,9 @@ class AgentController(
                 addOnReleaseMonthlyMinor = addOnsSummed.mapNotNull { it.monthlyMinor }.takeIf { it.isNotEmpty() }?.sum(),
                 addOnReleaseEstimated = addOnsSummed.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE },
                 adminLogLine = facts?.takeIf { BriefingPart.ADMIN_LOG in it.parts() }?.let { BriefingTemplate.lead(BriefingPart.ADMIN_LOG, it) },
+                ask = if (job != null) {
+                    AskQuestionDto.chips({ entitlement.isPaid(tenant) }) { log.warn("home: the paid check for Ask Radar's chips failed, tenant {}: {}", tenant.id, it.javaClass.simpleName) }
+                } else emptyList(),
             ),
         )
     }
@@ -275,19 +278,9 @@ class AgentController(
      * the finding stored at its scan, so a price set in Settings reaches Home at once. Only a list price is an estimate.
      */
     private fun addOnWatchLine(tenant: Tenant): List<WatchLineDto> {
-        // The same exclusions as Home's idle list (DomainProfile): open, not set aside, not on an ignored seat or kind.
-        val ignored = contexts.ignoredSeats(tenant.id)
-        val ignoredKinds = contexts.ignoredKinds(tenant.id)
-        val open = findings.open(tenant.id).filter {
-            it.kind == FindingKind.ADDON_ON_IDLE_SEAT && it.kind !in ignoredKinds && it.adminState == AdminState.OPEN && it.subjectId != null && it.subjectId !in ignored
-        }
-        if (open.isEmpty()) return emptyList()
-        val price = licences.skuPrices(tenant)
-        val priced = open.map { f -> f.skuId?.let(price) ?: (null to PriceProvenance.UNPRICED) }
-        val allPriced = priced.all { it.first != null }
-        val sum = if (allPriced) priced.sumOf { it.first!! } else null
-        val estimated = allPriced && priced.any { it.second == PriceProvenance.LIST_PRICE_ESTIMATE }
-        return listOf(WatchLineDto(FindingKind.ADDON_ON_IDLE_SEAT, open.size, sum, sum?.let { tenant.currency }, estimated, null))
+        val w = addOnWatch.read(tenant)
+        if (w.lines.isEmpty()) return emptyList()
+        return listOf(WatchLineDto(FindingKind.ADDON_ON_IDLE_SEAT, w.lines.size, w.monthlyMinor, w.monthlyMinor?.let { tenant.currency }, w.estimated, null))
     }
 
     // ---- proposals ----

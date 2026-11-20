@@ -21,7 +21,8 @@ data class AfterScanResult(val created: List<UUID>, val resolved: List<UUID>, va
 /**
  * Runs once per finished scan, after `markFinished` (spec §2.1, §2.2). Never throws: a problem
  * here must never fail or alter a scan. Everything runs under the tenant lock, so a settings
- * write or a second scan finishing cannot interleave with the reconcile.
+ * write or a second scan finishing cannot interleave with the reconcile. A reconcile that commits
+ * marks the scan (`scan_job.agent_reconciled_at`, ruling 570); a failed one leaves it unmarked.
  */
 @Component
 class AgentScanHook(
@@ -108,6 +109,9 @@ class AgentScanHook(
             // What is still open says this scan's figures, in today's plan and currency: its key stops the rules making it again.
             // After the new ones are in: the storage check counts every release open, so older rows must see them too.
             figures.refresh(tenantId)
+            // Ruling 570: the last write of the reconcile, in its transaction, so the marker commits with it or not at all. Ask's
+            // finding-derived "none" waits for it; a failure above rolls it back with everything else and leaves it null.
+            jobs.markAgentReconciled(tenantId, job.id)
             AfterScanResult(rec.created, rec.resolved, proposed)
         }
         // Approvals waiting on a fresh scan (or a scope) are judged again now; the work happens off this thread.

@@ -201,6 +201,40 @@ class AgentScanHookTest : AgentTestBase() {
         assertThat(findings.open(tenantId).map { it.id to it.lastScanJobId }).isEqualTo(before)
     }
 
+    // ---- Ruling 570: the marker that the hook reconciled a scan ----
+
+    @Autowired lateinit var hook: AgentScanHook
+    @Autowired lateinit var agentProps: AgentProperties
+    @Autowired lateinit var actionRepo: com.licencereclaim.persistence.ActionRepository
+    @Autowired lateinit var contexts: ProposalContexts
+    @Autowired lateinit var runner: ActionRunner
+    @Autowired lateinit var figures: OpenProposalFigures
+
+    @Test
+    fun `a reconciled scan carries the hook's marker, set after the scan finished (ruling 570)`() {
+        val (tenantId, jobId) = runFixtureScan("hook-marker")
+        val job = jobs.find(tenantId, jobId)!!
+        assertThat(job.finishedAt).isNotNull()
+        assertThat(job.agentReconciledAt).describedAs("the hook's marker").isNotNull().isAfterOrEqualTo(job.finishedAt)
+    }
+
+    @Test
+    fun `a hook that fails leaves the scan without its marker, and one that succeeds on it sets it (ruling 570)`() {
+        val (tenantId, jobId) = runFixtureScan("hook-marker-fail")
+        jdbc.sql("update scan_job set agent_reconciled_at = null where id = ?").param(jobId).update()
+        val job = jobs.find(tenantId, jobId)!!
+        val broken = object : FindingRepository(jdbc, objectMapper) {
+            override fun reconcile(tenantId: java.util.UUID, jobId: java.util.UUID, now: java.time.Instant, candidates: List<FindingCandidate>, keepOpenKeys: Set<String>) =
+                throw IllegalStateException("reconcile failed")
+        }
+        val failing = AgentScanHook(agentProps, tenants, jobs, loader, broken, proposals, actionRepo, contexts, runner, figures)
+        assertThat(failing.afterScan(tenantId, job)).describedAs("a failure is swallowed").isNull()
+        assertThat(jobs.find(tenantId, jobId)!!.agentReconciledAt).describedAs("no marker after a failed hook").isNull()
+
+        assertThat(hook.afterScan(tenantId, job)).isNotNull()
+        assertThat(jobs.find(tenantId, jobId)!!.agentReconciledAt).describedAs("set once the hook reconciles").isNotNull()
+    }
+
     // ---- Super admin continuity, through a real scan and the stored columns ----
 
     /** The fixture with every flag known: [supers] (seat id prefixes) are super admins, one of them last seen [lastSeen] ago. */

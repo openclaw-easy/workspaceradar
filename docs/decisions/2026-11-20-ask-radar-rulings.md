@@ -135,3 +135,39 @@ format follows it.
      ignored finding, a licence People counts without a seat-licence row, or a hook failure inside ruling 360's grace. Radar
      cannot tell those apart from the answer's inputs, so `LEAVERS` keeps its UNKNOWN sentence rather than naming a cause. Costs
      if wrong: an admin who snoozed a leaver sees "cannot say yet" instead of a reason.
+
+## After the merge: the hook's marker (branch `hook-marker-2026-11`)
+
+Numbered 570: 369 to 569 are taken by [the settings audit](2026-11-20-settings-audit-rulings.md) and
+[the hygiene extras](2026-11-20-hygiene-extras-rulings.md) records.
+
+570. **The hook marks the scan it reconciled, and Ask reads that marker instead of a five-minute grace** (supersedes ruling 360,
+     amends 349 and 368). V46 adds a nullable `scan_job.agent_reconciled_at` (expand-only). `AgentScanHook` writes it
+     (`ScanJobRepository.markAgentReconciled`, Postgres `now()`) as the last statement inside its `inTenantLock` transaction,
+     not after the commit: the marker then commits with the reconcile or not at all, so no reader sees it before the findings, and
+     a crash between a commit and a separate write cannot leave a reconciled scan unmarked. What runs after the transaction (the
+     action runner, the routine listeners) is not part of the reconcile and cannot unset it. A hook that throws, or that returns
+     early (agent off, a FAILED scan, the tenant gone), leaves it null for good. `AskService.reconciled` is
+     `job.agentReconciledAt != null`, or an open finding last seen on S, which only a committed reconcile writes (it covers a scan
+     the previous release finishes during the deploy, after V46 ran). The marker is read by `ScanJobRepository`'s shared SELECT,
+     the scan row Ask already loaded, so no statement is added; `HOOK_GRACE`, `hookSettled` and `FindingRepository.touchedByScan`
+     are gone, and `ArchitectureTest`'s `ASK_READS` loses `findings.touchedByScan` (`ASK_SERVICE_TYPES` and the measured
+     statements are unchanged: the fixture scan's answers short-circuited on its open findings before, on the marker now). A
+     failed hook now reads "Radar has not finished its checks on this scan yet; ask again in a minute." on `LEAVERS`,
+     `JOINED_LEFT` (with nothing created) and `ADDONS_ON_IDLE` (with no line), and `WHO_ADMINS` stays PARTIAL with its note,
+     until the next scan whose hook succeeds; a clean domain whose hook ran answers "none" at once. Ruling 368's list of causes
+     reads "a hook failure" without a grace.
+     **Backfill, and the assumption it records:** V46 sets the marker to the scan's `finished_at` for every COMPLETE or PARTIAL
+     scan that a finding names (created, last seen or resolved on it) and for each tenant's latest COMPLETE or PARTIAL scan (by
+     `started_at`, as `latestFinished`). This assumes the hook ran on all of them: in production the agent is on since
+     2026-10-31 and weekly rescans keep each tenant's latest scan newer than that, and ruling 360's grace already answered those
+     latest scans as reconciled, so the backfill keeps today's answers. A tenant whose latest scan predates the agent being on
+     would be answered "none" from empty findings until its next scan, as ruling 360 already did. An older scan with no finding
+     keeps a null marker; Ask answers only the latest scan (spec §1.1), so it is never read. With the agent off the hook writes
+     nothing, but Ask is not reachable then (`AgentApiGuard` makes `/api/v1/agent/ask/*` 404, Home's chips are under the same
+     guard), so its answers are unchanged; a tenant whose latest scan ran with the agent off reads "not finished" on those answers
+     once the agent is turned on, until its next scan, which is true: Radar has not checked that scan.
+     **Rollback:** the release before this one never reads the column, so rolling back is harmless; scans it finishes get no
+     marker, and rolling forward again answers those "not finished" until the next scan (the open-finding clause covers any with
+     findings). Costs if wrong: a failed hook keeps three answers UNKNOWN and one PARTIAL until the next successful scan, instead
+     of saying "none" from findings that were never reconciled.

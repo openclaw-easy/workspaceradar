@@ -367,7 +367,7 @@ class ArchitectureTest {
         val ASK_READS = setOf(
             "jobs.previousFinished",
             "results.seatRows", "results.seatRowCount", "results.savingsLines", "results.skuNames", "results.licenceFirstSeen", "results.neverUsedSeatSkus", "results.usageEvidenceComplete",
-            "findings.open", "findings.createdByScan", "findings.touchedByScan",
+            "findings.open", "findings.createdByScan",
             "proposals.open",
             "seats.emails", "seats.creationTimes",
             "savings.read",

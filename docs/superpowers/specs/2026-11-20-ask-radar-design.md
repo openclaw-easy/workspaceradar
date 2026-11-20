@@ -681,6 +681,17 @@ enum, the question id and the tenant id, which `docs/DATA-INVENTORY.md`'s "What 
 So `docs/DATA-INVENTORY.md`, the privacy policy, the DPA and `docs/OAUTH-VERIFICATION.md` are unchanged. §0 changes which stored
 rows Settings shows, not what is stored. Free text (§4.2) would change this and is its own decision.
 
+**Amended after the merge (ruling 570): one column.** V46 adds `scan_job.agent_reconciled_at`, a timestamp the agent's hook
+writes when it has reconciled a scan's findings; Ask's finding-derived "none" waits for it. It holds no personal data (the
+`scan_job` row in `docs/DATA-INVENTORY.md` names it with the scan's other timestamps) and is deleted with its scan.
+
+**Deploy notes.** Expand-only: the release still running during a deploy ignores the column. V46 backfills it from
+`finished_at` for finished scans a finding names and for each tenant's latest finished scan (ruling 570's assumption: the hook
+ran on all of them). **Rollback** to the release before is harmless: it never reads the column, so nothing it does depends on
+it; scans it finishes get no marker, and after rolling forward again those read "not finished" on `LEAVERS`, `JOINED_LEFT`,
+`ADDONS_ON_IDLE` and `WHO_ADMINS`' note until the next scan (unless they left an open finding), which never states a wrong
+"none".
+
 ## Decided against
 
 - **Per-app usage questions** ("Business Plus seats with no Drive use in 60 days", the report's example). The dormancy engine

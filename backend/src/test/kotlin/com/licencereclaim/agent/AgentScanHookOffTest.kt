@@ -11,7 +11,9 @@ class AgentScanHookOffTest : ApiTestBase() {
 
     @Test
     fun `with the agent off nothing is written`() {
-        val (tenantId, _) = runFixtureScan("off")
+        val (tenantId, jobId) = runFixtureScan("off")
         assertThat(findings.open(tenantId)).isEmpty()
+        // Ruling 570: nor is the marker that the hook reconciled the scan.
+        assertThat(jobs.find(tenantId, jobId)!!.agentReconciledAt).isNull()
     }
 }

@@ -163,6 +163,29 @@ class HttpSecurityReadClientTest {
     }
 
     @Test
+    fun `a token missing the scope is told apart from a refusal, on every read (Batch 1 review 1c)`() {
+        val insufficient = """{"error":{"code":403,"status":"PERMISSION_DENIED","message":"Request had insufficient authentication scopes.",""" +
+            """"errors":[{"reason":"insufficientPermissions"}],"details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"ACCESS_TOKEN_SCOPE_INSUFFICIENT"}]}}"""
+        answer("security.two_step_verification_enrollment", json(403, insufficient))
+        val policies = client().getPolicies(PolicySettings.TYPES, budget)
+        assertThat(asked).describedAs("the same token answers the same for every type").hasSize(1)
+        assertThat(policies.reasonByType.values.toSet()).containsExactly("SCOPE_INSUFFICIENT")
+        answer("orgunits", json(403, insufficient))
+        assertThat(client().getOrgUnits()).isEqualTo(OrgUnitListing.unavailable("SCOPE_INSUFFICIENT"))
+        answer("roles", json(403, """{"error":{"code":403,"errors":[{"reason":"insufficientPermissions"}]}}"""))
+        assertThat(client().getRoles()).isEqualTo(RoleListing.unavailable("SCOPE_INSUFFICIENT"))
+    }
+
+    @Test
+    fun `a policy without a readable value makes its type unreadable, never the defaults (Batch 1 review 3)`() {
+        answer("gmail.auto_forwarding", json(200, """{"policies":[{"name":"policies/x","policyQuery":{"orgUnit":"orgUnits/a","sortOrder":1},"setting":{"type":"settings/gmail.auto_forwarding"}}]}"""))
+        answer("gmail.pop_access", json(200, """{"policies":[{"name":"policies/y","policyQuery":{"orgUnit":"orgUnits/a","sortOrder":1},"setting":{"type":"settings/gmail.pop_access","value":"on"}}]}"""))
+        val listing = client().getPolicies(PolicySettings.TYPES, budget)
+        assertThat(listing.reasonByType).containsEntry("gmail.auto_forwarding", "UNREADABLE_RESPONSE").containsEntry("gmail.pop_access", "UNREADABLE_RESPONSE")
+        assertThat(listing.readTypes).doesNotContain("gmail.auto_forwarding", "gmail.pop_access").contains("gmail.imap_access")
+    }
+
+    @Test
     fun `the read stops at its time budget and every type not finished is unread`() {
         requestCostMs = 30_000
         val listing = client().getPolicies(PolicySettings.TYPES, budget)

@@ -142,6 +142,17 @@ class SettingsReducerTest {
     }
 
     @Test
+    fun `one policy on two units by unit clauses is each unit's own value, not an exception (Batch 1 review 2)`() {
+        fun clause(id: String) = "entity.org_units.exists(org_unit, org_unit.org_unit_id == orgUnitId('$id'))"
+        val closed = policy(PolicySettings.DRIVE_SHARING, null, mapOf("external_sharing_mode" to "DISALLOWED"), "201", query = "${clause("sales")} || ${clause("leavers")}")
+        val v = verdicts(SettingCheckId.DRIVE_SHARING, listOf(closed))
+        assertThat(v["sales"]!!.verdict to v["sales"]!!.exceptions).isEqualTo(Verdict.OK to 0)
+        assertThat(v["eu"]!!.verdict).describedAs("below a named unit").isEqualTo(Verdict.OK)
+        assertThat(v["leavers"]!!.verdict).isEqualTo(Verdict.OK)
+        assertThat(v["root"]!!.verdict to v["root"]!!.source).describedAs("not named: Google's default").isEqualTo(Verdict.RISKY to VerdictSource.DEFAULT)
+    }
+
+    @Test
     fun `2-step verification is enforced only from a date already past, and never with enrollment disallowed`() {
         fun twoSv(enforcedFrom: Any?, allowEnrollment: Boolean = true) = verdicts(
             SettingCheckId.TWO_SV,

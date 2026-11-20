@@ -42,9 +42,23 @@ class SecurityReadStage(
     private val forwarding: ForwardingRepository,
     private val clock: Clock = Clock.systemUTC(),
 ) {
-    fun run(tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, roster: Roster) {
+    /**
+     * Batch 1 review 1 (ruling 538): the scopes this scan's token can carry, read before its first Google request. A token is
+     * minted once per scan, so a scope granted after this is not on it: the stage treats it as not granted and asks nothing.
+     * Null with the gate off for the tenant: the stage does not run.
+     */
+    fun scopesAtStart(tenant: Tenant): List<String>? = if (gates.securityReads(tenant)) credentials.grantedScopes(tenant.id) else null
+
+    /** Whether a read scope was granted after [atStart]: this scan could not use it, so one more scan should (ruling 538). */
+    fun grantedSince(tenant: Tenant, atStart: Collection<String>): Boolean {
+        if (!gates.securityReads(tenant)) return false
+        val now = credentials.grantedScopes(tenant.id)
+        return OAuthScopes.SECURITY_READ.any { OAuthScopes.holds(now, it) && !OAuthScopes.holds(atStart, it) }
+    }
+
+    /** [granted]: the scopes held when the scan started ([scopesAtStart]); a test may leave it to the stored ones. */
+    fun run(tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, roster: Roster, granted: Collection<String> = credentials.grantedScopes(tenant.id)) {
         if (!gates.securityReads(tenant)) return
-        val granted = credentials.grantedScopes(tenant.id)
         fun holds(scope: String) = OAuthScopes.holds(granted, scope)
         val scanStart = (job.startedAt ?: clock.instant()).truncatedTo(ChronoUnit.SECONDS)
 

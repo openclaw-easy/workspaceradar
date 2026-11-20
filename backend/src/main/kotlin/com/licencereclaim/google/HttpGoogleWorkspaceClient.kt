@@ -539,7 +539,7 @@ class HttpGoogleWorkspaceClient(
                 // The outside address belongs to someone who is not the customer's user: its local
                 // part is blanked before the raw response is kept, so the evidence holds the domain
                 // the finding names and nothing more.
-                val body = when (val r = fetchOptional("reports", "activities.list login $FORWARDING_EVENT", requestParams, url, ::redactForwardingAddresses)) {
+                val body = when (val r = fetchOptional("reports", "activities.list login $FORWARDING_EVENT", requestParams, url, redactForRecord = ::redactForwardingAddresses)) {
                     is Optional.Unavailable -> return unavailable(r.reason)
                     is Optional.Body -> r.body
                 }
@@ -640,6 +640,8 @@ class HttpGoogleWorkspaceClient(
         endpoint: String,
         requestParams: Map<String, Any?>,
         url: String,
+        /** The security reads only: a 403 for a token missing the scope is [SCOPE_INSUFFICIENT], not a refusal. */
+        scopeAware: Boolean = false,
         redactForRecord: (String) -> String = { it },
     ): Optional =
         GoogleRetry.withBackoff(maxAttempts, baseBackoffMs, maxBackoffMs, maxRetryAfterMs) {
@@ -649,6 +651,7 @@ class HttpGoogleWorkspaceClient(
                 raw.status in 200..299 -> Optional.Body(raw.body)
                 isRetryable(raw) ->
                     throw RetryableGoogleException("Google $api.$endpoint returned ${raw.status}", retryAfterMs = raw.retryAfterMs)
+                scopeAware && raw.status == 403 && isScopeInsufficient(raw.body) -> Optional.Unavailable(SCOPE_INSUFFICIENT)
                 raw.status == 401 || raw.status == 403 -> Optional.Unavailable("PERMISSION_DENIED")
                 else -> Optional.Unavailable("HTTP_${raw.status}")
             }
@@ -664,7 +667,7 @@ class HttpGoogleWorkspaceClient(
         val url = "$adminBaseUrl/admin/directory/v1/customer/$MY_CUSTOMER/orgunits?type=ALL_INCLUDING_PARENT&fields=${queryValue(ORG_UNIT_FIELDS)}"
         val requestParams = requestParamsOf("customerId" to MY_CUSTOMER, "type" to "ALL_INCLUDING_PARENT")
         return try {
-            val body = when (val r = fetchOptional("directory", "orgunits.list", requestParams, url)) {
+            val body = when (val r = fetchOptional("directory", "orgunits.list", requestParams, url, scopeAware = true)) {
                 is Optional.Unavailable -> return OrgUnitListing.unavailable(r.reason)
                 is Optional.Body -> r.body
             }
@@ -722,7 +725,7 @@ class HttpGoogleWorkspaceClient(
                 is PolicyTypeOutcome.Failed -> {
                     read[type] = outcome.read
                     reasons[type] = outcome.reason
-                    if (outcome.reason == "PERMISSION_DENIED" || outcome.reason == SERVICE_DISABLED) stop = outcome.reason
+                    if (outcome.reason == "PERMISSION_DENIED" || outcome.reason == SERVICE_DISABLED || outcome.reason == SCOPE_INSUFFICIENT) stop = outcome.reason
                     if (outcome.reason == SERVICE_DISABLED && stopped == null) {
                         log.error("the Cloud Identity API is not enabled in this app's Google Cloud project: no setting can be read until it is")
                     }
@@ -798,18 +801,26 @@ class HttpGoogleWorkspaceClient(
                 raw.status in 200..299 -> Optional.Body(raw.body)
                 isRetryable(raw) -> throw RetryableGoogleException("Google cloudidentity.policies.list returned ${raw.status}", retryAfterMs = raw.retryAfterMs)
                 (raw.status == 401 || raw.status == 403) && isServiceDisabled(raw.body) -> Optional.Unavailable(SERVICE_DISABLED)
+                raw.status == 403 && isScopeInsufficient(raw.body) -> Optional.Unavailable(SCOPE_INSUFFICIENT)
                 raw.status == 401 || raw.status == 403 -> Optional.Unavailable("PERMISSION_DENIED")
                 else -> Optional.Unavailable("HTTP_${raw.status}")
             }
         }
 
-    /** Google's word that the API is not enabled in the calling project: `SERVICE_DISABLED` or `accessNotConfigured`. */
-    private fun isServiceDisabled(body: String): Boolean {
-        val error = runCatching { json.readTree(body)?.get("error") }.getOrNull() ?: return false
-        val reasons = (error["errors"]?.takeIf { it.isArray }?.mapNotNull { it["reason"].textOrNull() }.orEmpty()) +
+    /**
+     * Batch 1 review 1c: Google's word that the token lacks the scope (`ACCESS_TOKEN_SCOPE_INSUFFICIENT`, `insufficientPermissions`):
+     * a token minted before a grant, not a refusal of the account, so never recorded as `PERMISSION_DENIED`.
+     */
+    private fun isScopeInsufficient(body: String): Boolean = errorReasons(body).any { it == "ACCESS_TOKEN_SCOPE_INSUFFICIENT" || it == "insufficientPermissions" }
+
+    private fun errorReasons(body: String): List<String> {
+        val error = runCatching { json.readTree(body)?.get("error") }.getOrNull() ?: return emptyList()
+        return (error["errors"]?.takeIf { it.isArray }?.mapNotNull { it["reason"].textOrNull() }.orEmpty()) +
             (error["details"]?.takeIf { it.isArray }?.mapNotNull { it["reason"].textOrNull() }.orEmpty())
-        return reasons.any { it == SERVICE_DISABLED || it == "accessNotConfigured" }
     }
+
+    /** Google's word that the API is not enabled in the calling project: `SERVICE_DISABLED` or `accessNotConfigured`. */
+    private fun isServiceDisabled(body: String): Boolean = errorReasons(body).any { it == SERVICE_DISABLED || it == "accessNotConfigured" }
 
     private fun parsePolicy(node: JsonNode): SettingPolicy {
         val setting = node["setting"]?.takeIf { it.isObject } ?: throw PermanentGoogleException("a policy without a setting")
@@ -823,7 +834,9 @@ class HttpGoogleWorkspaceClient(
             group = query?.get("group").textOrNull(),
             query = query?.get("query").textOrNull(),
             sortOrder = query?.get("sortOrder")?.let { s -> if (s.isNumber) s.decimalValue() else s.textOrNull()?.toBigDecimalOrNull() },
-            value = (setting["value"]?.takeIf { it.isObject }?.let(::plain) as? Map<*, *>)?.entries?.associate { (k, v) -> k as String to v }.orEmpty(),
+            // Batch 1 review 3: a value Radar cannot read is no value, never "nothing set" (which would read as the defaults).
+            value = (setting["value"]?.takeIf { it.isObject }?.let(::plain) as? Map<*, *>)?.entries?.associate { (k, v) -> k as String to v }
+                ?: throw PermanentGoogleException("a policy without a readable value"),
         )
     }
 
@@ -889,7 +902,7 @@ class HttpGoogleWorkspaceClient(
                 append("$adminBaseUrl/admin/directory/v1/customer/$MY_CUSTOMER/$path?maxResults=100&fields=${queryValue(fields)}")
                 if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
             }
-            val body = when (val r = fetchOptional("directory", endpoint, requestParamsOf("customer" to MY_CUSTOMER, "pageToken" to pageToken), url)) {
+            val body = when (val r = fetchOptional("directory", endpoint, requestParamsOf("customer" to MY_CUSTOMER, "pageToken" to pageToken), url, scopeAware = true)) {
                 is Optional.Unavailable -> return RolePages(null, r.reason)
                 is Optional.Body -> r.body
             }
@@ -1265,6 +1278,7 @@ class HttpGoogleWorkspaceClient(
         const val MAX_ROLE_PAGES = 20
         const val TIME_BUDGET = "TIME_BUDGET"
         const val SERVICE_DISABLED = "SERVICE_DISABLED"
+        const val SCOPE_INSUFFICIENT = "SCOPE_INSUFFICIENT"
         private const val MY_CUSTOMER = "my_customer"
     }
 }

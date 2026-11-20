@@ -117,10 +117,22 @@ object PolicySettings {
      * Spec §1.3 and ruling 514: a policy applies to the whole of its unit only when it names one unit, no group, and its query
      * carries no other condition (a licence, a group, several clauses). Anything else applies to part of a unit: an exception.
      */
-    fun appliesToWholeUnit(p: SettingPolicy): Boolean {
-        if (p.group != null || p.orgUnitId == null) return false
-        val q = p.query ?: return true
-        return OTHER_CONDITION.none { it in q }
+    fun appliesToWholeUnit(p: SettingPolicy): Boolean = wholeUnits(p).isNotEmpty()
+
+    /**
+     * The units [p] applies to wholly. With its one `orgUnit`: that unit, when the query carries no other condition. With no
+     * `orgUnit` (Google sets it only for a single value): every unit of a query that is nothing but unit clauses joined by
+     * `||`, each clause naming one unit and nothing else (ruling 537); each unit then holds it as its own value. Empty for a
+     * group, a licence, `&&`, a negation or no unit at all: an exception.
+     */
+    fun wholeUnits(p: SettingPolicy): Set<String> {
+        if (p.group != null) return emptySet()
+        val q = p.query
+        if (p.orgUnitId != null) return if (q == null || OTHER_CONDITION.none { it in q }) setOf(p.orgUnitId) else emptySet()
+        if (q == null || OTHER_CONDITION.any { it != "||" && it in q }) return emptySet()
+        val clauses = q.split("||")
+        val ids = clauses.map { orgUnitIdsIn(it) }
+        return if (ids.all { it.size == 1 } && clauses.size == ORG_UNIT_IN_QUERY.findAll(q).count()) ids.flatten().toSet() else emptySet()
     }
 
     private val CAMEL_HUMP = Regex("(?<=[a-z0-9])[A-Z]")

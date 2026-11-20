@@ -28,9 +28,10 @@ fun interface GrantScanStarter {
  * without a second click. It is the admin's own start ([ScanTrigger.MANUAL]), counted in the daily manual limit like a click,
  * at the threshold of the tenant's last finished scan (consecutive scans compare). Every Google consent bounds it.
  *
- * Two cases start nothing (ruling 516): a scan already running (its security stage reads the scopes it finds stored when it
- * gets there), and a free tenant whose free scan is used, as a click would be refused (billing spec §4.3); the grant is
- * kept either way and the next scan reads the settings.
+ * Two cases start nothing here (ruling 516): a scan already running, and a free tenant whose free scan is used, as a click
+ * would be refused (billing spec §4.3); the grant is kept either way. A running scan cannot use the grant (its token was
+ * minted before it, ruling 538): it reads the scopes it started with, and once finished asks this starter for one more
+ * scan ([ScanOrchestrator]), under the same free-scan rule.
  */
 @Component
 class ScanStarter(

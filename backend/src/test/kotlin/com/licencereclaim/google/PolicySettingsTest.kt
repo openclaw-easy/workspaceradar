@@ -49,6 +49,23 @@ class PolicySettingsTest {
         assertThat(PolicySettings.appliesToWholeUnit(p("a", group = "groups/g", query = ouOnly))).isFalse()
         assertThat(PolicySettings.appliesToWholeUnit(p("a", query = "$ouOnly && entity.licenses.exists(license, license in ['/product/Google-Apps/sku/1010020027'])"))).isFalse()
         assertThat(PolicySettings.appliesToWholeUnit(p("a", query = "$ouOnly && entity.groups.exists(group, group.group_id == groupId('g'))"))).isFalse()
-        assertThat(PolicySettings.appliesToWholeUnit(p(null, query = ouOnly))).isFalse()
+        // Ruling 537: no `orgUnit` but a query of unit clauses alone names its units wholly, one clause as two.
+        assertThat(PolicySettings.wholeUnits(p(null, query = ouOnly))).containsExactly("a")
+        assertThat(PolicySettings.appliesToWholeUnit(p(null, query = null))).isFalse()
+    }
+
+    @Test
+    fun `a policy naming several units by unit clauses alone is a whole-unit policy for each (Batch 1 review 2)`() {
+        fun p(ou: String?, query: String?) = SettingPolicy(null, "drive_and_docs.external_sharing", "ADMIN", ou, null, query, null, emptyMap())
+        fun clause(id: String) = "entity.org_units.exists(org_unit, org_unit.org_unit_id == orgUnitId('$id'))"
+        val two = p(null, "${clause("a")} || ${clause("b")}")
+        assertThat(PolicySettings.wholeUnits(two)).containsExactlyInAnyOrder("a", "b")
+        assertThat(PolicySettings.appliesToWholeUnit(two)).isTrue()
+        assertThat(PolicySettings.wholeUnits(p(null, "(${clause("a")}) || (${clause("b")})"))).containsExactlyInAnyOrder("a", "b")
+        assertThat(PolicySettings.wholeUnits(p("a", clause("a")))).containsExactly("a")
+        assertThat(PolicySettings.wholeUnits(p(null, "(${clause("a")} || ${clause("b")}) && entity.licenses.exists(l, l in ['x'])"))).isEmpty()
+        assertThat(PolicySettings.wholeUnits(p(null, "${clause("a")} && ${clause("b")}"))).describedAs("both at once is no one unit's rule").isEmpty()
+        assertThat(PolicySettings.wholeUnits(p(null, "!${clause("a")}"))).isEmpty()
+        assertThat(PolicySettings.wholeUnits(p(null, null))).describedAs("a policy naming no unit stays an exception").isEmpty()
     }
 }

@@ -111,7 +111,8 @@ object SettingsReducer {
     ): OuVerdict {
         val ancestry = tree.ancestry(unit.id).toSet()
         val (whole, partial) = policies.partition(PolicySettings::appliesToWholeUnit)
-        val base = whole.filter { it.orgUnitId in ancestry }
+        // A policy on several units (no `orgUnit`, unit clauses joined by `||`) is each one's own value (ruling 537).
+        val base = whole.filter { p -> PolicySettings.wholeUnits(p).any { it in ancestry } }
         val exceptions = partial.filter { reaches(it, ancestry) }
 
         var values = Values(check.types.flatMap { t -> t.fields.map { f -> "${t.type}/$f" to baseField(t, f, base) } }.toMap())

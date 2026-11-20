@@ -177,16 +177,19 @@ class SecurityReadRepository(private val jdbc: JdbcClient, private val jdbcTempl
     }
 
     /** A failed scan's rows (ScanFailureWriter); the tenant's and the scan's deletes cascade on their own. */
-    fun delete(tenantId: UUID, jobId: UUID) {
-        listOf("role_assignment_seen", "setting_verdict", "org_unit_seen", "security_read_scan").forEach { table ->
-            jdbc.sql("delete from $table where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
-        }
-    }
+    fun delete(tenantId: UUID, jobId: UUID) = deleteRows(jdbc, tenantId, jobId)
 
     private fun texts(rs: ResultSet, column: String): Set<String> =
         (rs.getArray(column)?.array as? Array<*>)?.map { it as String }?.toSet().orEmpty()
 
     companion object {
+        /** The four tables, children first: the one list [ScanResultRepository.deleteResults] clears too (Batch 1 review 6). */
+        val TABLES = listOf("role_assignment_seen", "setting_verdict", "org_unit_seen", "security_read_scan")
+
+        fun deleteRows(jdbc: JdbcClient, tenantId: UUID, jobId: UUID) {
+            TABLES.forEach { table -> jdbc.sql("delete from $table where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update() }
+        }
+
         const val MAX_PATH = 500
         const val MAX_ROLE_NAME = 100
         const val IMAP_KEY = "gmail:timestamp_last_imap"

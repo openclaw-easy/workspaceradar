@@ -99,8 +99,9 @@ requests a transfer of "Drive and Docs" to `alice@` and routes `leaver@`'s mail 
 `audit.outside.example` (3); turns off `erin@`'s 2-step verification (2); `small.old@` loses admin privileges (65) and is
 renamed `small@` (55); `former@`, no seat, is suspended (20) and, automated, unsuspended (19); `reseller@partner.example`
 enforces 2-step verification (20); automatic licensing is turned off (10); a Marketplace app is installed (15); six Gmail
-setting changes yesterday, one with an address as its value. `scenario/next` adds `DELETE_USER` for `erin@`;
-`second-super-admin` adds `ASSIGN_ROLE` (`_SEED_ADMIN_ROLE`) for `carol@`. The window of an event is its group's: 180 days, settings 35.
+setting changes yesterday, one with an address as its value, and two copies of them Google logs too (ruling 235): Spam filter again
+for another edition (`GMAIL`), and Approved senders again as a `CHANGE_EMAIL_SETTING` at the same second; both count once.
+`scenario/next` adds `DELETE_USER` for `erin@`; `second-super-admin` adds `ASSIGN_ROLE` (`_SEED_ADMIN_ROLE`) for `carol@`. The window of an event is its group's: 180 days, settings 35.
 
 The domain uses about 14,868 GB. With 13 seats at 2 TB the pool is 26,624 GB, and after the 5 proposed releases 16,384 GB: tight, so each release carries the storage sentence. Reports have landed up to three days back; nearer dates answer `DATA_NOT_AVAILABLE`. Landed dates are complete, so
 verdicts are HIGH confidence.
@@ -165,7 +166,8 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
    - `POST /__stub/log/clear`, force one rescan, then `/__stub/log?contains=applications/admin`: 42 requests, each with `eventName=`
      and no `endTime`; settings names start 35 days back, the rest 180; `unrecognised` empty.
    - Security, "Admin changes" (30 days), newest first by day: yesterday's Gmail row reads "admin@e2e.example changed 4 Gmail settings"
-     and opens to "Autoforwarding changed (changed 3 times)" and three more lines, no value anywhere; `CHANGE_APPLICATION_SETTING`
+     and opens to "Autoforwarding changed (changed 3 times)" and three more lines ("Spam filter changed" once, no "Approved senders
+     list"), no value anywhere; `CHANGE_APPLICATION_SETTING`
      in small type and "Google's response" opening JSON with no `NEW_VALUE`. Already in this view: the reseller ("an admin at
      partner.example", 20 days), `former@` suspended ("an account Radar has no record of", 20), its unsuspension marked "automatic"
      (19), the Marketplace app (15) and automatic licensing turned off (10). "Show 6 months" adds only what is older than 30 days: the

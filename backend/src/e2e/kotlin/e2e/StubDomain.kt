@@ -133,7 +133,14 @@ object StubDomain {
                 "APPLICATION_NAME" to "Gmail", "SETTING_NAME" to setting, "OLD_VALUE" to "a", "APPLICATION_EDITION" to "business_standard_2021",
                 "NEW_VALUE" to if (setting == "Approved senders") "approved.sender@partner.example" else "b",
             ))
-        }
+        } + listOf(
+            // Ruling 235, as seen live: one change logged once per edition, and a Gmail change logged again as an email setting at
+            // the same second. Both are the changes above, so the counts stay "4 Gmail settings" and Spam filter is changed once.
+            StubAdminEvent("g3-edition", "CHANGE_APPLICATION_SETTING", admin, null, at(1, 15), listOf(
+                "APPLICATION_NAME" to "GMAIL", "SETTING_NAME" to "Spam filter", "OLD_VALUE" to "a", "APPLICATION_EDITION" to "business_starter_2020", "NEW_VALUE" to "b",
+            )),
+            StubAdminEvent("g4-email", "CHANGE_EMAIL_SETTING", admin, null, at(1, 20), listOf("SETTING_NAME" to "Approved senders list", "NEW_VALUE" to "b")),
+        )
     }
 
     private fun users() = listOf(

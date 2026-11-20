@@ -686,11 +686,13 @@ writes when it has reconciled a scan's findings; Ask's finding-derived "none" wa
 `scan_job` row in `docs/DATA-INVENTORY.md` names it with the scan's other timestamps) and is deleted with its scan.
 
 **Deploy notes.** Expand-only: the release still running during a deploy ignores the column. V46 backfills it from
-`finished_at` for finished scans a finding names and for each tenant's latest finished scan (ruling 570's assumption: the hook
-ran on all of them). **Rollback** to the release before is harmless: it never reads the column, so nothing it does depends on
-it; scans it finishes get no marker, and after rolling forward again those read "not finished" on `LEAVERS`, `JOINED_LEFT`,
-`ADDONS_ON_IDLE` and `WHO_ADMINS`' note until the next scan (unless they left an open finding), which never states a wrong
-"none".
+`finished_at` for finished scans a finding names and for each tenant's latest finished scan (ruling 570: the latest is marked
+whether or not the hook ran on it, which answers it as ruling 360's grace already did). **Deploy with no scan in flight**
+(`select count(*) from scan_job where status in ('QUEUED', 'ROSTER_READY')` is 0): a scan the old release finishes after V46
+ran gets no marker. Should one slip through, `HookRecoverySweep` (ruling 571) reconciles it within minutes. **Rollback** to the
+release before is harmless: it never reads the column, so nothing it does depends on it; scans it finishes get no marker, and
+after rolling forward again those read "not finished" on `LEAVERS`, `JOINED_LEFT`, `ADDONS_ON_IDLE` and `WHO_ADMINS`' note
+until the sweep reconciles them (unless they left an open finding), which never states a wrong "none".
 
 ## Decided against
 

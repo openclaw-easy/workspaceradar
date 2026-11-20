@@ -88,8 +88,9 @@ class AskService(
         fun openProposals(open: List<Finding>) = OpenProposals(proposals.open(t, clock.instant(), s.today), open)
         // Ruling 349: the agent's hook reconciles S's findings after S is marked finished, and swallows its failures. Ruling 570:
         // the evidence is the marker it writes in the reconcile's own transaction, read with the scan row (no statement of its
-        // own); a failed hook leaves it null for good. An open finding last seen on S is the same proof, written only by a
-        // reconcile that committed (it covers a scan the release before V46 finished during a deploy).
+        // own); a failed hook leaves it null until HookRecoverySweep reconciles S (ruling 571). An open finding last seen on S is
+        // the same proof, written only by a reconcile that committed (it covers a scan the release before V46 finished during a
+        // deploy).
         fun reconciled(open: List<Finding>) = job.agentReconciledAt != null || open.any { it.lastScanJobId == j }
         return when (q) {
             AskQuestion.SAVINGS_WHEN -> {

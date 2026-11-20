@@ -235,6 +235,41 @@ class AgentScanHookTest : AgentTestBase() {
         assertThat(jobs.find(tenantId, jobId)!!.agentReconciledAt).describedAs("set once the hook reconciles").isNotNull()
     }
 
+    @Autowired lateinit var txManager: org.springframework.transaction.PlatformTransactionManager
+
+    @Test
+    fun `the marker rolls back with the reconcile when the transaction fails after it is written (ruling 570)`() {
+        val (tenantId, jobId) = runFixtureScan("hook-marker-rollback")
+        jdbc.sql("update scan_job set agent_reconciled_at = null where id = ?").param(jobId).update()
+        val job = jobs.find(tenantId, jobId)!!
+        // A finding the reconcile would resolve (its key is not produced by the fixture): it stays open if the reconcile rolls back.
+        findings.reconcile(
+            tenantId, jobId, java.time.Instant.now(),
+            listOf(FindingCandidate(FindingKind.NEVER_USED_LICENCE, SubjectType.SEAT, anySeatId(tenantId), "rollback-sku", null, null, null, Confidence.HIGH)),
+            findings.open(tenantId).map { it.key }.toSet(),
+        )
+        val before = findings.open(tenantId).map { it.id }.toSet()
+        val tx = org.springframework.transaction.support.TransactionTemplate(txManager)
+        // Not a Spring proxy, so the lock's transaction is opened here as `@Transactional` opens it; the marker is written, then
+        // the transaction fails before it commits.
+        val failingAfterMarker = object : com.licencereclaim.persistence.ScanJobRepository(jdbc) {
+            override fun <T> inTenantLock(tenantId: java.util.UUID, block: () -> T): T {
+                @Suppress("UNCHECKED_CAST")
+                return tx.execute { super.inTenantLock(tenantId, block) } as T
+            }
+            override fun markAgentReconciled(tenantId: java.util.UUID, jobId: java.util.UUID) {
+                super.markAgentReconciled(tenantId, jobId)
+                assertThat(jdbc.sql("select agent_reconciled_at is not null from scan_job where id = ?").param(jobId).query(Boolean::class.java).single())
+                    .describedAs("written inside the transaction").isTrue()
+                throw IllegalStateException("after the marker")
+            }
+        }
+        val failing = AgentScanHook(agentProps, tenants, failingAfterMarker, loader, findings, proposals, actionRepo, contexts, runner, figures)
+        assertThat(failing.afterScan(tenantId, job)).isNull()
+        assertThat(jobs.find(tenantId, jobId)!!.agentReconciledAt).describedAs("the marker rolled back").isNull()
+        assertThat(findings.open(tenantId).map { it.id }.toSet()).describedAs("and the reconcile with it").isEqualTo(before)
+    }
+
     // ---- Super admin continuity, through a real scan and the stored columns ----
 
     /** The fixture with every flag known: [supers] (seat id prefixes) are super admins, one of them last seen [lastSeen] ago. */

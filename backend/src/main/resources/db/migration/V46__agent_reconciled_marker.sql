@@ -1,6 +1,7 @@
 -- Ruling 570 (Ask Radar rulings): when the agent's hook (AgentScanHook) finished reconciling this scan's findings, written in the
--- hook's own transaction. Null while it has not, and for good when it failed. Expand-only: one nullable column; the release still
--- running during a deploy never reads it, and a rollback to it ignores the column.
+-- hook's own transaction. Null while it has not, and after a failed hook until HookRecoverySweep (ruling 571) reconciles the
+-- scan. Expand-only: one nullable column; the release still running during a deploy never reads it, and a rollback to it
+-- ignores the column.
 alter table scan_job add column agent_reconciled_at timestamptz;
 
 -- Backfill for scans finished before this release, whose hook could not write the marker. The hook ran on every finished scan in

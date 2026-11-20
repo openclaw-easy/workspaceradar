@@ -84,7 +84,8 @@ scan's rows and shows their seat counts as current.
    `SkuPriceList` shows "—" in the Seats column for such a row, and under its name, verbatim:
    - `PRODUCT_UNREAD`: "Not seen on the latest scan: Google's list of {product name} licences could not be read." followed,
      when a rate is declared, by " Your rate is kept."
-   - `NOT_HELD`: "Not seen on the latest scan. Your rate is kept."
+   - `NOT_HELD`: "Not seen on the latest scan." followed, when a rate is declared, by " Your rate is kept." (a NOT_HELD row
+     can also come from an open add-on finding with no rate, or an override in a previous currency).
 
    `{product name}` is `AddOnProducts.name(productId)`, e.g. "AppSheet".
 

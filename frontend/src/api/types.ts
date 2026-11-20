@@ -395,6 +395,11 @@ export interface TenantSkuPriceDto {
   seatsDeclarable?: boolean;
   /** Ruling 228: an Archived User SKU offered for pricing only. Absent means false. */
   archivedUserOption?: boolean;
+  /** Ruling 274: false for a licence listed only for its declared rate or an open add-on finding. Absent means true. */
+  seenOnLatestScan?: boolean;
+  notSeen?: "PRODUCT_UNREAD" | "NOT_HELD" | null;
+  /** Ruling 292: the add-on product's name, for the not-seen line. */
+  productName?: string | null;
 }
 
 /** Whether an unassigned licence costs money: until renewal (annual), never (Flexible), unknown. */

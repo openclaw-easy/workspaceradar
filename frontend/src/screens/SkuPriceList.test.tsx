@@ -46,6 +46,39 @@ describe("SkuPriceList", () => {
     expect(row("1010470001").queryByText(/0\.00/)).toBeNull();
   });
 
+  it("shows a licence the latest scan did not see with a dash for its seats and why (ruling 274)", async () => {
+    mockPrices(200, {
+      currency: "EUR",
+      skus: [
+        ...prices.skus,
+        {
+          skuId: "1010380002", skuName: "AppSheet Enterprise Standard", seatCount: 0, listPrice: null, declaredPrice: eur(900),
+          committedSeats: null, seatsDeclarable: false, seenOnLatestScan: false, notSeen: "PRODUCT_UNREAD", productName: "AppSheet",
+        },
+        {
+          skuId: "1010380003", skuName: "AppSheet Enterprise Plus", seatCount: 0, listPrice: null, declaredPrice: null,
+          committedSeats: null, seatsDeclarable: false, seenOnLatestScan: false, notSeen: "PRODUCT_UNREAD", productName: "AppSheet",
+        },
+        {
+          skuId: "1010020025x", skuName: "Old licence", seatCount: 0, listPrice: null, declaredPrice: eur(500),
+          committedSeats: null, seatsDeclarable: false, seenOnLatestScan: false, notSeen: "NOT_HELD", productName: null,
+        },
+      ],
+    });
+    render(<SkuPriceList onPick={vi.fn()} planType="ANNUAL_COMMITMENT" />);
+    const row = (id: string) => within(document.querySelector(`[data-sku-id="${id}"]`) as HTMLElement);
+    await screen.findByText("Business Standard");
+
+    expect(row("1010380002").getByText("Not seen on the latest scan: Google's list of AppSheet licences could not be read. Your rate is kept.")).toBeVisible();
+    expect(row("1010380002").getAllByText("—").length).toBeGreaterThanOrEqual(1);
+    expect(row("1010380002").queryByText("0")).toBeNull();
+    expect(row("1010380003").getByText("Not seen on the latest scan: Google's list of AppSheet licences could not be read.")).toBeVisible();
+    expect(row("1010020025x").getByText("Not seen on the latest scan. Your rate is kept.")).toBeVisible();
+    // Seen rows are unchanged.
+    expect(row("1010020028").getByText("31")).toBeVisible();
+    expect(row("1010020028").queryByText(/Not seen/)).toBeNull();
+  });
+
   it("shows the seats you pay for, flags unassigned ones, and offers to add a missing count", async () => {
     mockPrices(200, prices);
     render(<SkuPriceList onPick={vi.fn()} planType="ANNUAL_COMMITMENT" />);

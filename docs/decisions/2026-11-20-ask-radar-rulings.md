@@ -44,3 +44,6 @@ format follows it.
 304. **Verbs agree with their counts.** Where the spec's template fixes a plural verb ("{n} idle {seat/seats} cost", "{u} of them hold … leaves them out", "… and are not counted", "Together they cost"), a count of one reads "1 idle seat costs", "1 of them holds … leaves it out", "… and is not counted", "It costs". Costs if wrong: none.
 
 ## Decisions made in the build
+
+305. **The approve step sends one id past the cap.** `AskAnswers.approveStep` puts `ids.take(MAX_APPROVE + 1)` in `proposalIds`, so the client can tell "more than 200" (`more = ids.length > 200`) and opens the dialog over `slice(0, 200)`; the button says "Review the first 200 releases" and the dialog then says it approves the first 200, not "Approve all 200 releases?". The server still refuses more than 200 ids (`AgentController.MAX_BULK`), so the extra id is never sent. Costs if wrong: one extra id in the DTO.
+306. **`OpenProposals` tells an add-on release apart by `AddOnRelease.ids`,** the rule Home's split uses (ruling 197); `idleReleases()` are the other open releases resting on an idle finding (`FindingKind.IDLE_KINDS`). A release resting on both an idle and an add-on finding is an add-on release only. Costs if wrong: none; a second copy of the test could drift from Home's.

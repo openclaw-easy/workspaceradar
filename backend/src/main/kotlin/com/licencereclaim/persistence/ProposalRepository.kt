@@ -115,6 +115,16 @@ class ProposalRepository(private val jdbc: JdbcClient) {
                 .params(text, tenantId, key, text).update()
         }
 
+    /** Ruling 482: an open review's words and link, refreshed from the current facts; nothing else about it changes. Returns the rows rewritten. */
+    fun rewriteOpenReviews(tenantId: UUID, byKey: Map<String, Pair<String, String?>>): Int =
+        byKey.entries.sumOf { (key, v) ->
+            val (text, url) = v
+            jdbc.sql(
+                """update agent_proposal set explanation = ?, review_url = ? where tenant_id = ? and proposal_key = ? and state = 'PROPOSED'
+                   and (explanation <> ? or review_url is distinct from ?)""",
+            ).params(text, url, tenantId, key, text, url).update()
+        }
+
     fun find(tenantId: UUID, id: UUID): Proposal? =
         jdbc.sql("$SELECT where tenant_id = ? and id = ?").params(tenantId, id).query { rs, _ -> map(rs) }.optional().orElse(null)
 

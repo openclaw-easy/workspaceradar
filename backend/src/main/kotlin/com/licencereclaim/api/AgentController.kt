@@ -26,6 +26,7 @@ import com.licencereclaim.agent.ProposalDecision
 import com.licencereclaim.agent.ProposalDecisionService
 import com.licencereclaim.agent.ProposalOutcome
 import com.licencereclaim.agent.Proposal
+import com.licencereclaim.agent.ProposalKey
 import com.licencereclaim.agent.ProposalKind
 import com.licencereclaim.agent.ProposalState
 import com.licencereclaim.agent.RoutineKind
@@ -218,6 +219,8 @@ class AgentController(
                 addOnReleaseMonthlyMinor = addOnsSummed.mapNotNull { it.monthlyMinor }.takeIf { it.isNotEmpty() }?.sum(),
                 addOnReleaseEstimated = addOnsSummed.any { it.monthlyMinor != null && it.provenance == PriceProvenance.LIST_PRICE_ESTIMATE },
                 adminLogLine = facts?.takeIf { BriefingPart.ADMIN_LOG in it.parts() }?.let { BriefingTemplate.lead(BriefingPart.ADMIN_LOG, it) },
+                // Ruling 490: Google's warnings beside the other parts, as the email says them (counts only, never an address).
+                flaggedLine = facts?.takeIf { BriefingPart.FLAGGED in it.parts() }?.let { BriefingTemplate.lead(BriefingPart.FLAGGED, it) },
                 ask = if (job != null) {
                     AskQuestionDto.chips({ entitlement.isPaid(tenant) }) { log.warn("home: the paid check for Ask Radar's chips failed, tenant {}: {}", tenant.id, it.javaClass.simpleName) }
                 } else emptyList(),
@@ -226,7 +229,7 @@ class AgentController(
     }
 
     /**
-     * The first part in the template's order (NUMBER, PROPOSE, CHANGES, WATCH, ADMIN_LOG), in the briefing's
+     * The first part in the template's order (NUMBER, PROPOSE, CHANGES, WATCH, ADMIN_LOG, FLAGGED), in the briefing's
      * words for this scan; never waits on the model ([BriefingService.storedOrTemplate]).
      */
     private fun lead(tenant: Tenant, job: ScanJob, facts: BriefingFacts): LeadDto {
@@ -604,6 +607,7 @@ class AgentController(
                         latest[p.id]?.outcome.let { it != ActionOutcome.RUNNING && it != ActionOutcome.UNKNOWN_OUTCOME },
                     addOn = AddOnRelease.of(p, p.findingIds.mapNotNull(byFinding::get)),
                     leaver = p.subjectId?.takeIf { p.id in onLeaverIds }?.let(leaverSummaries::get)?.toDto(),
+                    reviewOf = if (p.kind == ProposalKind.REVIEW) ProposalKey.about(p.key) ?: p.findingIds.firstNotNullOfOrNull { byFinding[it]?.kind } else null,
                 )
             }
         }
@@ -678,9 +682,10 @@ class AgentController(
         const val NOTHING_TO_DO = "Nothing needs your attention."
         /**
          * Home's lead: the first of these the briefing has, as the template picks its headline. ADMIN_LOG last (ruling 215):
-         * alone, it pairs with its own headline "Admin changes on {domain}", never "Nothing needs your attention".
+         * alone, it pairs with its own headline "Admin changes on {domain}", never "Nothing needs your attention". FLAGGED after it
+         * (spec 2026-11-20 §4.2), with its own "Google's account warnings on {domain}".
          */
-        val LEAD_ORDER = listOf(BriefingPart.NUMBER, BriefingPart.PROPOSE, BriefingPart.CHANGES, BriefingPart.WATCH, BriefingPart.ADMIN_LOG)
+        val LEAD_ORDER = listOf(BriefingPart.NUMBER, BriefingPart.PROPOSE, BriefingPart.CHANGES, BriefingPart.WATCH, BriefingPart.ADMIN_LOG, BriefingPart.FLAGGED)
         const val ALREADY_SET = "ALREADY_SET"
         const val MAX_REASON = 200
         /** Most ids one approve-all takes. */

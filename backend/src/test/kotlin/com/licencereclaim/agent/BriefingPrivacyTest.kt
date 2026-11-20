@@ -70,4 +70,18 @@ class BriefingPrivacyTest {
             "suspended", "deleted", "transfers", "appSettings", "apps", "since", "firstLook", "incomplete", "adminAccessRead", "unreadWhole", "empty",
         )
     }
+
+    @Test
+    fun `Google's account warnings part is counts, flags and a date, never an address`() {
+        val facts = BriefingFixtures.priced().copy(flagged = BriefingFlagged(
+            passwordLeak = 1, hijacked = 1, spam = 1, otherDisabled = 1, govAttack = 1, suspicious = 2, suspiciousSession = 1,
+            since = LocalDate.of(2026, 11, 12), incomplete = true,
+        ))
+        val json = ObjectMapper().findAndRegisterModules().writeValueAsString(facts)
+        assertThat(json).doesNotContain("@")
+        assertThat(ObjectMapper().readTree(json)["flagged"].fieldNames().asSequence().toSet()).containsExactlyInAnyOrder(
+            "passwordLeak", "hijacked", "spam", "otherDisabled", "govAttack", "suspicious", "suspiciousSession", "since", "firstLook", "incomplete", "empty",
+        )
+        assertThat(BriefingTemplate.flaggedLead(facts.flagged)).doesNotContain("@")
+    }
 }

@@ -52,7 +52,7 @@ class AdminLogRepositoryTest(
         val stored = jdbc.sql("select first_scan_job_id, first_seen_at from admin_log_event where tenant_id = ?").param(t)
             .query { rs, _ -> rs.getObject(1, UUID::class.java) to rs.getTimestamp(2).toInstant() }.list()
         assertThat(stored).containsExactly(j1 to end)
-        assertThat(repo.scan(t, j1)!!.readEvents).hasSize(42)
+        assertThat(repo.scan(t, j1)!!.readEvents).hasSize(52)
         assertThat(repo.scan(t, j2)!!.windowEnd).isEqualTo(end.plusSeconds(3600))
     }
 

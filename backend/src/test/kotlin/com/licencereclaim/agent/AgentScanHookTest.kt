@@ -373,6 +373,57 @@ class AgentScanHookTest : AgentTestBase() {
         assertThat(findings.open(tenant.id).map { it.key }).doesNotContain(key)
     }
 
+    @Test
+    fun `an open mail DNS review is reworded on every scan from what that scan saw, and never states an old fact as current`() {
+        val domain = "hook-dns.test"
+        var spf: com.licencereclaim.dns.DnsAnswer = com.licencereclaim.dns.DnsAnswer.None("NOERROR")
+        var dmarc: com.licencereclaim.dns.DnsAnswer = com.licencereclaim.dns.DnsAnswer.None("NXDOMAIN")
+        var mx: com.licencereclaim.dns.DnsAnswer = com.licencereclaim.dns.DnsAnswer.Records("NOERROR", listOf("1 smtp.google.com."))
+        com.licencereclaim.dns.OfflineDnsResolverConfig.answersFor[domain] = { name, type ->
+            when {
+                name == domain && type == com.licencereclaim.dns.DnsType.MX -> mx
+                name == domain -> spf
+                name == "_dmarc.$domain" -> dmarc
+                else -> com.licencereclaim.dns.DnsAnswer.None("NXDOMAIN")
+            }
+        }
+        try {
+            seedPrices()
+            val tenant = tenants.create("C-hook-dns", domain)
+            fun review() = reviews(tenant.id, FindingKind.MAIL_DNS_GAP).single()
+            val closing = "These are public DNS records, set where your domain's DNS is hosted, not in the Admin console."
+            scan(tenant.id, FixtureDomain.client)
+            val first = review()
+            val firstOn = findings.open(tenant.id).single { it.kind == FindingKind.MAIL_DNS_GAP }.lastSeenAt.atZone(tenants.find(tenant.id)!!.timeZone).toLocalDate()
+            assertThat(first.explanation).startsWith("$domain publishes no SPF record").contains("$domain publishes no DMARC policy.")
+            assertThat(first.reviewUrl).isEqualTo(ProposalRules.HELP_SPF)
+
+            // SPF fixed, DMARC still missing: the same review, its words and link now the one gap left.
+            spf = com.licencereclaim.dns.DnsAnswer.Records("NOERROR", listOf("v=spf1 include:_spf.google.com ~all"))
+            scan(tenant.id, FixtureDomain.client)
+            val second = review()
+            assertThat(second.id).isEqualTo(first.id)
+            assertThat(second.explanation).isEqualTo("$domain publishes no DMARC policy. $closing")
+            assertThat(second.reviewUrl).isEqualTo(ProposalRules.HELP_DMARC)
+
+            // Nothing answers: the finding stays open (ruling 419) and the review says the gap could not be looked up.
+            mx = com.licencereclaim.dns.DnsAnswer.Unknown("TIMEOUT")
+            spf = com.licencereclaim.dns.DnsAnswer.Unknown("TIMEOUT")
+            dmarc = com.licencereclaim.dns.DnsAnswer.Unknown("TIMEOUT")
+            scan(tenant.id, FixtureDomain.client)
+            val third = review()
+            val thirdOn = java.time.LocalDate.now(tenants.find(tenant.id)!!.timeZone)
+            assertThat(third.id).isEqualTo(first.id)
+            assertThat(third.explanation).isEqualTo(
+                "$domain's DMARC policy could not be looked up on the scan of ${thirdOn.format(com.licencereclaim.savings.SavingsLabels.longDate)}; " +
+                    "it was last seen missing on ${firstOn.format(com.licencereclaim.savings.SavingsLabels.longDate)}. $closing",
+            )
+            assertThat(open(tenant.id, FindingKind.MAIL_DNS_GAP)).describedAs("unknown is never fixed").hasSize(1)
+        } finally {
+            com.licencereclaim.dns.OfflineDnsResolverConfig.answersFor.remove(domain)
+        }
+    }
+
     @Autowired lateinit var prices: com.licencereclaim.persistence.SkuPriceRepository
 
     @Test

@@ -43,7 +43,101 @@ data class HygieneDto(
     val seats: List<SeatHygieneDto>,
     /** Mail forwarded outside the domain (feature 14), with its own state: it is a separate read. */
     val forwarding: ForwardingViewDto? = null,
+    /** Spec 2026-11-20 §1.1: Google accepted the strength keys on this report; false or null, every protection is unknown. */
+    val strengthRead: Boolean? = null,
+    /** Spec §1.4, §2.2: the admin-account read, its own state (a separate stage). */
+    val adminAccounts: AdminAccountsViewDto? = null,
+    /** One row per active seat holding an admin role (the Directory's flag), names people as People does. Empty unless [state] is READY. */
+    val admins: List<AdminAccountDto> = emptyList(),
+    /** Spec §3.3: the primary domain's public mail DNS on this scan. */
+    val mailDns: MailDnsDto? = null,
+    /** Spec §7: Google's list of third-party apps with access to users' data. */
+    val apps: AuthorizedAppsDto = AuthorizedAppsDto.pending(),
 )
+
+/** Spec 2026-11-20 §1.4, ruling 453: how an admin account's sign-in is protected, from Google's account report. */
+enum class SignInProtection {
+    /** A passkey or security key is enrolled (either count above zero); enrolled, not used. */
+    KEY,
+    /** 2-step verification on, no passkey or key enrolled. */
+    TWO_SV_NO_KEY,
+    /** Google says 2-step verification does not protect it. */
+    NOT_PROTECTED,
+    UNKNOWN,
+}
+
+/** The admin-account stage on this scan. [adminsOverCap]/[superAdminsOverCap]: accounts not asked, so unknown, never "not set". */
+data class AdminAccountsViewDto(
+    val state: HygieneViewState,
+    val unavailableReason: String?,
+    val adminsOverCap: Int,
+    val superAdminsOverCap: Int,
+)
+
+/**
+ * One admin account (spec §1.4, §2.2). [signInState] null: not asked (over the cap, or the stage did not run), shown as "Could
+ * not check". [phoneCodeAt]: the latest sign-in Google logged with a code sent to a phone. Recovery is presence only and read for
+ * super admins only: [recoveryState] null on any other admin. Every null is unknown, never "none".
+ */
+data class AdminAccountDto(
+    val seatId: UUID,
+    val primaryEmail: String,
+    val superAdmin: Boolean?,
+    val protection: SignInProtection,
+    val twoSvProtected: Boolean?,
+    val passkeysEnrolled: Int?,
+    val securityKeys: Int?,
+    val signInState: com.licencereclaim.google.SignInState?,
+    val signInMethods: List<String>,
+    val phoneCodeAt: java.time.Instant?,
+    val recoveryState: com.licencereclaim.google.RecoveryState?,
+    val recoveryEmailSet: Boolean?,
+    val recoveryPhoneSet: Boolean?,
+)
+
+/**
+ * Spec §3.3: one look at the primary domain's public MX, SPF, DMARC and DKIM. A status is null when the look did not run
+ * ([state] UNAVAILABLE); UNKNOWN is a query with no definite answer. The records are as kept (each cut to 512 characters).
+ */
+data class MailDnsDto(
+    val state: HygieneViewState,
+    val unavailableReason: String?,
+    val domain: String?,
+    val checkedAt: java.time.Instant?,
+    val mx: com.licencereclaim.dns.MxStatus?,
+    val spf: com.licencereclaim.dns.SpfStatus?,
+    val dmarc: com.licencereclaim.dns.DmarcStatus?,
+    val dmarcPolicy: String?,
+    val dmarcFoundAt: String?,
+    val dkim: com.licencereclaim.dns.DkimStatus?,
+    val mxHosts: List<String>,
+    val spfRecords: List<String>,
+    val dmarcRecords: List<String>,
+    /** The definite failures, in the review's order; empty is "none found", never "all fine" while a status is UNKNOWN. */
+    val gaps: List<com.licencereclaim.dns.MailDnsGap>,
+    /** The records were too long to keep (`MailDnsStage`'s last resort): the statuses and gaps stand, the records are not shown. */
+    val omitted: Boolean = false,
+)
+
+/**
+ * Spec §7: [state] READY with [readState] READ (a list) or NONE_LISTED (Google lists none); UNAVAILABLE with UNREAD,
+ * NOT_READABLE or UNREADABLE (an odd shape: unknown, never "no apps"). [truncated]: Google listed more than the 500 kept.
+ */
+data class AuthorizedAppsDto(
+    val state: HygieneViewState,
+    val readState: com.licencereclaim.google.AppsState?,
+    val unavailableReason: String?,
+    val reportDate: LocalDate?,
+    val truncated: Boolean,
+    val apps: List<AuthorizedAppDto>,
+) {
+    companion object {
+        fun pending() = AuthorizedAppsDto(HygieneViewState.PENDING, null, null, null, false, emptyList())
+    }
+}
+
+/** An app Google lists, with how many users granted it access; never who. A null name is one Google gives no name for. */
+data class AuthorizedAppDto(val name: String?, val users: Int)
 
 /**
  * Who turned on forwarding of their mail to an outside address in the window (login audit log).

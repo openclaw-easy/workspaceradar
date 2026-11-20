@@ -427,6 +427,27 @@ describe("EvidenceDrawer", () => {
     expect(screen.queryByText(/no usage report from google mentions this seat/i)).toBeNull();
   });
 
+  it("labels a public DNS lookup Public DNS, with no HTTP status (spec 2026-11-20 §3.3)", async () => {
+    const withDns = jobEvidence({
+      totalCount: 2,
+      rows: [
+        { id: "n", api: "dns", endpoint: "TXT _dmarc.example.com", requestParams: {}, responseBody: {}, httpStatus: 0, fetchedAt: "2026-09-16T02:00:00Z" },
+        { id: "d", api: "directory", endpoint: "users.list", requestParams: {}, responseBody: {}, httpStatus: 200, fetchedAt: "2026-09-16T02:00:00Z" },
+      ],
+    });
+    mockFetchResponses(seatSignals({}), withDns);
+
+    await act(async () => {
+      render(<EvidenceDrawer seatId="seat-1" onClose={vi.fn()} />);
+    });
+
+    const dnsRow = (await screen.findByText("TXT _dmarc.example.com")).closest("li") as HTMLElement;
+    expect(within(dnsRow).getByText("Public DNS")).toBeVisible();
+    expect(dnsRow).not.toHaveTextContent(/HTTP/);
+    const directoryRow = screen.getByText("users.list").closest("li") as HTMLElement;
+    expect(directoryRow).toHaveTextContent("HTTP 200");
+  });
+
   it("does not claim an absence when a usage report is present", async () => {
     mockFetchResponses(seatSignals({}), jobEvidence({}));
 

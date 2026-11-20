@@ -10,7 +10,8 @@ import java.util.UUID
 enum class FindingKind {
     DORMANT_SEAT, SUSPENDED_STILL_LICENSED, NEVER_USED_LICENCE, AT_RISK_BEFORE_RENEWAL, UNUSED_AI_ADDON,
     UNASSIGNED_SEAT, SHARED_MAILBOX_ON_PAID_SEAT, EDITION_OVERSIZED, MAIL_FORWARDED_OUTSIDE,
-    NO_2SV, ADMIN_ROLE, THIRD_PARTY_APP, NEW_USER, USER_GONE, SOLE_SUPER_ADMIN, SUPER_ADMIN_NOT_SIGNING_IN, ADDON_ON_IDLE_SEAT;
+    NO_2SV, ADMIN_ROLE, THIRD_PARTY_APP, NEW_USER, USER_GONE, SOLE_SUPER_ADMIN, SUPER_ADMIN_NOT_SIGNING_IN, ADDON_ON_IDLE_SEAT,
+    ADMIN_NO_PASSKEY, SUPER_ADMIN_NO_RECOVERY, MAIL_DNS_GAP;
 
     /**
      * Kinds whose findings carry a monthly figure. The figures are NOT additive across kinds (a seat
@@ -25,7 +26,7 @@ enum class FindingKind {
         val IDLE_KINDS = setOf(DORMANT_SEAT, SUSPENDED_STILL_LICENSED)
 
         /** The kinds the hygiene report produces: a scan that could not read it can neither find nor resolve them. */
-        val HYGIENE_KINDS = setOf(NO_2SV, ADMIN_ROLE, THIRD_PARTY_APP, SOLE_SUPER_ADMIN, SUPER_ADMIN_NOT_SIGNING_IN)
+        val HYGIENE_KINDS = setOf(NO_2SV, ADMIN_ROLE, THIRD_PARTY_APP, SOLE_SUPER_ADMIN, SUPER_ADMIN_NOT_SIGNING_IN, ADMIN_NO_PASSKEY)
     }
 }
 
@@ -96,6 +97,10 @@ enum class ProposalDecision { DECLINE, SNOOZE, DONE, APPROVE }
 object ProposalKey {
     fun of(kind: ProposalKind, subjectId: UUID?, skuId: String?, about: FindingKind? = null): String =
         listOf(kind.name, subjectId?.toString() ?: "domain", skuId ?: "", about?.name ?: "").joinToString("|")
+
+    /** The finding kind a review's key is about; null for any other key, or a review keyed before reviews named one. */
+    fun about(key: String): FindingKind? =
+        key.split('|').takeIf { it.size == 4 && it[0] == ProposalKind.REVIEW.name }?.get(3)?.let { n -> FindingKind.entries.firstOrNull { it.name == n } }
 
     /** The licence a release's key names; null for any other key. */
     fun releasedSku(key: String): String? =

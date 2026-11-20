@@ -245,3 +245,100 @@ fun List<LicenceAssignment>.matchedToDirectory(users: List<GoogleUser>): Directo
     val (matched, unmatched) = keyedByDirectoryId(users).zip(this).partition { (keyed, _) -> keyed.userId in ids }
     return DirectoryMatch(matched.map { it.first }, unmatched.map { it.second })
 }
+
+/**
+ * Spec 2026-11-20 §1.1: how one admin's `login_success` listing went. [PARTIAL]: more pages than Radar reads, so a method seen
+ * counts and nothing is claimed absent. [UNREAD]: refused, failed or not understood.
+ */
+enum class SignInState { READ, PARTIAL, UNREAD }
+
+/** Spec 2026-11-20 §2.1: [READ] only for a 200 whose `id` is the one asked; anything else is [UNREAD], never "not set". */
+enum class RecoveryState { READ, UNREAD }
+
+/** Spec 2026-11-20 §6: the storage bands' read. [NOT_READABLE]: Google answered 400 or 404. */
+enum class ReadState { READ, UNREAD, NOT_READABLE }
+
+/**
+ * Spec 2026-11-20 §7: the app list's read. [NONE_LISTED] only for a present, empty list; [UNREADABLE] for any shape Radar cannot
+ * count (ruling 434), unknown and never "no apps".
+ */
+enum class AppsState { READ, NONE_LISTED, UNREADABLE, UNREAD, NOT_READABLE }
+
+/**
+ * Spec 2026-11-20 §6: Google's count of users by how much of their storage quota they used, on [reportDate]. Domain counts
+ * only: nobody's own figure. A null band is unknown; [state] [ReadState.READ] needs at least one band.
+ */
+data class StorageBands(
+    val state: ReadState,
+    val reportDate: LocalDate?,
+    val lt50: Int?,
+    val ge50lt80: Int?,
+    val ge80: Int?,
+    val reason: String?,
+) {
+    companion object {
+        fun unavailable(reason: String, state: ReadState = ReadState.UNREAD, date: LocalDate? = null) =
+            StorageBands(state, date, null, null, null, reason)
+    }
+}
+
+/** One third-party app Google lists: its name (null when Google gives none, cut to 200 characters) and its user count. */
+data class AuthorizedApp(val name: String?, val users: Int)
+
+/**
+ * Spec 2026-11-20 §7: the customer report's `accounts:authorized_apps`, parsed defensively (no live payload has been seen).
+ * [apps] are at most [MAX_APPS], highest user count first; [truncated] when Google listed more. Google's client id is never here.
+ */
+data class AuthorizedApps(
+    val state: AppsState,
+    val reportDate: LocalDate?,
+    val apps: List<AuthorizedApp>,
+    val truncated: Boolean,
+    val reason: String?,
+) {
+    companion object {
+        const val MAX_APPS = 500
+        const val MAX_NAME = 200
+
+        fun unavailable(reason: String, state: AppsState = AppsState.UNREAD, date: LocalDate? = null) =
+            AuthorizedApps(state, date, emptyList(), false, reason)
+    }
+}
+
+/**
+ * Spec 2026-11-20 §1.1: one admin's `login_success` events over the window. [methods]: the distinct `login_challenge_method`
+ * values seen (each `[a-z_]{1,40}`), and nothing else of the sign-ins; [phoneCodeAt]: the latest sign-in with a phone code.
+ * [SignInState.PARTIAL]: more pages than read; a method seen counts, none is claimed absent.
+ */
+data class SignInMethods(val state: SignInState, val methods: Set<String>, val phoneCodeAt: Instant?) {
+    companion object {
+        val UNREAD = SignInMethods(SignInState.UNREAD, emptySet(), null)
+    }
+}
+
+/**
+ * Per admin asked, keyed by the address lower-cased. An address asked but absent here is unread, never "no second step".
+ * [unavailableReason]: why the listing as a whole could not run (then the map is empty).
+ */
+data class SignInMethodListing(val byEmail: Map<String, SignInMethods>, val unavailableReason: String?) {
+    companion object {
+        fun unavailable(reason: String) = SignInMethodListing(emptyMap(), reason)
+    }
+}
+
+/**
+ * Spec 2026-11-20 §2.1: whether a super admin's recovery email and phone are set, reduced from Google's answer inside the
+ * client before anything else sees it. The value itself is never here, nor anywhere else. Booleans only with [RecoveryState.READ].
+ */
+data class RecoveryPresence(val state: RecoveryState, val emailSet: Boolean?, val phoneSet: Boolean?) {
+    companion object {
+        val UNREAD = RecoveryPresence(RecoveryState.UNREAD, null, null)
+    }
+}
+
+/** Per super admin asked, keyed by Google user id. An id asked but absent here is unread, never "not set". */
+data class RecoveryListing(val byUserId: Map<String, RecoveryPresence>, val unavailableReason: String?) {
+    companion object {
+        fun unavailable(reason: String) = RecoveryListing(emptyMap(), reason)
+    }
+}

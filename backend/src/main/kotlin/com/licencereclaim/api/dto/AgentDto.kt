@@ -79,6 +79,8 @@ data class HomeDto(
     val addOnReleaseEstimated: Boolean = false,
     /** Spec §2.4: the ADMIN_LOG lead from the same facts as the email; null when there is no such part. */
     val adminLogLine: String? = null,
+    /** Ruling 490: the FLAGGED lead from the same facts as the email (counts, no names); null when there is no such part. */
+    val flaggedLine: String? = null,
     /** Spec 2026-11-20 §3: Ask Radar's chips, their words from `AskText`; none before the first finished scan. */
     val ask: List<AskQuestionDto> = emptyList(),
 )
@@ -138,6 +140,8 @@ data class ProposalDto(
     val addOn: Boolean = false,
     /** Spec §3.1: for a release of a suspended seat or a departed-account review, how many offboarding steps the admin log shows. */
     val leaver: LeaverSummaryDto? = null,
+    /** For a REVIEW: the kind of finding it is about (its key, else its first finding), so the card can word its link; null otherwise. */
+    val reviewOf: FindingKind? = null,
 )
 
 /** One line of "what changed". [kind] is one of [KINDS]; [estimated]: the figure rests on at least one list-price estimate. */

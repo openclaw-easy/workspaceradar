@@ -5,10 +5,13 @@ import com.licencereclaim.google.CustomerStorage
 import com.licencereclaim.google.FixtureDomain
 import com.licencereclaim.google.GoogleWorkspaceClient
 import com.licencereclaim.google.LicenceAssignment
+import com.licencereclaim.google.ReadState
+import com.licencereclaim.google.StorageBands
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.put
@@ -29,6 +32,7 @@ class EditionFitApiTest : ApiTestBase() {
         private val usedMb: Long?,
         private val vault: Boolean? = false,
         private val storageDays: Int = 0,
+        private val bands: StorageBands? = null,
     ) : GoogleWorkspaceClient by FixtureDomain.client {
         val storageDates = mutableListOf<LocalDate>()
         override fun listLicenceAssignments(): List<LicenceAssignment> =
@@ -40,6 +44,7 @@ class EditionFitApiTest : ApiTestBase() {
             else CustomerStorage(true, date, usedMb, null)
         }
         override fun hasVaultActivity(start: Instant, end: Instant): Boolean? = vault
+        override fun getCustomerStorageBands(date: LocalDate): StorageBands = bands?.copy(reportDate = date) ?: FixtureDomain.client.getCustomerStorageBands(date)
     }
 
     private fun scan(tag: String, client: GoogleWorkspaceClient): Pair<UUID, UUID> {
@@ -147,5 +152,69 @@ class EditionFitApiTest : ApiTestBase() {
         val other = tenants.create("C-edition-other", "edition-other.test")
         mockMvc.get("/api/v1/scans/$jobId/edition-fit") { signedIn(other.id) }.andExpect { status { isNotFound() } }
         assertThat(tenantId).isNotNull()
+    }
+
+    @Test
+    fun `the storage line's facts, Google's band counts and their date, and the pool of the one Business edition`() {
+        // Spec 2026-11-20 §6: Home's StoragePressureLine reads these from the edition check it already fetches.
+        val (tenantId, jobId) = scan("bands", StandardDomain(usedMb = 100L * 1024, bands = StorageBands(ReadState.READ, null, 30, 5, 3, null)))
+
+        val s = fit(tenantId, jobId)["storagePressure"]
+        assertThat(s["bandsState"].asText()).isEqualTo("READ")
+        assertThat(s["bandsReportDate"].asText()).isEqualTo(FixtureDomain.SNAPSHOT_DATE.toString())
+        assertThat(listOf(s["usersQuotaLt50"].asInt(), s["usersQuota50To80"].asInt(), s["usersQuotaGe80"].asInt())).containsExactly(30, 5, 3)
+        assertThat(s["usedMb"].asLong()).isEqualTo(100L * 1024)
+        // Never Google's total_quota_in_mb: the edition's own pool for every seat on it (2 TB each on Standard).
+        assertThat(s["poolMb"].asLong()).isEqualTo(FixtureDomain.EXPECTED_TOTAL_SEATS * 2L * 1024 * 1024)
+    }
+
+    @Test
+    fun `a band Google left out is unknown, and an unread report is no count at all, never zero`() {
+        val (partTenant, partJob) = scan("bands-part", StandardDomain(usedMb = 100L * 1024, bands = StorageBands(ReadState.READ, null, null, null, 3, null)))
+        val part = fit(partTenant, partJob)["storagePressure"]
+        assertThat(part["usersQuotaLt50"].isNull).isTrue()
+        assertThat(part["usersQuota50To80"].isNull).isTrue()
+        assertThat(part["usersQuotaGe80"].asInt()).isEqualTo(3)
+
+        val (tenantId, jobId) = scan("bands-unread", StandardDomain(usedMb = null, bands = StorageBands.unavailable("FORBIDDEN", ReadState.NOT_READABLE)))
+        val s = fit(tenantId, jobId)["storagePressure"]
+        assertThat(s["bandsState"].asText()).isEqualTo("NOT_READABLE")
+        for (field in listOf("bandsReportDate", "usersQuotaLt50", "usersQuota50To80", "usersQuotaGe80", "usedMb", "poolMb")) {
+            assertThat(s[field].isNull).describedAs(field).isTrue()
+        }
+    }
+
+    @Autowired private lateinit var editionFitService: com.licencereclaim.scan.EditionFitService
+    @Autowired private lateinit var storageReader: com.licencereclaim.agent.DomainStorageReader
+    @Autowired private lateinit var jdbcTemplate: org.springframework.jdbc.core.JdbcTemplate
+
+    @Test
+    fun `a storage line that cannot be read is left out, and the edition card still answers`() {
+        // Batch C review: the storage line is an extra beside the card; its failing read must never take the card with it.
+        val (tenantId, jobId) = scan("bands-broken", StandardDomain(usedMb = 100L * 1024))
+        val broken = object : com.licencereclaim.persistence.CustomerReportRepository(jdbc, jdbcTemplate) {
+            override fun find(tenantId: UUID, jobId: UUID) = throw IllegalStateException("customer_report_scan unreadable")
+        }
+        val controller = EditionFitController(tenants, jobs, editionFitService, broken, storageReader)
+        val request = org.springframework.mock.web.MockHttpServletRequest().apply {
+            setSession(org.springframework.mock.web.MockHttpSession().apply { com.licencereclaim.signedInAttributes(tenantId).forEach(::setAttribute) })
+        }
+        val response = controller.editionFit(jobId, request)
+        assertThat(response.statusCode.value()).isEqualTo(200)
+        assertThat(response.body!!.state).isEqualTo(fit(tenantId, jobId)["state"].asText())
+        assertThat(response.body!!.storagePressure).isNull()
+    }
+
+    @Test
+    fun `mixed editions make no pool claim, while the band counts still stand`() {
+        val (tenantId, jobId) = scan("bands-mixed", object : GoogleWorkspaceClient by FixtureDomain.client {
+            override fun getCustomerStorage(date: LocalDate) = CustomerStorage(true, date, 1024, null)
+            override fun getCustomerStorageBands(date: LocalDate) = StorageBands(ReadState.READ, date, 10, 0, 1, null)
+        })
+
+        val s = fit(tenantId, jobId)["storagePressure"]
+        assertThat(s["usersQuotaGe80"].asInt()).isEqualTo(1)
+        assertThat(s["poolMb"].isNull).isTrue()
+        assertThat(s["usedMb"].isNull).isTrue()
     }
 }

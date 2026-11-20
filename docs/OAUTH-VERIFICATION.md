@@ -55,6 +55,19 @@ approval. With the next scope request, replace the `admin.reports.audit.readonly
 > 30 days with the same cuts (the administrator and the account named are kept as Google wrote them). If an administrator declines
 > the scope, the app still works and says it could not check.
 
+**Hygiene extras, held for the next request (2026-11-20; the owner's decision of 2026-11-19 covers it).** Admin sign-in
+strength, super admin recovery, Google's account warnings, storage-use counts and the app list read only under the three
+already verified scopes (spec `docs/superpowers/specs/2026-11-20-hygiene-extras-design.md` §9); mail DNS reads public DNS and
+needs no scope. No new scope, no consent-screen change, so nothing is saved in the console now. With the next scope request:
+
+- **`admin.reports.audit.readonly`**, add to the text above, after item (4): "(5) the `login` log's account warning events
+  and, for admin accounts only, which second sign-in step their successful sign-ins used, to show Google's warnings and how
+  admin accounts are protected."
+- **`admin.reports.usage.readonly`**, add after its account facts: "…2-step verification protection and enrolled passkey and
+  security key counts; the domain's storage-use band counts and its list of third-party apps with user counts".
+- **`admin.directory.user.readonly`**, add after its field list: "…and, for super admins only, whether a recovery email and
+  phone are set (presence only, the values are never stored)".
+
 **December suspension review: dropped for now, owner's decision 2026-11-05.** Text below about December describes that plan. To revive it: a non-admin test user at least 30 days old, a scan with complete usage reports, the film, `AGENT_SUSPENSIONS_ENABLED=true`, and the suspension copy restored (`docs/legal/README.md`).
 
 ## Scope justifications (paste one per sensitive scope)

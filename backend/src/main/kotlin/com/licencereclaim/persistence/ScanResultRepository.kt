@@ -358,6 +358,12 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
     fun deleteResults(tenantId: UUID, jobId: UUID) {
         // Spec 2026-11-19 (admin log) §1.3: the scan's read goes; its events stay, being Google's facts, not the scan's judgement.
         jdbc.sql("delete from admin_log_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
+        // Spec 2026-11-20: the admin-account, mail DNS and customer-report reads are the scan's results too.
+        jdbc.sql("delete from admin_account_fact where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
+        jdbc.sql("delete from admin_account_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
+        jdbc.sql("delete from mail_dns_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
+        jdbc.sql("delete from authorized_app where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
+        jdbc.sql("delete from customer_report_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql("delete from mail_forwarding where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql("delete from forwarding_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql("delete from edition_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()

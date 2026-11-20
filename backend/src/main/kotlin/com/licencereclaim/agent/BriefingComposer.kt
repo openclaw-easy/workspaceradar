@@ -216,7 +216,17 @@ class BriefingComposer(
             ignoredSeats = contexts.ignoredSeats(tenant.id),
             ignoredKinds = contexts.ignoredKinds(tenant.id),
             adminLog = adminLogFacts(tenant, job),
+            // Ruling 459: the one sample nobody asked for carries no account warning.
+            flagged = if (sample) BriefingFlagged.NONE else flaggedFacts(tenant, job),
         )
+    }
+
+    /** Spec 2026-11-20 §4.2: optional as the admin log is (ruling 271); a failure reading it leaves the part out. */
+    private fun flaggedFacts(tenant: Tenant, job: ScanJob): BriefingFlagged = try {
+        adminLogs.flagged(tenant, job)
+    } catch (e: Exception) {
+        log.warn("Google flagged briefing facts could not be read for tenant {}: {}", tenant.id, e.javaClass.name)
+        BriefingFlagged.NONE
     }
 
     /** Ruling 271: the admin log is optional to the briefing (and so to Home); a failure reading it leaves its part out. */

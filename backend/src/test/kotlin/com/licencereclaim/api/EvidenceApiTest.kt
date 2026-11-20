@@ -81,7 +81,9 @@ class EvidenceApiTest : ApiTestBase() {
         // the Gemini activity log is never read. "reports" appears at least once per sampled date -- SnapshotDateResolver's own probe
         // calls (also recorded, also "reports") mean it can legitimately be more than that, so
         // this asserts a floor, not an exact count.
-        assertThat(seenApis.toSet()).containsExactlyInAnyOrder("directory", "licensing", "reports")
+        // "dns": the mail DNS check's four public lookups (spec 2026-11-20 §3.3), answered offline in the test suite.
+        assertThat(seenApis.toSet()).containsExactlyInAnyOrder("directory", "licensing", "reports", "dns")
+        assertThat(seenApis.count { it == "dns" }).isEqualTo(4)
         assertThat(seenApis.count { it == "directory" }).isEqualTo(1)
         assertThat(seenEndpoints.count { it == "licenseAssignments.listForProduct" }).isEqualTo(1)
         assertThat(seenEndpoints.count { it == "aiAddOns.listForProduct" }).isEqualTo(1)

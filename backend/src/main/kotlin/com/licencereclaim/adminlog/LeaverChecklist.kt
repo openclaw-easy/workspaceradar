@@ -42,6 +42,8 @@ data class LeaverInput(
     val usedMb: Long?,
     val storageReportDate: LocalDate?,
     val forwarding: ForwardingFact?,
+    /** Spec 2026-11-20 §4.3: Google's `account_disabled_*` warnings in the scan's view (only those matched to this seat count). */
+    val googleDisabled: List<AdminLogEventRow> = emptyList(),
 )
 
 /**
@@ -79,8 +81,14 @@ object LeaverChecklist {
 
         val steps = mutableListOf<ChecklistStep>()
         if (input.kind == LeaverKind.SUSPENDED) {
+            // Spec 2026-11-20 §4.3: Google's own disablement, when its sign-in log shows one, replaces the guess that it may have.
+            val disabled = input.googleDisabled
+                .filter { it.targetKind == AdminLogTargetKind.SEAT && it.targetSeatId == input.seatId && GoogleFlagged.disabledReason(it.name) != null }
+                .maxByOrNull { it.occurredAt }
+            val byGoogle = disabled?.let { ". Google disabled this account on ${day(it.occurredAt)} (${GoogleFlagged.disabledReason(it.name)})." }
+                ?: ", or Google may have suspended it."
             steps += logStep(LeaverStep.SUSPENDED, "Suspended", setOf("SUSPEND_USER"), { "Suspended on ${day(it.occurredAt)} by ${labels.actor(it)}." },
-                { w -> "Suspended. The admin log since $w does not say when: it may be older, or Google may have suspended it." })
+                { w -> "Suspended. The admin log since $w does not say when: it may be older$byGoogle" })
         }
         // Ruling 268: a deletion before the day the seat was last seen (deleted and restored then) is not this departure's.
         fun thisDeparture(e: AdminLogEventRow) = input.goneAfter?.let { !e.occurredAt.atZone(zone).toLocalDate().isBefore(it) } ?: true

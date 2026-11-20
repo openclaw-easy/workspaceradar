@@ -74,6 +74,10 @@ class FindingRepository(private val jdbc: JdbcClient, private val mapper: Object
     fun open(tenantId: UUID): List<Finding> =
         jdbc.sql("$SELECT where tenant_id = ? and resolved_at is null order by kind, first_seen_at, id").param(tenantId).query { rs, _ -> map(rs) }.list()
 
+    /** The open findings of one [kind], oldest first. */
+    fun openOfKind(tenantId: UUID, kind: FindingKind): List<Finding> =
+        jdbc.sql("$SELECT where tenant_id = ? and kind = ? and resolved_at is null order by first_seen_at, id").params(tenantId, kind.name).query { rs, _ -> map(rs) }.list()
+
     fun find(tenantId: UUID, id: UUID): Finding? =
         jdbc.sql("$SELECT where tenant_id = ? and id = ?").params(tenantId, id).query { rs, _ -> map(rs) }.optional().orElse(null)
 

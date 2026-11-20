@@ -489,4 +489,203 @@ class FindingProducersTest {
         val sameDay = FindingProducers.produce(gone.copy(deletedOn = mapOf(c to java.time.LocalDate.of(2026, 11, 12)))).single { it.kind == FindingKind.USER_GONE }
         assertThat(sameDay.details["deletedOn"]).describedAs("on the day the seat was last seen counts").isEqualTo("2026-11-12")
     }
+
+    // Spec 2026-11-20 §1.3, §2.2, §3.3: admin sign-in strength, super admin recovery, mail DNS.
+
+    private fun strength(
+        seat: UUID, passkeys: Int?, keys: Int?, twoSv: Boolean? = true, protected: Boolean? = true, admin: Boolean? = true,
+        superAdmin: Boolean? = false, suspended: Boolean = false, inReport: Boolean = true,
+    ) = com.licencereclaim.hygiene.SeatHygiene(
+        seat, inReport, twoSvEnrolled = twoSv, twoSvEnforced = false, adminRoles = null, authorizedApps = 0, passwordStrength = null, passwordStrengthRaw = null,
+        passwordLengthCompliant = null, passwordLengthComplianceRaw = null, lessSecureAppsAllowed = null, suspended = suspended, admin = admin,
+        superAdmin = superAdmin, twoSvProtected = protected, passkeysEnrolled = passkeys, securityKeys = keys,
+    )
+
+    private fun fact(
+        seat: UUID, signIn: com.licencereclaim.google.SignInState? = null, methods: List<String> = emptyList(), phoneAt: Instant? = null,
+        recovery: com.licencereclaim.google.RecoveryState? = null, email: Boolean? = null, phone: Boolean? = null,
+    ) = com.licencereclaim.persistence.AdminAccountFact(seat, signIn, methods, phoneAt, recovery, email, phone)
+
+    private fun List<FindingCandidate>.of(kind: FindingKind) = filter { it.kind == kind }
+
+    @Test
+    fun `an admin with both key counts known zero is ADMIN_NO_PASSKEY, and an admin without 2SV only NO_2SV`() {
+        val base = inputs(emptyList()).copy(hygieneFetched = true, strengthRead = true)
+        val found = FindingProducers.produce(base.copy(hygiene = listOf(strength(a, 0, 0, superAdmin = true, protected = true), strength(b, 0, 0, twoSv = false, protected = false))))
+        val f = found.of(FindingKind.ADMIN_NO_PASSKEY).single()
+        assertThat(f.subjectId).isEqualTo(a)
+        assertThat(f.subjectType).isEqualTo(SubjectType.SEAT)
+        assertThat(f.monthlyMinor).isNull()
+        assertThat(f.details).containsEntry("superAdmin", true).containsEntry("twoSvProtected", true).doesNotContainKey("phoneCodeOn")
+        assertThat(found.filter { it.subjectId == b }.map { it.kind }).describedAs("one card for one account: the more serious one")
+            .contains(FindingKind.NO_2SV).doesNotContain(FindingKind.ADMIN_NO_PASSKEY)
+        assertThat(FindingKind.HYGIENE_KINDS).contains(FindingKind.ADMIN_NO_PASSKEY)
+    }
+
+    @Test
+    fun `a key enrolled, an unknown count, an ordinary account, a suspended admin or an unread strength read is no ADMIN_NO_PASSKEY`() {
+        val base = inputs(emptyList()).copy(hygieneFetched = true, strengthRead = true)
+        val rows = listOf(
+            strength(a, 1, 0), strength(b, 0, 2), strength(c, null, 0),
+            strength(UUID.randomUUID(), 0, null), strength(UUID.randomUUID(), 0, 0, admin = false), strength(UUID.randomUUID(), 0, 0, suspended = true),
+            strength(UUID.randomUUID(), 0, 0, admin = null),
+        )
+        assertThat(FindingProducers.produce(base.copy(hygiene = rows)).of(FindingKind.ADMIN_NO_PASSKEY)).isEmpty()
+        assertThat(FindingProducers.produce(base.copy(hygiene = listOf(strength(a, 0, 0)), strengthRead = false)).of(FindingKind.ADMIN_NO_PASSKEY))
+            .describedAs("Google refused the keys: no claim").isEmpty()
+        assertThat(FindingProducers.produce(base.copy(hygiene = listOf(strength(a, 0, 0)), hygieneFetched = false)).of(FindingKind.ADMIN_NO_PASSKEY)).isEmpty()
+    }
+
+    @Test
+    fun `an admin Google says 2SV does not protect is no ADMIN_NO_PASSKEY, and is known either way`() {
+        // Ruling 474: the admin table already says "Not protected by 2-step verification" for this account; a passkey card on
+        // top would say its second step "can be phished" when Google says it has none that protects it.
+        val base = inputs(emptyList()).copy(hygieneFetched = true, strengthRead = true)
+        val rows = listOf(strength(a, 0, 0, twoSv = true, protected = false), strength(b, null, null, twoSv = true, protected = false))
+        assertThat(FindingProducers.produce(base.copy(hygiene = rows)).of(FindingKind.ADMIN_NO_PASSKEY)).isEmpty()
+        assertThat(FindingProducers.strengthUnknownSeats(rows)).describedAs("not protected is a known answer: an open finding resolves").isEmpty()
+        assertThat(FindingProducers.produce(base.copy(hygiene = listOf(strength(a, 0, 0, protected = null)))).of(FindingKind.ADMIN_NO_PASSKEY))
+            .describedAs("protection unknown, 2SV enrolled: the counts still decide").hasSize(1)
+    }
+
+    @Test
+    fun `the seats whose passkey finding cannot be judged keep it open, narrowly`() {
+        val d = UUID.randomUUID()
+        val e = UUID.randomUUID()
+        val rows = listOf(
+            strength(a, null, 0), strength(b, 0, null), strength(c, null, null, admin = null),
+            strength(d, 1, null), strength(e, 0, 0),
+            strength(UUID.randomUUID(), null, null, admin = false), strength(UUID.randomUUID(), null, null, twoSv = false),
+            strength(UUID.randomUUID(), null, null, suspended = true),
+        )
+        assertThat(FindingProducers.strengthUnknownSeats(rows)).describedAs("a known key, both zeros, an ordinary account, no 2SV or a suspended one are known")
+            .containsExactlyInAnyOrder(a, b, c)
+        assertThat(FindingInputsLoader.unavailableKinds(true, true, null, null, strengthRead = false)).contains(FindingKind.ADMIN_NO_PASSKEY)
+        assertThat(FindingInputsLoader.unavailableKinds(true, true, null, null, strengthRead = true)).doesNotContain(FindingKind.ADMIN_NO_PASSKEY)
+    }
+
+    @Test
+    fun `the passkey finding says when a phone code was last used, in the tenant's day, only from a read sign-in log`() {
+        val phoneAt = Instant.parse("2026-11-01T23:30:00Z")
+        val base = inputs(emptyList()).copy(hygieneFetched = true, strengthRead = true, hygiene = listOf(strength(a, 0, 0)), zone = java.time.ZoneId.of("Europe/Berlin"), adminAccountFetched = true)
+        fun phoneOn(state: com.licencereclaim.google.SignInState?) =
+            FindingProducers.produce(base.copy(adminFacts = mapOf(a to fact(a, state, listOf("idv_preregistered_phone"), phoneAt)))).of(FindingKind.ADMIN_NO_PASSKEY).single().details["phoneCodeOn"]
+        assertThat(phoneOn(com.licencereclaim.google.SignInState.READ)).isEqualTo("2026-11-02")
+        assertThat(phoneOn(com.licencereclaim.google.SignInState.PARTIAL)).isEqualTo("2026-11-02")
+        assertThat(phoneOn(com.licencereclaim.google.SignInState.UNREAD)).isNull()
+        assertThat(FindingProducers.produce(base).of(FindingKind.ADMIN_NO_PASSKEY).single().details).describedAs("no fact: the finding stands on the counts").doesNotContainKey("phoneCodeOn")
+    }
+
+    @Test
+    fun `a super admin with neither recovery email nor phone is one finding, and one of them set is none`() {
+        val base = inputs(emptyList()).copy(adminAccountFetched = true)
+        val read = com.licencereclaim.google.RecoveryState.READ
+        val found = FindingProducers.produce(base.copy(adminFacts = mapOf(
+            a to fact(a, recovery = read, email = false, phone = false),
+            b to fact(b, recovery = read, email = true, phone = false),
+            c to fact(c, recovery = read, email = false, phone = true),
+        ))).of(FindingKind.SUPER_ADMIN_NO_RECOVERY)
+        assertThat(found.map { it.subjectId }).containsExactly(a)
+        assertThat(found.single().subjectType).isEqualTo(SubjectType.SEAT)
+        assertThat(found.single().monthlyMinor).isNull()
+        val unread = FindingProducers.produce(base.copy(adminFacts = mapOf(a to fact(a, recovery = com.licencereclaim.google.RecoveryState.UNREAD))))
+        assertThat(unread.of(FindingKind.SUPER_ADMIN_NO_RECOVERY)).isEmpty()
+        assertThat(FindingProducers.produce(base.copy(adminAccountFetched = false, adminFacts = mapOf(a to fact(a, recovery = read, email = false, phone = false))))
+            .of(FindingKind.SUPER_ADMIN_NO_RECOVERY)).describedAs("a stage that did not run claims nothing").isEmpty()
+    }
+
+    @Test
+    fun `a super admin whose recovery was not read keeps an open finding open`() {
+        val read = com.licencereclaim.google.RecoveryState.READ
+        val d = UUID.randomUUID()
+        val e = UUID.randomUUID()
+        val hygiene = listOf(
+            strength(a, 0, 0, superAdmin = true), strength(b, 0, 0, superAdmin = true), strength(c, 0, 0, superAdmin = null),
+            strength(d, 0, 0, superAdmin = true), strength(e, 0, 0, superAdmin = false), strength(UUID.randomUUID(), 0, 0, superAdmin = true, suspended = true),
+        )
+        val facts = mapOf(
+            a to fact(a, recovery = com.licencereclaim.google.RecoveryState.UNREAD),
+            d to fact(d, recovery = read, email = true, phone = true),
+        )
+        assertThat(FindingProducers.recoveryUnknownSeats(hygiene, facts)).describedAs("unread, over the cap, or a flag unknown")
+            .containsExactlyInAnyOrder(a, b, c)
+        assertThat(FindingInputsLoader.unavailableKinds(true, true, null, null, adminAccountFetched = false)).contains(FindingKind.SUPER_ADMIN_NO_RECOVERY)
+        assertThat(FindingInputsLoader.unavailableKinds(false, true, null, null, adminAccountFetched = true)).describedAs("no Directory flags to tell who is a super admin")
+            .contains(FindingKind.SUPER_ADMIN_NO_RECOVERY)
+        assertThat(FindingInputsLoader.unavailableKinds(true, true, null, null, adminAccountFetched = true)).doesNotContain(FindingKind.SUPER_ADMIN_NO_RECOVERY)
+    }
+
+    private fun dns(
+        mx: com.licencereclaim.dns.MxStatus = com.licencereclaim.dns.MxStatus.GOOGLE,
+        spf: com.licencereclaim.dns.SpfStatus = com.licencereclaim.dns.SpfStatus.GOOGLE,
+        dmarc: com.licencereclaim.dns.DmarcStatus = com.licencereclaim.dns.DmarcStatus.ENFORCED,
+        dkim: com.licencereclaim.dns.DkimStatus = com.licencereclaim.dns.DkimStatus.FOUND,
+        fetched: Boolean = true, details: Map<String, Any?> = emptyMap(),
+    ) = com.licencereclaim.persistence.MailDnsRecord("example.com", fetched, if (fetched) null else "MAIL_DNS_STAGE_ERROR", scanned,
+        mx.takeIf { fetched }, spf.takeIf { fetched }, dmarc.takeIf { fetched }, "reject".takeIf { dmarc == com.licencereclaim.dns.DmarcStatus.ENFORCED }, "example.com", dkim.takeIf { fetched }, details)
+
+    @Test
+    fun `a mail DNS gap is one domain finding with its gaps in order`() {
+        val found = FindingProducers.produce(inputs(emptyList()).copy(mailDns = dns(
+            mx = com.licencereclaim.dns.MxStatus.NONE, spf = com.licencereclaim.dns.SpfStatus.MULTIPLE, dmarc = com.licencereclaim.dns.DmarcStatus.NONE,
+            dkim = com.licencereclaim.dns.DkimStatus.NOT_AT_DEFAULT, details = mapOf("spfCount" to 2),
+        ))).of(FindingKind.MAIL_DNS_GAP).single()
+        assertThat(found.subjectType).isEqualTo(SubjectType.DOMAIN)
+        assertThat(found.subjectId).isNull()
+        assertThat(found.monthlyMinor).isNull()
+        assertThat(found.details["gaps"]).isEqualTo(listOf("MX_NONE", "SPF_MULTIPLE", "DMARC_NONE"))
+        assertThat(found.details).containsEntry("mx", "NONE").containsEntry("spf", "MULTIPLE").containsEntry("dmarc", "NONE").containsEntry("dkim", "NOT_AT_DEFAULT")
+            .containsEntry("domain", "example.com").containsEntry("spfCount", 2).containsKey("dmarcPolicy").containsKey("dmarcFoundAt")
+    }
+
+    private fun openGap(details: Map<String, Any?>) = Finding(
+        java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), FindingKind.MAIL_DNS_GAP, SubjectType.DOMAIN, null, null,
+        FindingKey.of(FindingKind.MAIL_DNS_GAP, null, null), null, null, null, com.licencereclaim.dormancy.Confidence.HIGH, details,
+        Instant.parse("2026-10-01T00:00:00Z"), Instant.parse("2026-10-29T09:00:00Z"), java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
+        null, null, AdminState.OPEN, null, null,
+    )
+
+    @Test
+    fun `a gap this look could not answer is carried with its last sighting, a fixed one goes, and each current one is dated this scan`() {
+        val open = openGap(mapOf("domain" to "example.com", "gaps" to listOf("SPF_MULTIPLE", "DMARC_NONE"), "gapsSeenOn" to mapOf("SPF_MULTIPLE" to "2026-10-29", "DMARC_NONE" to "2026-10-22")))
+        val found = FindingProducers.produce(inputs(emptyList()).copy(scannedAt = scanned, openMailDnsGap = open, mailDns = dns(
+            mx = com.licencereclaim.dns.MxStatus.NONE, spf = com.licencereclaim.dns.SpfStatus.GOOGLE, dmarc = com.licencereclaim.dns.DmarcStatus.UNKNOWN,
+        ))).of(FindingKind.MAIL_DNS_GAP).single()
+        assertThat(found.details["gaps"]).describedAs("this look's own gaps only").isEqualTo(listOf("MX_NONE"))
+        assertThat(found.details["gapsUnknown"]).describedAs("DMARC unanswered: carried; SPF answered without the gap: gone").isEqualTo(listOf("DMARC_NONE"))
+        assertThat(found.details["gapsSeenOn"]).isEqualTo(mapOf("MX_NONE" to "2026-11-05", "DMARC_NONE" to "2026-10-22"))
+
+        val noDate = openGap(mapOf("domain" to "example.com", "gaps" to listOf("DMARC_NONE")))
+        val fallback = FindingProducers.produce(inputs(emptyList()).copy(scannedAt = scanned, openMailDnsGap = noDate, mailDns = dns(
+            spf = com.licencereclaim.dns.SpfStatus.NONE, dmarc = com.licencereclaim.dns.DmarcStatus.UNKNOWN,
+        ))).of(FindingKind.MAIL_DNS_GAP).single()
+        assertThat(fallback.details["gapsSeenOn"]).describedAs("an older finding's date is its last sighting")
+            .isEqualTo(mapOf("SPF_NONE" to "2026-11-05", "DMARC_NONE" to "2026-10-29"))
+        val first = FindingProducers.produce(inputs(emptyList()).copy(scannedAt = scanned, mailDns = dns(spf = com.licencereclaim.dns.SpfStatus.NONE)))
+            .of(FindingKind.MAIL_DNS_GAP).single()
+        assertThat(first.details).doesNotContainKey("gapsUnknown").containsEntry("gapsSeenOn", mapOf("SPF_NONE" to "2026-11-05"))
+    }
+
+    @Test
+    fun `only a definite failure is a mail DNS gap, and only a clean, fully answered look resolves one`() {
+        fun gap(r: com.licencereclaim.persistence.MailDnsRecord?) = FindingProducers.produce(inputs(emptyList()).copy(mailDns = r)).of(FindingKind.MAIL_DNS_GAP)
+        assertThat(gap(dns())).isEmpty()
+        assertThat(gap(dns(mx = com.licencereclaim.dns.MxStatus.OTHER, spf = com.licencereclaim.dns.SpfStatus.NOT_DIRECT, dmarc = com.licencereclaim.dns.DmarcStatus.MONITOR, dkim = com.licencereclaim.dns.DkimStatus.NOT_AT_DEFAULT)))
+            .describedAs("a filter, an include, p=none and another selector are shown, not gaps").isEmpty()
+        assertThat(gap(dns(mx = com.licencereclaim.dns.MxStatus.UNKNOWN, spf = com.licencereclaim.dns.SpfStatus.UNKNOWN, dmarc = com.licencereclaim.dns.DmarcStatus.UNKNOWN))).isEmpty()
+        assertThat(gap(dns(spf = com.licencereclaim.dns.SpfStatus.PASS_ALL, dmarc = com.licencereclaim.dns.DmarcStatus.UNKNOWN))).describedAs("a gap found beside an unknown is still found").hasSize(1)
+        assertThat(gap(dns(fetched = false))).isEmpty()
+        assertThat(gap(null)).isEmpty()
+
+        fun unavailable(r: com.licencereclaim.persistence.MailDnsRecord?) = FindingInputsLoader.unavailableKinds(true, true, null, null, mailDnsUnavailable = FindingProducers.mailDnsUnavailable(r))
+        assertThat(unavailable(dns())).describedAs("clean and all known: resolves").doesNotContain(FindingKind.MAIL_DNS_GAP)
+        assertThat(unavailable(dns(dkim = com.licencereclaim.dns.DkimStatus.UNKNOWN))).describedAs("DKIM is never a gap, so its unknown does not hold one open").doesNotContain(FindingKind.MAIL_DNS_GAP)
+        assertThat(unavailable(dns(dmarc = com.licencereclaim.dns.DmarcStatus.UNKNOWN))).describedAs("no gap but something unknown: stays open").contains(FindingKind.MAIL_DNS_GAP)
+        assertThat(unavailable(dns(mx = com.licencereclaim.dns.MxStatus.UNKNOWN))).contains(FindingKind.MAIL_DNS_GAP)
+        assertThat(unavailable(dns(spf = com.licencereclaim.dns.SpfStatus.UNKNOWN))).contains(FindingKind.MAIL_DNS_GAP)
+        assertThat(unavailable(dns(fetched = false))).contains(FindingKind.MAIL_DNS_GAP)
+        assertThat(unavailable(null)).describedAs("no row: the stage did not record").contains(FindingKind.MAIL_DNS_GAP)
+        assertThat(unavailable(dns(spf = com.licencereclaim.dns.SpfStatus.NONE, dmarc = com.licencereclaim.dns.DmarcStatus.UNKNOWN))).describedAs("a gap is produced, so the finding is matched, not held")
+            .doesNotContain(FindingKind.MAIL_DNS_GAP)
+    }
 }

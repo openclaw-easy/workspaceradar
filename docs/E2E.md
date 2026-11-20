@@ -26,7 +26,7 @@ The detached form logs to `backend/build/e2e/server.log`. Restart it after chang
 | Move the clock | `POST http://localhost:8080/__e2e/clock?date=2027-01-15[&time=09:00]`; with no date, back to real time |
 | Every request Google would have seen | `GET http://localhost:8089/__stub/log[?contains=used_quota]`; `POST /__stub/log/clear` |
 | The fixture as it stands, with ids | `GET http://localhost:8089/__stub/fixture` |
-| Scenario | `POST http://localhost:8089/__stub/scenario/{next,admin-signed-in,second-super-admin,negative-total-quota,reject-mail-app-keys,accept-mail-app-keys,addon-refused,addon-accepted,admin-log-refused,admin-log-flood,admin-log-unknown-event,hygiene-empty,forwarding-refused,reset}` |
+| Scenario | `POST http://localhost:8089/__stub/scenario/{next,admin-signed-in,second-super-admin,negative-total-quota,reject-mail-app-keys,accept-mail-app-keys,addon-refused,addon-accepted,admin-log-refused,admin-log-flood,admin-log-unknown-event,hygiene-empty,forwarding-refused,reject-strength-keys,recovery-refused,apps-odd-shape,bands-refused,dns-clean,dns-unknown,reset}` |
 
 A second scan needs `{"force":true}`: the app's 30-minute reuse window stands, because the frontend asks for a scan on every
 load. The Rescan button sends it; from curl: `curl -b jar -X POST localhost:8080/api/v1/scans -H 'Content-Type: application/json' -d '{"force":true}'`.
@@ -48,6 +48,7 @@ Postgres; the list-price seeder; the entitlement rules (billing on and charging,
 | SES | `CapturingMailSender` | `MailConfig` steps aside for it, by its own `@ConditionalOnMissingBean` |
 | Stripe | `NoStripeGateway` (`@Primary`) | Answers the four published prices at startup; every other call throws |
 | Bedrock | Nothing | `AI_ENABLED` is off, so every briefing is template text. Model wording is not exercised |
+| Public DNS (mail authentication) | `FixtureDnsResolver`, a singleton registered before the context starts | `DnsJavaResolver` steps aside by its own `@ConditionalOnMissingBean`. It answers only `e2e.example`'s four names, from the stub's state (`scenario/dns-clean`, `dns-unknown`, `reset`); any other name is unknown and listed in `dnsUnrecognised` on `/__e2e/status`, which must be empty |
 
 **Deviations from production settings**, all passed as properties on the command line, which outrank the environment:
 the session cookie is `E2E-SESSION`, not `Secure`, since a browser refuses a `__Host-` cookie on http; `agent.app-base-url` is
@@ -57,7 +58,11 @@ rewrites them); `scan.force-cooldown` is zero. The app's own `wr_app` marker coo
 
 **The guards:** the app and the stub bind to 127.0.0.1. Any `RestClient` request to another host is refused. Any DNS lookup but
 this machine's is refused, for the whole JVM, whatever library asks (`LocalhostOnlyResolverProvider`). Each refusal goes to stderr
-and into `outboundRefused` in `/__e2e/status`, which must be empty. The DNS guard is checked at every start, and the server refuses to run without it. Links a browser follows to `admin.google.com`, and Google
+and into `outboundRefused` in `/__e2e/status`, which must be empty. The DNS guard is checked at every start, and the server refuses to run without it: `org.dnsjava.spi.enable` must be
+unset (dnsjava's own JVM resolver provider stays inert), the first `InetAddressResolverProvider` on the classpath must be the
+guard, and a lookup of a `.invalid` name must be refused by it. dnsjava sends UDP straight to a resolver's address, which no JVM
+resolver sees, so after the context starts the server also checks that the only `MailDnsResolver` bean is `FixtureDnsResolver`
+and that `MailDnsStage` holds that one, and exits otherwise. Links a browser follows to `admin.google.com`, and Google
 Analytics if you accept the signed-out page's consent banner, are the browser's own and not caught.
 
 **The stub fails visibly.** Every route, parameter and body is checked; `fields` masks are applied as Google applies them. Anything
@@ -76,15 +81,15 @@ All on Business Standard (`1010020028`). `GET /__stub/fixture` shows the current
 
 | Account | Id ends | State | Why it is there |
 |---|---|---|---|
-| `admin@` | 01 | Sole super admin, licensed, in daily use; Directory last login 100 days old | `SOLE_SUPER_ADMIN`, `SUPER_ADMIN_NOT_SIGNING_IN`, never proposed on |
-| `alice@` | 02 | Active; Gemini add-on, used; 2 authorised apps; the largest storage (about 4,100 GB) | Add-on in use, `THIRD_PARTY_APP` |
-| `bob@` | 03 | Active; Gemini add-on, unused; forwards mail to `agency-outside.example` | `MAIL_FORWARDED_OUTSIDE`; the add-on is "not judged" on a first scan, then `UNUSED_AI_ADDON` |
-| `carol@` | 04 | Active; IMAP answered with Google's "never" (the sentinel), otherwise in daily use | The pool. `scenario/second-super-admin` makes her a super admin |
+| `admin@` | 01 | Sole super admin, licensed, in daily use; Directory last login 100 days old; one passkey, signs in with it (2 days ago); recovery email and phone both set, to the fake `admin.recovery@recovery-fixture.example` and `+15550100100` | `SOLE_SUPER_ADMIN`, `SUPER_ADMIN_NOT_SIGNING_IN`, never proposed on; the admin table's "Passkey or security key" and "Email and phone set"; `recoveryValueStored` |
+| `alice@` | 02 | Active; Gemini add-on, used; 2 authorised apps; the largest storage (about 4,100 GB) | Add-on in use, `THIRD_PARTY_APP`; `scenario/next` adds Google's `gov_attack_warning` on her |
+| `bob@` | 03 | Active; Gemini add-on, unused; forwards mail to `agency-outside.example`; Google flagged a suspicious sign-in 4 days ago | `MAIL_FORWARDED_OUTSIDE`; the add-on is "not judged" on a first scan, then `UNUSED_AI_ADDON`; "Flagged by Google" and the first look's `FLAGGED` bit |
+| `carol@` | 04 | Active; IMAP answered with Google's "never" (the sentinel), otherwise in daily use; 2-step on, no passkey or key, no recovery details; signs in with a password and a code sent to a phone (6 days ago) | The pool. `scenario/second-super-admin` makes her a super admin: then `ADMIN_NO_PASSKEY` (with the phone-code date) and `SUPER_ADMIN_NO_RECOVERY` |
 | `dave@` | 05 | Active only by IMAP (no web Gmail, writes nothing); Directory last login 100 days old | Mail-app use counts: ACTIVE and "not signed in recently"; with `scenario/reject-mail-app-keys`, DORMANT |
 | `erin@` | 06 | Active, no 2-step | `NO_2SV`. `scenario/next` removes her: `USER_GONE` |
 | `dormant1@`, `dormant2@` | 07, 08 | Licensed, last use 120 and 150 days ago, mail still arriving | `DORMANT_SEAT`, HIGH confidence, a release |
 | `leaver@` | 09 | Suspended, licensed, 12 GB (12,288 MB) | `SUSPENDED_STILL_LICENSED`, "It holds about 12 GB" |
-| `small@` | 10 | Suspended, licensed, 300 MB | The same, "less than 1 GB" |
+| `small@` | 10 | Suspended, licensed, 300 MB; Google disabled her after a password leak 20 days ago | The same, "less than 1 GB"; "Flagged by Google" (her suspension is in the admin log, so the leaver line keeps "Suspended on …") |
 | `nolicence@` | 11 | Suspended, no licence | No finding, no storage read |
 | `archived@` | 12 | Archived | No verdict, no storage read |
 | `info@` | 13 | Licensed, reads mail, creates nothing | `SHARED_MAILBOX_ON_PAID_SEAT` |
@@ -102,6 +107,20 @@ enforces 2-step verification (20); automatic licensing is turned off (10); a Mar
 setting changes yesterday, one with an address as its value, and two copies of them Google logs too (ruling 235): Spam filter again
 for another edition (`GMAIL`), and Approved senders again as a `CHANGE_EMAIL_SETTING` at the same second; both count once.
 `scenario/next` adds `DELETE_USER` for `erin@`; `second-super-admin` adds `ASSIGN_ROLE` (`_SEED_ADMIN_ROLE`) for `carol@`. The window of an event is its group's: 180 days, settings 35.
+
+**Hygiene extras (spec 2026-11-20 §10).** The Accounts report answers the three strength keys (passkeys and security keys 0
+unless the table says otherwise; `is_2sv_protected` as 2-step); `scenario/reject-strength-keys` answers them 400. The `login` log
+answers the ten account warnings (180 days, anchored as the admin log) and `login_success` per admin (30 days), and refuses any
+other `eventName` but forwarding, a `login_success` read for an account that is no admin, and a domain-wide one;
+`forwarding-refused` refuses the whole `login` log (warnings and sign-ins too). A `users.get` naming a recovery field must ask
+`fields=id,recoveryEmail,recoveryPhone` and nothing beyond, for a super admin only (`recovery-refused`: 403); every other mask
+drops the recovery keys. The customer report's storage figures, its three band counts (from each user's storage against 2 TB:
+9 under 50 %, 1 from 50 to 80 %, 5 at 80 % or more on the first scan) and `accounts:authorized_apps` (Zoom for Google Workspace 3,
+Slack 2, Calendly 1, with Google's `client_id`, a count sent as a string and as a number, one name under `app_name`) are three
+separate requests, and the stub refuses a request that mixes them; `bands-refused` answers the bands 400, `apps-odd-shape` sends
+entries nothing can count. DNS for `e2e.example`: MX `smtp.google.com`, SPF `v=spf1 include:_spf.google.com ~all` beside a
+verification record, no DMARC, no DKIM under `google` (one gap: DMARC); `dns-clean` adds DMARC `p=none` and a DKIM key;
+`dns-unknown` answers every query SERVFAIL. `reset` puts all of it back.
 
 The domain uses about 14,868 GB. With 13 seats at 2 TB the pool is 26,624 GB, and after the 5 proposed releases 16,384 GB: tight, so each release carries the storage sentence. Reports have landed up to three days back; nearer dates answer `DATA_NOT_AVAILABLE`. Landed dates are complete, so
 verdicts are HIGH confidence.
@@ -169,8 +188,8 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
    - `POST /__stub/log/clear`, force one rescan, then `/__stub/log?contains=applications/admin`: 42 requests, each with `eventName=`
      and no `endTime`; settings names start 35 days back, the rest 180; `unrecognised` empty.
    - Security, "Admin changes" (30 days), newest first by day: yesterday's Gmail row reads "admin@e2e.example changed 4 Gmail settings"
-     and opens to "Autoforwarding changed (changed 3 times)" and three more lines ("Spam filter changed" once, no "Approved senders
-     list"), no value anywhere; `CHANGE_APPLICATION_SETTING`
+     and opens to "Autoforwarding changed (changed 3 times)" and three more lines ("Spam filter changed" once, "Approved senders changed"
+     once: its second event, at the same second as a `CHANGE_EMAIL_SETTING`, counts once), no value anywhere; `CHANGE_APPLICATION_SETTING`
      in small type and "Google's response" opening JSON with no `NEW_VALUE`. Already in this view: the reseller ("an admin at
      partner.example", 20 days), `former@` suspended ("an account Radar has no record of", 20), its unsuspension marked "automatic"
      (19), the Marketplace app (15) and automatic licensing turned off (10). "Show 6 months" adds only what is older than 30 days: the
@@ -193,6 +212,8 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
 11. **Ask Radar (spec 2026-11-20).** Walk it last, on a fresh start (ruling 294): `scripts/e2e-server.sh stop`, `start`, sign in at
    `/__e2e/login?next=/home`; the first scan runs. Where a figure is named below, it is the one the screen it links to shows.
    The sentences are the ones in `AskText.kt` at the time of writing (rulings 307 to 345); a mismatch means read the code, not the doc.
+   From curl, a question is `GET /api/v1/agent/ask/{QUESTION}?jobId={id}` (without `jobId` it is a 400 `JOB_ID_REQUIRED`); the
+   scan's id is in `GET /api/v1/scans` (there is no `/latest`).
    - `POST /__stub/log/clear`. Home shows "Ask Radar" under the lead with four chips and "More questions". Press each, then
      "More questions" and each of the other eleven: `/__stub/log` stays at `total: 0`, `/__e2e/status` has an empty
      `outboundRefused`, no console error. Reload: the strip is still expanded. On a phone width the chips wrap, with no sideways scroll.
@@ -250,3 +271,94 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
    - A stale answer: open an answer; in a second tab force a rescan and wait for it to finish; back in the first tab press another
      chip: "A newer scan has finished. Reload to ask about it." with Reload, which shows the new scan.
    - `/__e2e/status`: `outboundRefused` empty.
+
+12. **Hygiene extras (spec 2026-11-20).** Walk it on a fresh start, like step 11: `scripts/e2e-server.sh stop`, `start` (the
+   start-up checks above must pass; the banner names `FixtureDnsResolver`), sign in at `/__e2e/login?next=/home`; the first scan
+   runs. The words below are the shipped copy (`frontend/src/lib/hygieneCopy.ts`, `ProposalText` in `ProposalRules.kt`,
+   `GoogleFlagged.kt`, `BriefingTemplate.flaggedLead`) at the time of writing; a mismatch means read the code, not the doc. What stays
+   stubbed: Google (the stub's answers follow Google's documents; the spec's six live checks settle the rest) and DNS
+   (`FixtureDnsResolver`; no query leaves the machine).
+   - **The requests.** `/__stub/log`: `unrecognised` empty. `?contains=applications/login` lists the ten account-warning names, each
+     once with `eventName=`, a 180-day `startTime` and no `endTime` (52 audit names with the 42 of `?contains=applications/admin`),
+     the forwarding read, and exactly one `login_success`, on `users/admin@e2e.example/` with a 30-day `startTime`.
+     `?contains=recoveryEmail`: exactly one request, `users/…01?fields=id,recoveryEmail,recoveryPhone`, for the one super admin.
+     `?contains=num_passkeys_enrolled`: the probe(s) with `maxResults=1`, then the Accounts report naming the three keys.
+     `?contains=num_users_used_quota` and `?contains=authorized_apps`: one request each, apart from the storage figures' own.
+   - **`/__e2e/status`:** `recoveryValueStored` is **false** (neither the fake number nor the address is in any table or evidence
+     row), `dnsQueries` 4 (MX and TXT `e2e.example`, TXT `_dmarc.e2e.example`, TXT `google._domainkey.e2e.example`),
+     `dnsUnrecognised` and `outboundRefused` empty.
+   - **Security**, headings in order: Flagged by Google, Admin changes, Forwarding, Account hygiene (with Admin accounts at its
+     end), Mail authentication, Apps with access to your users' data.
+     - *Flagged by Google:* "Google's own warnings from its sign-in log. Google also emails super admins about most of these; this
+       is the list in one place, not an incident response tool." Newest first: "{4 days ago}: Google flagged a suspicious sign-in to
+       bob@e2e.example." with `suspicious_login` in small type, then "{20 days ago}: Google disabled small@e2e.example after a
+       password leak." with `account_disabled_password_leak`. (The API's `sentence` has no final period; the screen adds it.) "Show 6 months" (its accessible name "Show 6 months of Google's
+       warnings") shows the same two. Neither appears under Admin changes.
+     - *Admin accounts:* one row, admin@e2e.example, "Super admin", "Passkey or security key", "Passkey", "Email and phone set";
+       under it "From Google's account report of {date} and its sign-in log. Radar cannot see whether a phone code comes by text
+       or by call, and keys are counted as enrolled, not as used." No recovery value anywhere on the page or in its responses
+       (network pane).
+     - *Mail authentication:* e2e.example; "MX: Google (smtp.google.com)"; "SPF: names Google" with
+       `v=spf1 include:_spf.google.com ~all` under it (not the verification record); "DMARC: no policy published." with a "Gap" chip;
+       "DKIM: no key under Google's default selector "google". If you chose another prefix when you set up DKIM, Radar cannot see
+       it."; "Checked in public DNS on {today}. Radar reads these records; it does not check that mail actually passes them."
+     - *Apps:* Zoom for Google Workspace 3, Slack 2, Calendly 1, and "From Google's report of {date}. How many users gave each app
+       access, never who." No `client_id` on the page or in the hygiene response (it is in the raw evidence only).
+   - **Activity and Home.** A `MAIL_DNS_GAP` finding (Home's chip "1 domain with gaps in its mail DNS") and its review: "e2e.example
+     publishes no DMARC policy. These are public DNS records, set where your domain's DNS is hosted, not in the Admin console."
+     Its link reads "Read Google's guide" and opens Google's DMARC page. No `ADMIN_NO_PASSKEY` or `SUPER_ADMIN_NO_RECOVERY` yet
+     (admin@ has a passkey and both recovery details). The evidence drawer lists four rows labelled "Public DNS", with no HTTP
+     status. Home's storage line, above the edition card: "Storage: the domain uses about 14.5 TB of its 26 TB pool (55 %). 5 of 15
+     users have used 80 % or more of their storage quota (Google's count of {date})." The edition card itself is unchanged
+     (Business Standard stays) and has no storage caveat.
+   - **The second scan.** In Settings, switch on the weekly briefing. `POST /__stub/scenario/second-super-admin`, then
+     `POST /__stub/scenario/next`, force a rescan:
+     - Admin accounts adds carol@e2e.example: "Super admin", "2-step verification, no key", "Code sent to a phone" (the password is
+       the first step, so it is not listed), "Neither set". Activity: her `ADMIN_NO_PASSKEY` review, "This admin account has no
+       passkey or security key, so its second sign-in step can be phished. It signed in with a code sent to a phone on {6 days
+       ago}. Ask its owner to add a passkey under their Google Account's security settings, and consider requiring security keys
+       for admin accounts.", with the note that the passkey is added in the owner's own Google Account; and her
+       `SUPER_ADMIN_NO_RECOVERY` review, "Google shows no recovery email or recovery phone on this super admin account. If its
+       password or second step is lost, getting back in needs another super admin or Google support. Add both, and keep them
+       current." `?contains=login_success` now shows one more request, for carol@; `?contains=recoveryEmail` one for her id (…04).
+     - Flagged by Google adds, on top: "{today}: Google warned that alice@e2e.example might have been targeted by a
+       government-backed attack." (`gov_attack_warning`).
+     - Home, under "What changed": "In case you missed it, Google flagged in its sign-in log since {the first scan's date}: a
+       possible government-backed attack on 1 account. The Admin console's alert center and the account's page have the details."
+       with "See Google's warnings" (to Security), beside the other lines (ruling 490); no address in it.
+     - The email: the change email is not the way here, since the `CHANGES` routine sends only after a *scheduled* scan and the
+       harness's are all manual. Move the clock to the next Monday (`POST /__e2e/clock?date=2026-11-23&time=09:00` when walking in
+       the week of 20 November 2026), `POST /__e2e/routines/run`, then `/__e2e/mail`: the weekly briefing carries the same "In case
+       you missed it, …" line, and names nobody unless names in email are on.
+     - Force a third rescan with nothing new, move the clock to the Monday after (`2026-11-30`), run the routines again: the
+       weekly reads "A quiet week" and carries no "In case you missed it" line. Put the clock back (`POST /__e2e/clock` with no date).
+   - **The scenarios**, each after `POST /__stub/scenario/reset` and a forced rescan of its own (`reset` brings `erin@` back and
+     makes `carol@` an ordinary account again). `reset` rebuilds the stub only and clears nothing in the app: Google's warnings
+     the app has stored stay, as Google's events do, and the stub stamps `gov_attack_warning` with the time it is asked, so after
+     `next` and `reset` a rescan lists it twice. The two rows of Flagged by Google described above need a fresh start.
+     - `dns-clean`: "DMARC: monitoring only (p=none), from e2e.example" with the record under it, "DKIM: a key under Google's
+       default selector "google"", no "Gap" chip; the `MAIL_DNS_GAP` finding resolves and its review leaves Home. The DKIM
+       evidence row shows `[key, N characters]`, never the key.
+     - `dns-unknown` (after a `reset` and a rescan that finds the gap again): four "Could not look up MX/SPF/DMARC/DKIM on this
+       scan." lines, each with an "Unknown" chip; the `MAIL_DNS_GAP` finding stays open; `dnsUnrecognised` stays empty. Its review
+       is reworded, never stating the old fact as current (ruling 482): "e2e.example's DMARC policy could not be looked up on the scan
+       of {today}; it was last seen missing on {the day of the rescan before}. These are public DNS records, …". `reset` and a rescan
+       state the gap again ("e2e.example publishes no DMARC policy. …"), the same review, not a second one.
+     - `reject-strength-keys`: the scan is COMPLETE; the log shows the 400 on the strength probe and no report request naming the
+       keys; above the admin table "Google's report on this scan did not include passkeys and security keys, so sign-in
+       protection is "Unknown" unless Google says 2-step verification is off."; admin@ reads "Unknown"; the rest of the hygiene
+       table is as before.
+     - `recovery-refused`: one recovery request, answered 403; admin@'s Recovery reads "Could not check"; no recovery finding is
+       raised or resolved by it.
+     - `bands-refused`: the band request answered 400; no storage line on Home (the pool alone is under 80 %); the edition card is
+       unchanged.
+     - `apps-odd-shape`: "Could not read Google's app list on this scan.", never "Google lists no third-party apps with access."
+     - `forwarding-refused` (the whole `login` log 403): Flagged by Google says "Google's sign-in log could not be read on this
+       scan, so no warnings are shown. That does not mean there were none."; admin@'s second steps read "Could not check".
+     `reset` after.
+   - **The CSV.** Approve a release on `/p/{id}` and undo it (step 5). Activity, Actions: "Download CSV" downloads
+     `workspaceradar-actions-{today}.csv`. Open it in a spreadsheet: the first line "# WorkspaceRadar action log for e2e.example,
+     exported {time}. Google's full request and response for each action are under Activity > Actions > Details.", then the 17
+     columns from `started_at` to `proposal_id`, the undo first (newest), amounts as decimals (`12.60`, not minor units), accents
+     intact, no JSON body in any cell. On a fresh start with no action the link is not shown.
+   - `/__e2e/status`: `outboundRefused` and `dnsUnrecognised` empty, `recoveryValueStored` false.

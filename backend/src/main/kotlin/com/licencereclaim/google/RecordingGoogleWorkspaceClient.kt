@@ -83,6 +83,16 @@ class RecordingGoogleWorkspaceClient(
         delegate.getAdminLogEvents(since)
             .also { record("reports", "activities.list admin", since.entries.associate { it.key.name to it.value.toString() }, it) }
 
+    /** The parsed view only: the methods seen and the phone-code time, nothing else of anyone's sign-ins. */
+    override fun getSignInMethods(userEmails: List<String>, start: Instant): SignInMethodListing =
+        delegate.getSignInMethods(userEmails, start)
+            .also { record("reports", "activities.list login login_success", mapOf("users" to userEmails.size, "startTime" to start.toString()), it) }
+
+    /** The parsed view only: presence as booleans, never a recovery value (spec 2026-11-20 §2.1). */
+    override fun getRecoveryPresence(userIds: List<String>): RecoveryListing =
+        delegate.getRecoveryPresence(userIds)
+            .also { record("directory", "users.get recovery", mapOf("userIds" to userIds), it) }
+
     override fun usageAvailability(date: LocalDate, parameters: List<String>): UsageAvailability =
         delegate.usageAvailability(date, parameters)
             .also {
@@ -122,6 +132,14 @@ class RecordingGoogleWorkspaceClient(
     override fun getCustomerStorage(date: LocalDate): CustomerStorage =
         delegate.getCustomerStorage(date)
             .also { record("reports", "customerUsageReports.get accounts", mapOf("date" to date.toString()), it) }
+
+    override fun getCustomerStorageBands(date: LocalDate): StorageBands =
+        delegate.getCustomerStorageBands(date)
+            .also { record("reports", "customerUsageReports.get accounts storage bands", mapOf("date" to date.toString()), it) }
+
+    override fun getAuthorizedApps(date: LocalDate): AuthorizedApps =
+        delegate.getAuthorizedApps(date)
+            .also { record("reports", "customerUsageReports.get accounts authorized_apps", mapOf("date" to date.toString()), it) }
 
     override fun hasVaultActivity(start: Instant, end: Instant): Boolean? =
         delegate.hasVaultActivity(start, end)

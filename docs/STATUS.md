@@ -1,6 +1,6 @@
 # Project Status — pick-up notes
 
-**Last updated:** 2026-11-10 (the Marketplace listing approved and live; the site links it, not yet deployed; before that, 2026-11-08: agent step 3a built on branch `agent-step3a`, not merged and not deployed: the weekly briefing on at the first paid subscription, "what I did", the quiet week, approval from the email by a signed confirm page, the domain profile on Home; final review's fix wave done, rulings 135 to 162. Production runs `master`: agent and approved actions on since 2026-10-31, first live Google write 2026-11-03, data-access verification approved 2026-11-05) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
+**Last updated:** 2026-11-20 (the hygiene extras built on branch `hygiene-extras-2026-11`, not merged and not deployed, §0; before that, 2026-11-10: the Marketplace listing approved and live; the site links it, not yet deployed; before that, 2026-11-08: agent step 3a built on branch `agent-step3a`, not merged and not deployed: the weekly briefing on at the first paid subscription, "what I did", the quiet week, approval from the email by a signed confirm page, the domain profile on Home; final review's fix wave done, rulings 135 to 162. Production runs `master`: agent and approved actions on since 2026-10-31, first live Google write 2026-11-03, data-access verification approved 2026-11-05) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
 (private, branch `master`)
 
 This file is the **current state**. What happened each day, and why, is in
@@ -9,6 +9,21 @@ This file is the **current state**. What happened each day, and why, is in
 ---
 
 ## 0. Where it stands
+
+**2026-11-20: hygiene extras built on branch `hygiene-extras-2026-11`, not merged, not deployed** (should-haves 9, 10, 11, 12,
+13, 15, 17; spec `docs/superpowers/specs/2026-11-20-hygiene-extras-design.md`, rulings 400 to 492 in
+`docs/decisions/2026-11-20-hygiene-extras-rulings.md`, feature register §4, §15, §20). Security gains the admin accounts table
+(sign-in protection, second steps used, super admin recovery presence), mail authentication (MX, SPF, DMARC, DKIM from public DNS),
+"Flagged by Google" (the `login` log's ten account warnings) and the app list; Home the storage line; Activity the action log as
+CSV; three findings (`ADMIN_NO_PASSKEY`, `SUPER_ADMIN_NO_RECOVERY`, `MAIL_DNS_GAP`) with their reviews and the `FLAGGED` briefing
+part. Migration V44 (expand-only; renumber if the item-8 branch merges first). No new scope, no new Google write; the held
+justification wording is in `OAUTH-VERIFICATION.md`. Privacy policy, DPA and data inventory updated and dated 2026-11-20: if the
+release ships on a later day, re-date them. **Before the owner deploys:** `scripts/e2e-server.sh` and `docs/E2E.md` step 12
+(walked on 2026-11-20 after the final fix wave, rulings 482 to 492; what stays stubbed there: Google, and DNS through
+`FixtureDnsResolver`), then the six live checks on the owner's tenant (§3), presence only for recovery. The final wave fixed a
+start-up defect no test or harness could see: production never created its DNS resolver (ruling 488). Live check 3 (whether
+`users.get` returns the recovery keys under the read-only scope) gates the deploy; the evidence now records `keysReturned`. Rolling back after a scan on this release needs the rows in the spec's
+"Rollback" note deleted first.
 
 **2026-11-10: the Marketplace listing is approved and live** (https://workspace.google.com/marketplace/app/workspaceradar/914438602226). Reviewer account deleted, Demo User's licence released
 again. The storage-read justification is held, not saved: why in `OAUTH-VERIFICATION.md` and `progress.md`. The site's link
@@ -289,6 +304,12 @@ run the Deploy workflow.
   at the owner's domain. The contact form has never sent one (it is off).
 - ~~**A completed scan** against real Google.~~ **Done by 2026-11-02**, partial (§0). A dormant seat
   with a figure has not been measured live.
+- **The hygiene extras (2026-11-20, spec §10), before deploy:** (1) the three strength parameters for the owner's admin and
+  `is_2sv_protected` against `is_2sv_enrolled`; (2) `login_success` carrying `login_challenge_method` as `multiValue` or
+  `value`, and which value a phone code gives; (3) `users.get` with `fields=id,recoveryEmail,recoveryPhone` returning the keys
+  when set and omitting them when not (presence only; nobody copies the reply); (4) the real shape of `accounts:authorized_apps`
+  and the band parameters' presence; (5) the Lightsail resolver's answers for `workspaceradar.com` against a public lookup;
+  (6) whether `account_*` warnings name the user in `affected_email_address` or `actor.email`.
 - **A real Google write.** The three writes (`DELETE` and `POST` on `apps/licensing/v1`, `PUT` of
   `suspended` on the Directory API) and the two precondition reads have run only against
   MockWebServer contract tests (§1 item 6). The incremental consent round trip (`/oauth2/grant`)

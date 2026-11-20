@@ -31,6 +31,12 @@ data class StubUser(
     val firstPasswordNeverSet: Boolean = false,
     /** How long ago the account was created. */
     val createdDaysAgo: Long = 1000,
+    /** Spec 2026-11-20 §1.1: the Accounts report's `accounts:num_passkeys_enrolled` and `accounts:num_security_keys`. */
+    val passkeys: Int = 0,
+    val securityKeys: Int = 0,
+    /** Spec 2026-11-20 §2.1: the Directory's `recoveryEmail` and `recoveryPhone`; fake values only, never a real person's. */
+    val recoveryEmail: String? = null,
+    val recoveryPhone: String? = null,
 ) {
     val email: String get() = "$local@${StubDomain.DOMAIN}"
 }
@@ -43,6 +49,12 @@ data class StubAdminEvent(
     val qualifier: String, val name: String, val actor: String?, val user: String?, val at: Instant,
     val params: List<Pair<String, Any>> = emptyList(), val callerType: String = "USER",
 )
+
+/**
+ * Spec 2026-11-20 §4.1: one of Google's account warnings in the `login` log. [target] is the account it is about, in
+ * `affected_email_address` (or, for `gov_attack_warning`, which has no parameter, the actor). At a fixed instant, as the admin log.
+ */
+data class StubLoginWarning(val qualifier: String, val name: String, val target: String, val at: Instant)
 
 /**
  * The fixture domain (docs/E2E.md has the table). Its dates hang on "today" as the harness's clock sees it. [State] is the whole
@@ -84,6 +96,37 @@ object StubDomain {
     val ADD_ON_PRODUCTS = setOf("101034", "Google-Vault", "101033", "101038", "101054", "101005", "101040", "101036", "101039", "101052", "101050", "101043")
 
     const val FORWARDS_TO = "partner@agency-outside.example"
+
+    /**
+     * Spec 2026-11-20 §10: `admin@`'s recovery details. Fake (a 555-01xx number, a reserved `.example` domain), and the very
+     * strings `/__e2e/status`'s `recoveryValueStored` searches every table and evidence row for: neither may ever be kept.
+     */
+    const val RECOVERY_PHONE = "+15550100100"
+    const val RECOVERY_EMAIL = "admin.recovery@recovery-fixture.example"
+
+    /** The ten account warnings the app reads from the `login` log (spec §4.1); anything else but these, `login_success` and forwarding is refused. */
+    val LOGIN_WARNING_NAMES = setOf(
+        "account_disabled_password_leak", "account_disabled_hijacked", "account_disabled_generic", "account_disabled_spamming",
+        "account_disabled_spamming_through_relay", "suspicious_login", "suspicious_login_less_secure_app", "suspicious_programmatic_login",
+        "user_signed_out_due_to_suspicious_session_cookie", "gov_attack_warning",
+    )
+
+    /** Spec §10: the fixture's warnings, anchored to the admin log's day. `scenario/next` adds `gov_attack_warning` on `alice@`. */
+    fun loginWarnings(day: LocalDate): List<StubLoginWarning> = listOf(
+        StubLoginWarning("w01", "suspicious_login", e("bob"), at(day, 4)),
+        StubLoginWarning("w02", "account_disabled_password_leak", e("small"), at(day, 20)),
+    )
+
+    /**
+     * Spec §10: each admin's `login_success` events in the last 30 days, as (days back, `login_challenge_method` values, sent as
+     * `multiValue`). `admin@` signs in with a passkey; `carol@` (an admin after `scenario/second-super-admin`) with a password and
+     * a code sent to a phone. Nobody else is ever asked: the stub refuses a `login_success` read for an account that is no admin.
+     */
+    fun signIns(local: String): List<Pair<Long, List<String>>> = when (local) {
+        "admin" -> listOf(2L to listOf("passkey"))
+        "carol" -> listOf(6L to listOf("password", "idv_preregistered_phone"))
+        else -> emptyList()
+    }
 
     /** What `POST /__stub/scenario/next` takes out of the Directory, for USER_GONE. */
     const val GONE_ON_NEXT = "erin"
@@ -145,9 +188,12 @@ object StubDomain {
 
     private fun users() = listOf(
         // Active by Gmail and Drive, yet the Directory's last login is 100 days old: SUPER_ADMIN_NOT_SIGNING_IN, and the sole super admin.
-        StubUser("admin", id(1), superAdmin = true, lastLoginDaysAgo = 100, usedMb = 1_500_000, adminRoles = 1),
+        // One passkey; both recovery details set (fake). Spec 2026-11-20 §10.
+        StubUser("admin", id(1), superAdmin = true, lastLoginDaysAgo = 100, usedMb = 1_500_000, adminRoles = 1, passkeys = 1,
+            recoveryEmail = RECOVERY_EMAIL, recoveryPhone = RECOVERY_PHONE),
         StubUser("alice", id(2), usedMb = 4_200_000, authorizedApps = 2),
         StubUser("bob", id(3), usedMb = 2_600_000),
+        // 2-step on, no passkey or key, no recovery details: ADMIN_NO_PASSKEY and SUPER_ADMIN_NO_RECOVERY once she is a super admin.
         StubUser("carol", id(4), usedMb = 2_400_000),
         StubUser("dave", id(5), usedMb = 2_200_000, lastLoginDaysAgo = 100, writes = false, imapOnly = true),
         StubUser("erin", id(6), usedMb = 1_800_000, twoSv = false),
@@ -169,6 +215,18 @@ object StubDomain {
         /** The day the admin log is anchored to (real time when the state was made), so moving the clock does not move the events. */
         private val adminLogDay: LocalDate = LocalDate.now(ZoneOffset.UTC)
         val adminEvents: MutableList<StubAdminEvent> = java.util.concurrent.CopyOnWriteArrayList(adminEvents(adminLogDay))
+        /** Google's account warnings in the `login` log (spec 2026-11-20 §4). */
+        val loginWarnings: MutableList<StubLoginWarning> = java.util.concurrent.CopyOnWriteArrayList(loginWarnings(adminLogDay))
+        /** `POST /__stub/scenario/reject-strength-keys`: Google answers 400 to any request naming a sign-in strength key. */
+        @Volatile var rejectStrengthKeys: Boolean = false
+        /** `POST /__stub/scenario/recovery-refused`: the Directory answers 403 to a `users.get` asking for recovery details. */
+        @Volatile var recoveryRefused: Boolean = false
+        /** `POST /__stub/scenario/apps-odd-shape`: `accounts:authorized_apps` comes back as entries Radar cannot count. */
+        @Volatile var appsOddShape: Boolean = false
+        /** `POST /__stub/scenario/bands-refused`: Google answers 400 to a customer report naming the storage bands. */
+        @Volatile var bandsRefused: Boolean = false
+        /** `POST /__stub/scenario/dns-clean` and `dns-unknown`: what [FixtureDnsResolver] answers. */
+        @Volatile var dns: DnsFixture = DnsFixture.GAPS
         /** `POST /__stub/scenario/admin-log-refused`: every admin log request answers 403. */
         @Volatile var adminLogRefused: Boolean = false
         /** `POST /__stub/scenario/admin-log-flood`: `CHANGE_APPLICATION_SETTING` has six pages. */
@@ -208,7 +266,11 @@ object StubDomain {
             users = users.filterNot { it.local == GONE_ON_NEXT }
             coreLicences.remove("$GONE_ON_NEXT@$DOMAIN")
             adminEvents += StubAdminEvent("q-next-erin", "DELETE_USER", ADMIN_EMAIL, "$GONE_ON_NEXT@$DOMAIN", now.truncatedTo(java.time.temporal.ChronoUnit.SECONDS))
-            label = "second-scan: $GONE_ON_NEXT@$DOMAIN removed"
+            // Spec 2026-11-20 §10: a warning new on the second scan, for the briefing's FLAGGED line. Once: a later scan sees nothing new.
+            if (loginWarnings.none { it.qualifier == "w-next-alice" }) {
+                loginWarnings += StubLoginWarning("w-next-alice", "gov_attack_warning", "alice@$DOMAIN", now.truncatedTo(java.time.temporal.ChronoUnit.SECONDS))
+            }
+            label = "second-scan: $GONE_ON_NEXT@$DOMAIN removed, a government-backed attack warning on alice@$DOMAIN"
         }
 
         /** The pool Business Standard gives these seats, or Google's negative total. */

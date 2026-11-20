@@ -206,6 +206,23 @@ price) at more of the Workspace bill.
   unknown, never compliant or non-compliant; an empty report is `UNAVAILABLE`. Unrecognised
   password labels are shown verbatim as "Unknown (Google: …)".
 - **Admin changes (2026-11-19):** Google's admin audit log, 42 named events, on a Security timeline (30 days, or each group's window) and as a template-only briefing part; automated events are shown, never counted; setting values are never kept.
+- **Hygiene extras (2026-11-20, built, not deployed;** [spec](superpowers/specs/2026-11-20-hygiene-extras-design.md), rulings 400 onwards in
+  [decisions/2026-11-20-hygiene-extras-rulings.md](decisions/2026-11-20-hygiene-extras-rulings.md)**):** no new scope, no new write.
+  - *Admin accounts:* a table of every active admin with how sign-in is protected (Google's `is_2sv_protected` and enrolled passkey and
+    security key counts, optional keys probed first), which second steps their sign-ins used in 30 days (the `login` log's
+    `login_success`, at most 25 admins), and, for super admins only (at most 20), whether a recovery email and phone are set, presence
+    only: the value is reduced to yes/no inside the client and is in no table, log, evidence row or DTO. Findings `ADMIN_NO_PASSKEY`
+    (both counts known zero, 2SV not known off or unprotecting) and `SUPER_ADMIN_NO_RECOVERY` (both known absent), each with a review.
+  - *Mail authentication:* the primary domain's MX, SPF, DMARC (with the parent walk) and DKIM under Google's default selector, from
+    public DNS (dnsjava on the hosting provider's resolver, 15 s per scan); one `MAIL_DNS_GAP` finding per domain with a review
+    linking Google's guide for the first gap. SERVFAIL or a timeout is unknown, never a gap, and never resolves the finding.
+  - *Flagged by Google:* the ten account warnings of the `login` log (leaked password, hijacked, spam, other disablement, a
+    government-backed attack, suspicious sign-ins, a suspicious session), 180 days, on Security and as a template-only `FLAGGED`
+    briefing part ("in case you missed it"); never a finding, never an admin change. The leaver checklist names a disablement.
+  - *Apps with access to your users' data:* Google's customer report `accounts:authorized_apps` (names and user counts, never who),
+    parsed defensively: an odd shape is "Could not read", never "no apps".
+  - **Deliberate limits:** no SMS-only finding (Google says what was used, not what is enrolled); SPF includes, the lookup limit,
+    DNSSEC, other DKIM selectors and secondary domains are not checked; no Alert Center; the app list's real payload is unseen.
 
 ### 5–9. Not building
 
@@ -273,6 +290,11 @@ use over 180 days: the cheapest cheaper Business edition whose pooled storage ke
 (`savings/EditionFitEngine.kt`, `V17`). Vault use keeps Plus; mixed editions and unknowns are
 not judged; Meet recording and meeting size are listed as checks for the admin. Dashboard card
 and PDF line.
+
+**Storage pressure (2026-11-20, built, not deployed):** a line on Home where the edition card sits, from Google's own counts of
+users by storage use (`accounts:num_users_used_quota_*`, a customer report request of its own) and the pool of the domain's one
+Business edition: shown when 80 % or more of the pool is used or anyone is at 80 % of their quota. Inside the edition card, a
+recommended move with users near their quota carries a caveat. No per-user storage is read; not a finding, not in email.
 
 ### 16. Shared mailboxes on paid seats
 
@@ -431,6 +453,11 @@ Google write has run live yet (no test user on the domain).
     Done recently covers the gap.
   - The renewal countdown (offered since 2026-11-05: 90, 30, 16 days before renewal) and the monthly statement's own bodies are not built.
   - Reply-by-email is step 3b; conversation is step 4.
+- **The action log as CSV (2026-11-20, built, not deployed):** `GET /api/v1/agent/actions.csv`, "Download CSV" on Activity's Actions
+  tab when it has rows. Every `action_evidence` row of the tenant, newest first, at most 10,000 with a truncation line; the list's
+  columns and words (`ActionText.title`, pinned to the frontend's by a shared fixture), decimal amounts, HTTP statuses but never
+  Google's bodies (they stay under Details), UTF-8 with BOM, CRLF, every field through `csvEscape`. 404 with actions off; not a
+  paid feature (ruling 426), as undo is never gated.
 
 ### 21. The agent, step 3a — built 2026-11-07, not yet deployed
 

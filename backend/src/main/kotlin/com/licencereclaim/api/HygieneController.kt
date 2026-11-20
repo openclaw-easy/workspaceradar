@@ -1,6 +1,21 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.agent.FindingProducers
+import com.licencereclaim.api.dto.AdminAccountDto
+import com.licencereclaim.api.dto.AdminAccountsViewDto
+import com.licencereclaim.api.dto.AuthorizedAppDto
+import com.licencereclaim.api.dto.AuthorizedAppsDto
 import com.licencereclaim.api.dto.HygieneDto
+import com.licencereclaim.api.dto.MailDnsDto
+import com.licencereclaim.api.dto.SignInProtection
+import com.licencereclaim.google.AppsState
+import com.licencereclaim.hygiene.SeatHygiene
+import com.licencereclaim.persistence.AdminAccountFact
+import com.licencereclaim.persistence.AdminAccountRepository
+import com.licencereclaim.persistence.AdminAccountScanRecord
+import com.licencereclaim.persistence.CustomerReportRepository
+import com.licencereclaim.persistence.MailDnsRecord
+import com.licencereclaim.persistence.MailDnsRepository
 import com.licencereclaim.api.dto.HygieneViewState
 import com.licencereclaim.api.dto.SeatHygieneDto
 import com.licencereclaim.hygiene.HygieneEngine
@@ -28,6 +43,9 @@ class HygieneController(
     private val hygiene: HygieneRepository,
     private val engine: HygieneEngine,
     private val forwarding: com.licencereclaim.persistence.ForwardingRepository,
+    private val adminAccounts: AdminAccountRepository,
+    private val mailDns: MailDnsRepository,
+    private val customerReports: CustomerReportRepository,
 ) {
 
     @GetMapping("/api/v1/scans/{id}/hygiene")
@@ -46,6 +64,8 @@ class HygieneController(
             else -> HygieneViewState.READY
         }
         val rows = if (state == HygieneViewState.READY) hygiene.seats(tenantId, id) else emptyList()
+        val accountScan = adminAccounts.scan(tenantId, id)
+        val accountFacts = if (accountScan?.fetched == true && finished) adminAccounts.facts(tenantId, id) else emptyMap()
         val emails = if (rows.isEmpty()) emptyMap() else seats.emails(tenantId)
         val fwdScan = forwarding.scan(tenantId, id)
         val fwdState = when {
@@ -92,7 +112,97 @@ class HygieneController(
                     )
                 }.sortedBy { it.primaryEmail },
                 forwarding = forwardingView,
+                strengthRead = scan?.strengthRead,
+                adminAccounts = adminScan(finished, accountScan),
+                admins = if (state == HygieneViewState.READY) admins(rows, emails, accountFacts) else emptyList(),
+                mailDns = mailDnsView(finished, mailDns.find(tenantId, id)),
+                apps = appsView(tenantId, id, finished),
             ),
         )
+    }
+
+    private fun viewState(finished: Boolean, recorded: Boolean, fetched: Boolean) = when {
+        !finished -> HygieneViewState.PENDING
+        !recorded -> HygieneViewState.NOT_RECORDED
+        !fetched -> HygieneViewState.UNAVAILABLE
+        else -> HygieneViewState.READY
+    }
+
+    private fun adminScan(finished: Boolean, r: AdminAccountScanRecord?) = AdminAccountsViewDto(
+        // Ruling 473: a listing-wide reason is passed on with the stage fetched too (ruling 458), so the table can say why.
+        viewState(finished, r != null, r?.fetched == true), r?.unavailableReason?.takeIf { finished }, r?.adminsOverCap ?: 0, r?.superAdminsOverCap ?: 0,
+    )
+
+    /** Active seats holding an admin role; the facts the stage read for each, if it asked. */
+    private fun admins(rows: List<SeatHygiene>, emails: Map<UUID, String>, facts: Map<UUID, AdminAccountFact>): List<AdminAccountDto> =
+        rows.filter { it.admin == true && !it.suspended && !it.archived }.map { h ->
+            val f = facts[h.seatId]
+            AdminAccountDto(
+                seatId = h.seatId,
+                primaryEmail = emails[h.seatId] ?: "",
+                superAdmin = h.superAdmin,
+                protection = protection(h),
+                twoSvProtected = h.twoSvProtected,
+                passkeysEnrolled = h.passkeysEnrolled,
+                securityKeys = h.securityKeys,
+                signInState = f?.signInState,
+                signInMethods = f?.signInMethods.orEmpty(),
+                phoneCodeAt = f?.phoneCodeAt,
+                recoveryState = f?.recoveryState,
+                recoveryEmailSet = f?.recoveryEmailSet,
+                recoveryPhoneSet = f?.recoveryPhoneSet,
+            )
+        }.sortedBy { it.primaryEmail }
+
+    private fun mailDnsView(finished: Boolean, r: MailDnsRecord?): MailDnsDto {
+        fun strings(key: String) = (r?.details?.get(key) as? List<*>).orEmpty().filterIsInstance<String>()
+        val state = viewState(finished, r != null, r?.fetched == true)
+        val shown = r?.takeIf { state == HygieneViewState.READY }
+        return MailDnsDto(
+            state = state,
+            unavailableReason = r?.takeIf { !it.fetched }?.unavailableReason,
+            domain = r?.domain,
+            checkedAt = r?.checkedAt,
+            mx = shown?.mx, spf = shown?.spf, dmarc = shown?.dmarc, dmarcPolicy = shown?.dmarcPolicy, dmarcFoundAt = shown?.dmarcFoundAt, dkim = shown?.dkim,
+            mxHosts = if (shown != null) strings("mx") else emptyList(),
+            spfRecords = if (shown != null) strings("spf") else emptyList(),
+            dmarcRecords = if (shown != null) strings("dmarc") else emptyList(),
+            gaps = shown?.let(FindingProducers::mailDnsGaps).orEmpty(),
+            omitted = shown?.details?.get("omitted") == true,
+        )
+    }
+
+    private fun appsView(tenantId: UUID, jobId: UUID, finished: Boolean): AuthorizedAppsDto {
+        val r = customerReports.find(tenantId, jobId)
+        val listed = r?.appsState == AppsState.READ || r?.appsState == AppsState.NONE_LISTED
+        val state = viewState(finished, r != null, listed)
+        return AuthorizedAppsDto(
+            state = state,
+            readState = r?.appsState.takeIf { finished },
+            unavailableReason = r?.takeIf { finished && !listed }?.appsUnavailableReason,
+            reportDate = r?.appsReportDate.takeIf { finished },
+            truncated = state == HygieneViewState.READY && r?.appsTruncated == true,
+            apps = if (state == HygieneViewState.READY && r?.appsState == AppsState.READ) {
+                customerReports.apps(tenantId, jobId).map { AuthorizedAppDto(it.name, it.users) }
+            } else {
+                emptyList()
+            },
+        )
+    }
+
+    companion object {
+        /**
+         * Spec 2026-11-20 §1.4 (ruling 453). Google saying 2SV does not protect the account wins: a key enrolled then is no
+         * protection to show. Then a key known enrolled; then both counts known zero with 2SV known on; else unknown.
+         */
+        fun protection(h: SeatHygiene): SignInProtection {
+            val twoSv = h.twoSvProtected ?: h.twoSvEnrolled
+            return when {
+                twoSv == false -> SignInProtection.NOT_PROTECTED
+                (h.passkeysEnrolled ?: 0) > 0 || (h.securityKeys ?: 0) > 0 -> SignInProtection.KEY
+                h.passkeysEnrolled == 0 && h.securityKeys == 0 && twoSv == true -> SignInProtection.TWO_SV_NO_KEY
+                else -> SignInProtection.UNKNOWN
+            }
+        }
     }
 }

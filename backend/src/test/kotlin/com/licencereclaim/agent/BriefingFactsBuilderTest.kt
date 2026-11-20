@@ -226,6 +226,14 @@ class BriefingFactsBuilderTest {
     }
 
     @Test
+    fun `a week with one of Google's account warnings is never quiet, and the facts carry it`() {
+        val f = BriefingFactsBuilder.build(quietInputs().copy(flagged = BriefingFlagged(suspicious = 1)))
+        assertThat(f.quiet).isFalse()
+        assertThat(f.flagged.suspicious).isEqualTo(1)
+        assertThat(f.parts()).contains(BriefingPart.FLAGGED)
+    }
+
+    @Test
     fun `the first weekly is never quiet`() {
         assertThat(BriefingFactsBuilder.build(quietInputs(previous = null)).quiet).isFalse()
     }

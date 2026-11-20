@@ -64,7 +64,7 @@ class FakeGoogleWorkspaceClient(
         requestedDates += date
         reportDates += date
         if (date !in availableDates) return UsageReport(date, emptyList())
-        if (!hygieneAvailable && parameters == com.licencereclaim.hygiene.HygieneEngine.PARAMETERS) return UsageReport(date, emptyList())
+        if (!hygieneAvailable && parameters.containsAll(com.licencereclaim.hygiene.HygieneEngine.PARAMETERS)) return UsageReport(date, emptyList())
         val rows = usageByDate[date].orEmpty().map { row ->
             UsageReportRow(row.userId, row.parameters.filterKeys { it in parameters })
         }

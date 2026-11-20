@@ -32,6 +32,7 @@ import java.time.LocalDate
  */
 class StaleJobReaperTest(
     @Autowired val reaper: StaleJobReaper,
+    @Autowired val env: org.springframework.core.env.Environment,
     @Autowired val tenants: TenantRepository,
     @Autowired val orchestrator: ScanOrchestrator,
     @Autowired val failures: ScanFailureWriter,
@@ -47,6 +48,18 @@ class StaleJobReaperTest(
 
     @SpyBean
     lateinit var results: ScanResultRepository
+
+    /**
+     * Ruling 489: the sweep's interval is a property, five minutes unless set, and a day in the suite: a cached context's own
+     * sweep would otherwise fail a job a test backdated (MonitoringSchedulerTest's "busy" tenant) beside the test.
+     */
+    @Test
+    fun `the sweep's interval is a property, five minutes by default and a day in the test suite`() {
+        val schedule = StaleJobReaper::class.java.getMethod("reapStaleJobs").getAnnotation(org.springframework.scheduling.annotation.Scheduled::class.java)
+        assertThat(schedule.fixedDelayString).isEqualTo("\${licencereclaim.stale-job-sweep-interval-ms:300000}")
+        assertThat(schedule.initialDelayString).isEqualTo(schedule.fixedDelayString)
+        assertThat(env.resolvePlaceholders(schedule.fixedDelayString)).isEqualTo("86400000")
+    }
 
     @Test
     fun `a QUEUED job older than the staleness threshold is marked FAILED with SCAN_ABANDONED`() {

@@ -25,6 +25,8 @@ import {
   LOADING,
   NEW_TAB,
   SETTINGS_KEPT,
+  SHOW_FULL,
+  SHOW_FULL_LABEL,
   TRUNCATED,
 } from "./AdminLogCopy";
 
@@ -169,8 +171,8 @@ export default function AdminLogSection({ jobId, scanStatus = null }: { jobId: s
               {SETTINGS_KEPT}
             </Typography>
           ) : (
-            <Button size="small" sx={{ mt: 0.5 }} onClick={() => setRequest((q) => ({ full: true, n: q.n + 1 }))}>
-              Show 6 months
+            <Button size="small" sx={{ mt: 0.5 }} aria-label={SHOW_FULL_LABEL} onClick={() => setRequest((q) => ({ full: true, n: q.n + 1 }))}>
+              {SHOW_FULL}
             </Button>
           )}
         </>

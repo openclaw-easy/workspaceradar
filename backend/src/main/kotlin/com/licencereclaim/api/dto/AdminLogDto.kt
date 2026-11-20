@@ -36,3 +36,21 @@ data class AdminLogRowDto(
 )
 
 data class AdminLogEvidenceDto(val fetchedAt: Instant, val httpStatus: Int, val requestParams: JsonNode, val responseBody: JsonNode)
+
+/**
+ * `GET /api/v1/scans/{id}/google-flagged` (spec 2026-11-20 §4.3): Google's own warnings from its sign-in log, newest first.
+ * UNAVAILABLE: none of the ten names was read, never "no warnings". [since]: the first day the rows cover; [incomplete]: some
+ * names were not read, so the list may be missing some.
+ */
+data class GoogleFlaggedDto(
+    val jobId: UUID,
+    val state: HygieneViewState,
+    val unavailableReason: String?,
+    val months: Int,
+    val since: LocalDate?,
+    val incomplete: Boolean,
+    val rows: List<GoogleFlaggedRowDto>,
+)
+
+/** One warning: the day in the tenant's zone, the sentence (naming the account as People does), and Google's event name. */
+data class GoogleFlaggedRowDto(val at: Instant, val date: LocalDate, val eventName: String, val sentence: String, val seatId: UUID?)

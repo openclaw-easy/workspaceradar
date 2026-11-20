@@ -124,6 +124,14 @@ class ArchitectureTest {
         assertThat(offenders).describedAs("runtime HTTP verb or second HTTP client").isEmpty()
     }
 
+    /** Spec 2026-11-20 §3.1, ruling 414: dnsjava is reached only through `dns/DnsJavaResolver`, behind `MailDnsResolver`. */
+    @Test
+    fun `only the DNS resolver may import dnsjava`() {
+        val users = mainSources.filter { "org.xbill" in it.readText() }
+        assertThat(users).describedAs("files naming dnsjava").hasSize(1)
+        assertThat(users.single().path.replace('\\', '/')).endsWith("/com/licencereclaim/dns/DnsJavaResolver.kt")
+    }
+
     @Test
     fun `no source mentions a restricted content scope`() {
         val restricted = listOf("auth/gmail.", "auth/drive", "auth/calendar", "mail.google.com")

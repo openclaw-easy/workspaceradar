@@ -42,6 +42,9 @@ class FindingInputsLoader(
     private val pricing: InsightPricing,
     private val addOns: com.licencereclaim.persistence.AddOnRepository,
     private val adminLogs: com.licencereclaim.adminlog.AdminLogReader,
+    private val adminAccounts: com.licencereclaim.persistence.AdminAccountRepository,
+    private val mailDns: com.licencereclaim.persistence.MailDnsRepository,
+    private val findings: com.licencereclaim.persistence.FindingRepository,
 ) {
     fun load(tenant: Tenant, job: ScanJob): FindingInputs {
         val verdicts = results.verdicts(tenant.id, job.id)
@@ -55,7 +58,10 @@ class FindingInputsLoader(
         val neverUsed = results.neverUsedSeatSkus(tenant.id, job.id)
         val activePriced = pricing.licences(tenant, job.id, atRisk + neverUsed.keys).values.flatten()
 
-        val hygieneFetched = hygiene.scan(tenant.id, job.id)?.fetched == true
+        val hygieneScan = hygiene.scan(tenant.id, job.id)
+        val hygieneFetched = hygieneScan?.fetched == true
+        // Spec 2026-11-20 §1.3: the strength keys are behind a probe; only a report that asked them can claim a passkey is missing.
+        val strengthRead = hygieneFetched && hygieneScan?.strengthRead == true
         val hygieneSeats = if (hygieneFetched) hygiene.seats(tenant.id, job.id) else emptyList()
 
         val emailToSeat = seats.emails(tenant.id).entries.associate { it.value.lowercase() to it.key }
@@ -109,6 +115,9 @@ class FindingInputsLoader(
         signInFacts.filterValues { it.contradiction }.keys.takeIf { it.isNotEmpty() }?.let { seats ->
             log.info("scan {} tenant {}: Google says {} seat(s) never completed a first sign-in, yet they show use; activity wins: {}", job.id, tenant.id, seats.size, seats.sorted())
         }
+        val adminAccountFetched = adminAccounts.scan(tenant.id, job.id)?.fetched == true
+        val adminFacts = if (adminAccountFetched) adminAccounts.facts(tenant.id, job.id) else emptyMap()
+        val dns = mailDns.find(tenant.id, job.id)
         val addOnScan = addOns.scan(tenant.id, job.id)
         val addOnLicences = if (addOnScan?.fetched == true) addOns.licences(tenant.id, job.id) else emptyList()
         // Ruling 271: the admin log is optional to the agent hook; a failure reading it gives no dates, never a failed hook.
@@ -141,7 +150,8 @@ class FindingInputsLoader(
             releasedLicenceValueBySeat = released,
             previousAdminSeatIds = previousAdminSeatIds,
             previousForwardingSeatIds = previousForwardingSeatIds,
-            unavailableKinds = unavailableKinds(hygieneFetched, forwardingFetched, aiScan, edition?.second, results.usageEvidenceComplete(tenant.id, job.id), FindingProducers.superAdminFlagUnknown(hygieneSeats), addOnFetched = addOnScan?.fetched == true),
+            unavailableKinds = unavailableKinds(hygieneFetched, forwardingFetched, aiScan, edition?.second, results.usageEvidenceComplete(tenant.id, job.id), FindingProducers.superAdminFlagUnknown(hygieneSeats), addOnFetched = addOnScan?.fetched == true,
+                strengthRead = strengthRead, adminAccountFetched = adminAccountFetched, mailDnsUnavailable = FindingProducers.mailDnsUnavailable(dns)),
             archivedSeatIds = archivedSeatIds,
             seenBeforePreviousScan = previous?.startedAt?.let { seats.firstSeenBefore(tenant.id, it) }.orEmpty(),
             scannedAt = job.startedAt,
@@ -152,6 +162,13 @@ class FindingInputsLoader(
             signInFacts = signInFacts,
             addOnLicences = addOnLicences,
             addOnUnreadProducts = addOnScan?.let { it.unreadProducts + it.notReadableProducts }.orEmpty(),
+            strengthRead = strengthRead,
+            strengthUnknownSeats = FindingProducers.strengthUnknownSeats(hygieneSeats),
+            adminFacts = adminFacts,
+            adminAccountFetched = adminAccountFetched,
+            recoveryUnknownSeats = FindingProducers.recoveryUnknownSeats(hygieneSeats, adminFacts),
+            mailDns = dns,
+            openMailDnsGap = findings.openOfKind(tenant.id, FindingKind.MAIL_DNS_GAP).firstOrNull(),
         )
     }
 
@@ -167,6 +184,7 @@ class FindingInputsLoader(
          */
         fun unavailableKinds(
             hygieneFetched: Boolean, forwardingFetched: Boolean, aiScan: AiScanRecord?, edition: EditionFit?, usageEvidenceComplete: Boolean = true, superAdminFlagUnknown: Boolean = false, addOnFetched: Boolean = true,
+            strengthRead: Boolean = true, adminAccountFetched: Boolean = true, mailDnsUnavailable: Boolean = false,
         ): Set<FindingKind> = buildSet {
             if (!hygieneFetched) addAll(FindingKind.HYGIENE_KINDS)
             if (!forwardingFetched) add(FindingKind.MAIL_FORWARDED_OUTSIDE)
@@ -176,6 +194,12 @@ class FindingInputsLoader(
             if (superAdminFlagUnknown) add(FindingKind.SOLE_SUPER_ADMIN)
             // No scan row, or one that did not fetch: unknown, never "none" (a missing row is treated as an unfetched one).
             if (!addOnFetched) add(FindingKind.ADDON_ON_IDLE_SEAT)
+            // Spec 2026-11-20 §1.3: refused strength keys say nothing about a passkey, either way.
+            if (!strengthRead) add(FindingKind.ADMIN_NO_PASSKEY)
+            // §2.2; ruling 452: without the hygiene rows' Directory flags a super admin past the cap looks like nobody.
+            if (!adminAccountFetched || !hygieneFetched) add(FindingKind.SUPER_ADMIN_NO_RECOVERY)
+            // Ruling 419: unknown is never "fixed".
+            if (mailDnsUnavailable) add(FindingKind.MAIL_DNS_GAP)
         }
     }
 

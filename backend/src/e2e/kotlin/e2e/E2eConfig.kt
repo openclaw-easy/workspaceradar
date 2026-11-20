@@ -112,6 +112,7 @@ class E2eController(
     private val clock: Clock,
     private val jdbc: JdbcClient,
     private val json: ObjectMapper,
+    private val dns: FixtureDnsResolver,
     @Value("\${e2e.stub-url}") private val stubUrl: String,
 ) {
     /**
@@ -141,7 +142,27 @@ class E2eController(
         "stub" to stubUrl,
         "outboundRefused" to OutboundGuard.violations,
         "mailCaptured" to mail.sent.size,
+        // Spec 2026-11-20 §10: must be false. The fixture's fake recovery number or address in any table or evidence row.
+        "recoveryValueStored" to recoveryValueStored(),
+        "dnsQueries" to dns.queries.size,
+        "dnsUnrecognised" to dns.unrecognised,
     )
+
+    /**
+     * Every table of the app's schema, each row as text, searched for `admin@`'s fake recovery number (its digits, so a form
+     * without the `+` counts too) and address. Recovery is presence only (spec 2026-11-20 §2.1): neither may ever be kept.
+     */
+    private fun recoveryValueStored(): Boolean {
+        val tables = jdbc.sql(
+            "select table_name from information_schema.tables where table_schema = current_schema() and table_type = 'BASE TABLE'",
+        ).query(String::class.java).list()
+        val digits = "%" + StubDomain.RECOVERY_PHONE.filter(Char::isDigit) + "%"
+        val address = "%" + StubDomain.RECOVERY_EMAIL + "%"
+        return tables.any { table ->
+            jdbc.sql("""select exists (select 1 from "${table.replace("\"", "\"\"")}" r where r::text ilike ? or r::text ilike ?)""")
+                .params(digits, address).query(Boolean::class.java).single()
+        }
+    }
 
     /** What reached the sender's hand, and the outbox behind it: a dropped message shows here with its reason. */
     @GetMapping("/__e2e/mail")

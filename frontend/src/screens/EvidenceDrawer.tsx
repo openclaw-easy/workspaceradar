@@ -55,6 +55,7 @@ import { fetchJson } from "../api/client";
 import type { Confidence, DormancyState, JobEvidenceDto, SeatSignalsDto } from "../api/types";
 import { formatShortDate, formatShortDateTime } from "../format/date";
 import { DORMANCY_COVERAGE_NOTE, MAIL_APP_UNREAD_NOTE, SIGNAL_LABELS } from "../lib/copy";
+import { evidenceApiLabel } from "../lib/hygieneCopy";
 
 export interface EvidenceDrawerProps {
   seatId: string;
@@ -418,13 +419,16 @@ function EvidenceSection({ seatId, state }: { seatId: string; state: LoadState<J
                     py: 1,
                   }}
                 >
-                  <Chip label={row.api} size="small" variant="outlined" />
+                  <Chip label={evidenceApiLabel(row.api)} size="small" variant="outlined" />
                   <Box component="span" sx={{ fontFamily: "monospace", fontSize: "0.8125rem", flexGrow: 1, wordBreak: "break-all" }}>
                     {row.endpoint}
                   </Box>
-                  <Box component="span" sx={{ typography: "caption", color: "text.secondary" }}>
-                    HTTP {row.httpStatus}
-                  </Box>
+                  {/* Spec 2026-11-20 §3.3: a public DNS lookup has no HTTP status (it is recorded as 0). */}
+                  {row.api !== "dns" && (
+                    <Box component="span" sx={{ typography: "caption", color: "text.secondary" }}>
+                      HTTP {row.httpStatus}
+                    </Box>
+                  )}
                   <Box component="span" sx={{ typography: "caption", color: "text.secondary" }}>
                     {formatShortDateTime(row.fetchedAt)}
                   </Box>

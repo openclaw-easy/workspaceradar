@@ -53,6 +53,18 @@ interface GoogleWorkspaceClient {
      */
     fun getAdminLogEvents(since: Map<AdminLogGroup, Instant>): AdminLogListing = AdminLogListing.unavailable("NOT_SUPPORTED")
 
+    /**
+     * Spec 2026-11-20 §1.1: each of [userEmails]' (admins only, capped by the caller) `login_success` events from [start], for
+     * the second-step methods they used. Optional: never throws; a client that cannot read it says every admin is unread.
+     */
+    fun getSignInMethods(userEmails: List<String>, start: Instant): SignInMethodListing = SignInMethodListing.unavailable("NOT_SUPPORTED")
+
+    /**
+     * Spec 2026-11-20 §2.1: for each of [userIds] (super admins only, capped by the caller), whether a recovery email and phone
+     * are set, reduced to presence inside the client. Optional: never throws; a client that cannot read it says unread.
+     */
+    fun getRecoveryPresence(userIds: List<String>): RecoveryListing = RecoveryListing.unavailable("NOT_SUPPORTED")
+
     /** Gemini-in-Workspace-apps activity over `[start, end)` for [userEmails] only -- the add-on
      *  holders being judged, never the whole domain (audit B9). Same contract as
      *  [listAiAddOnAssignments]: unavailability is reported, not thrown. */
@@ -64,6 +76,15 @@ interface GoogleWorkspaceClient {
      */
     fun getMailForwardingEvents(start: Instant, end: Instant): ForwardingActivity =
         ForwardingActivity.unavailable(start, end, "NOT_SUPPORTED")
+
+    /**
+     * Spec 2026-11-20 §6: the customer report's three storage bands for [date], a request of its own so a refused name cannot
+     * cost the edition check. Optional: never throws; a client that cannot ask says unread.
+     */
+    fun getCustomerStorageBands(date: LocalDate): StorageBands = StorageBands.unavailable("NOT_SUPPORTED")
+
+    /** Spec 2026-11-20 §7: the customer report's third-party app list for [date], a request of its own. Optional, never throws. */
+    fun getAuthorizedApps(date: LocalDate): AuthorizedApps = AuthorizedApps.unavailable("NOT_SUPPORTED")
 
     /** The domain's pooled storage on [date] (feature 15). Optional: unknown is never zero. */
     fun getCustomerStorage(date: LocalDate): CustomerStorage = CustomerStorage(false, null, null, null, "NOT_SUPPORTED")

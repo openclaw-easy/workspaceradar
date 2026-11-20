@@ -714,6 +714,29 @@ describe("ProposalCard", () => {
     expect(decisionCall().body).toEqual({ decision: "DONE" });
   });
 
+  it("labels a link to Google's help pages as a guide, not as the Admin console (spec 2026-11-20 §3.3)", () => {
+    renderCard({
+      kind: "REVIEW", subjectType: "DOMAIN", seatId: null, primaryEmail: null, skuId: null, skuName: null, monthlyMinor: null, currency: null,
+      provenance: null, realisable: "NONE", reviewOf: "MAIL_DNS_GAP",
+      explanation: "example.com publishes no DMARC policy. These are public DNS records, set where your domain's DNS is hosted, not in the Admin console.",
+      reviewUrl: "https://knowledge.workspace.google.com/admin/security/set-up-dmarc",
+    });
+    const link = screen.getByRole("link", { name: "Read Google's guide" });
+    expect(link).toHaveAttribute("href", "https://knowledge.workspace.google.com/admin/security/set-up-dmarc");
+    expect(screen.queryByRole("link", { name: /open admin console/i })).toBeNull();
+    expect(screen.queryByText(/its own Google Account|their own Google Account/)).toBeNull();
+  });
+
+  it("says the passkey is added in the owner's own Google Account, beside the console's user list (ruling 467)", () => {
+    renderCard({
+      kind: "REVIEW", skuId: null, skuName: null, monthlyMinor: null, currency: null, provenance: null, realisable: "NONE", reviewOf: "ADMIN_NO_PASSKEY",
+      explanation: "This admin account has no passkey or security key, so its second sign-in step can be phished.",
+      reviewUrl: "https://admin.google.com/ac/users",
+    });
+    expect(screen.getByRole("link", { name: /open admin console/i })).toHaveAttribute("href", "https://admin.google.com/ac/users");
+    expect(screen.getByText(/The passkey itself is added by the account's owner, in their own Google Account, under Security\./)).toBeVisible();
+  });
+
   it("explains a refusal in plain words and stops offering answers to a closed proposal", async () => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse(409, { reason: "EXPIRED" }));
     const { onDecided } = renderCard();

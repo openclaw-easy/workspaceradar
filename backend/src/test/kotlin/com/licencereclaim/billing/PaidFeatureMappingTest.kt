@@ -32,8 +32,9 @@ class PaidFeatureMappingTest : PostgresTestBase() {
     }
 
     @Test
-    fun `every export (a csv or pdf endpoint) is paid`() {
+    fun `every export (a csv or pdf endpoint) is paid, but the domain's own action log`() {
         val unpaidExports = patterns(paid = false).filter { it.endsWith(".csv") || it.endsWith(".pdf") }
-        assertThat(unpaidExports).isEmpty()
+        // Ruling 426 (spec 2026-11-20 §5): the record of changes made to the domain is never gated, as undo is not.
+        assertThat(unpaidExports).containsExactly("/api/v1/agent/actions.csv")
     }
 }

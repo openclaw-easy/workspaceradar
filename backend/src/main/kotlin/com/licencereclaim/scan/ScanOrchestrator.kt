@@ -95,6 +95,9 @@ class ScanOrchestrator(
     private val leaver: LeaverStage,
     private val addOns: AddOnStage,
     private val adminLog: AdminLogStage,
+    private val adminAccount: AdminAccountStage,
+    private val mailDns: MailDnsStage,
+    private val customerReport: CustomerReportStage,
     private val recompute: SavingsRecomputeService,
     /** See [failUnfinishedScansOnShutdown]. After the web server's own graceful drain, and inside
      *  the host's stop timeout: `stop_grace_period: 90s` on Lightsail (docker-compose.yml), 120 s
@@ -476,6 +479,39 @@ class ScanOrchestrator(
             } catch (e: Exception) {
                 log.warn("admin log for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
                 runCatching { adminLog.recordUnavailable(tenant, job, "ADMIN_LOG_STAGE_ERROR") }
+            }
+
+            // How the admin accounts are protected (spec 2026-11-20 §1, §2, ruling 435): the same isolation.
+            if (!stillInFlight("admin accounts")) return
+            try {
+                adminAccount.run(tenant, job, recording, rosterResult.roster)
+            } catch (e: JobNoLongerInFlightException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn("admin accounts for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
+                runCatching { adminAccount.recordUnavailable(tenant, job, "ADMIN_ACCOUNT_STAGE_ERROR") }
+            }
+
+            // The primary domain's public mail DNS (spec 2026-11-20 §3, ruling 435): the same isolation; a failure is every status unknown.
+            if (!stillInFlight("mail DNS")) return
+            try {
+                mailDns.run(tenant, job)
+            } catch (e: JobNoLongerInFlightException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn("mail DNS for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
+                runCatching { mailDns.recordUnavailable(tenant, job, "MAIL_DNS_STAGE_ERROR") }
+            }
+
+            // The customer report's storage bands and app list (spec 2026-11-20 §6, §7, ruling 435): the same isolation.
+            if (!stillInFlight("customer report")) return
+            try {
+                customerReport.run(tenant, job, recording, result.snapshotDate)
+            } catch (e: JobNoLongerInFlightException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn("customer report for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
+                runCatching { customerReport.recordUnavailable(tenant, job, "CUSTOMER_REPORT_STAGE_ERROR") }
             }
 
             // COMPLETE requires every sampled date to have been fetched with every application

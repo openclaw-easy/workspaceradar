@@ -50,7 +50,8 @@ class FindingInputsLoaderTest {
 
     @Test
     fun `each stage that could not fetch keeps its own kinds only`() {
-        assertThat(kinds(hygiene = false)).containsExactlyInAnyOrderElementsOf(FindingKind.HYGIENE_KINDS)
+        // Ruling 452: without the hygiene rows' Directory flags, a super admin past the recovery cap cannot be told from an ordinary account.
+        assertThat(kinds(hygiene = false)).containsExactlyInAnyOrderElementsOf(FindingKind.HYGIENE_KINDS + FindingKind.SUPER_ADMIN_NO_RECOVERY)
         assertThat(kinds(forwarding = false)).containsExactly(FindingKind.MAIL_FORWARDED_OUTSIDE)
         assertThat(kinds(ai = null)).containsExactly(FindingKind.UNUSED_AI_ADDON)
         assertThat(kinds(ai = aiRead.copy(assignmentsFetched = false))).containsExactly(FindingKind.UNUSED_AI_ADDON)

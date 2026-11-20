@@ -1,0 +1,348 @@
+{
+  "_comment": "The Activity list's action titles (actionTitle in actions.ts), pinned for the server's CSV export (ActionText.title). Both sides' tests read this file; change the words on both sides together.",
+  "cases": [
+    {
+      "kind": "RELEASE_LICENCE",
+      "skuName": "Business Standard",
+      "outcome": "DONE",
+      "reason": null,
+      "title": "Released the Business Standard licence"
+    },
+    {
+      "kind": "RELEASE_LICENCE",
+      "skuName": "Business Standard",
+      "outcome": "DONE",
+      "reason": "SETTLED_BY_SCAN",
+      "title": "Released the Business Standard licence"
+    },
+    {
+      "kind": "RELEASE_LICENCE",
+      "skuName": "Business Standard",
+      "outcome": "DONE",
+      "reason": "SETTLED_BY_SCAN_SEAT_GONE",
+      "title": "Release of the Business Standard licence"
+    },
+    {
+      "kind": "RELEASE_LICENCE",
+      "skuName": "Business Standard",
+      "outcome": "FAILED",
+      "reason": "HTTP_403",
+      "title": "Release of the Business Standard licence"
+    },
+    {
+      "kind": "RELEASE_LICENCE",
+      "skuName": "Business Standard",
+      "outcome": "UNKNOWN_OUTCOME",
+      "reason": null,
+      "title": "Release of the Business Standard licence"
+    },
+    {
+      "kind": "RELEASE_LICENCE",
+      "skuName": "Business Standard",
+      "outcome": "SKIPPED_CHANGED",
+      "reason": "SEAT_ACTIVE",
+      "title": "Release of the Business Standard licence"
+    },
+    {
+      "kind": "RELEASE_LICENCE",
+      "skuName": "Business Standard",
+      "outcome": "RUNNING",
+      "reason": null,
+      "title": "Release of the Business Standard licence"
+    },
+    {
+      "kind": "RELEASE_LICENCE",
+      "skuName": null,
+      "outcome": "DONE",
+      "reason": null,
+      "title": "Released the licence"
+    },
+    {
+      "kind": "RELEASE_LICENCE",
+      "skuName": null,
+      "outcome": "DONE",
+      "reason": "SETTLED_BY_SCAN",
+      "title": "Released the licence"
+    },
+    {
+      "kind": "RELEASE_LICENCE",
+      "skuName": null,
+      "outcome": "DONE",
+      "reason": "SETTLED_BY_SCAN_SEAT_GONE",
+      "title": "Release of the licence"
+    },
+    {
+      "kind": "RELEASE_LICENCE",
+      "skuName": null,
+      "outcome": "FAILED",
+      "reason": "HTTP_403",
+      "title": "Release of the licence"
+    },
+    {
+      "kind": "RELEASE_LICENCE",
+      "skuName": null,
+      "outcome": "UNKNOWN_OUTCOME",
+      "reason": null,
+      "title": "Release of the licence"
+    },
+    {
+      "kind": "RELEASE_LICENCE",
+      "skuName": null,
+      "outcome": "SKIPPED_CHANGED",
+      "reason": "SEAT_ACTIVE",
+      "title": "Release of the licence"
+    },
+    {
+      "kind": "RELEASE_LICENCE",
+      "skuName": null,
+      "outcome": "RUNNING",
+      "reason": null,
+      "title": "Release of the licence"
+    },
+    {
+      "kind": "SUSPEND_USER",
+      "skuName": null,
+      "outcome": "DONE",
+      "reason": null,
+      "title": "Suspended the account"
+    },
+    {
+      "kind": "SUSPEND_USER",
+      "skuName": null,
+      "outcome": "DONE",
+      "reason": "SETTLED_BY_SCAN",
+      "title": "Suspended the account"
+    },
+    {
+      "kind": "SUSPEND_USER",
+      "skuName": null,
+      "outcome": "DONE",
+      "reason": "SETTLED_BY_SCAN_SEAT_GONE",
+      "title": "Suspension of the account"
+    },
+    {
+      "kind": "SUSPEND_USER",
+      "skuName": null,
+      "outcome": "FAILED",
+      "reason": "HTTP_403",
+      "title": "Suspension of the account"
+    },
+    {
+      "kind": "SUSPEND_USER",
+      "skuName": null,
+      "outcome": "UNKNOWN_OUTCOME",
+      "reason": null,
+      "title": "Suspension of the account"
+    },
+    {
+      "kind": "SUSPEND_USER",
+      "skuName": null,
+      "outcome": "SKIPPED_CHANGED",
+      "reason": "SEAT_ACTIVE",
+      "title": "Suspension of the account"
+    },
+    {
+      "kind": "SUSPEND_USER",
+      "skuName": null,
+      "outcome": "RUNNING",
+      "reason": null,
+      "title": "Suspension of the account"
+    },
+    {
+      "kind": "REASSIGN_LICENCE",
+      "skuName": "Business Standard",
+      "outcome": "DONE",
+      "reason": null,
+      "title": "Re-assigned the Business Standard licence (undo)"
+    },
+    {
+      "kind": "REASSIGN_LICENCE",
+      "skuName": "Business Standard",
+      "outcome": "DONE",
+      "reason": "SETTLED_BY_SCAN",
+      "title": "Re-assigned the Business Standard licence (undo)"
+    },
+    {
+      "kind": "REASSIGN_LICENCE",
+      "skuName": "Business Standard",
+      "outcome": "DONE",
+      "reason": "SETTLED_BY_SCAN_SEAT_GONE",
+      "title": "Re-assignment of the Business Standard licence (undo)"
+    },
+    {
+      "kind": "REASSIGN_LICENCE",
+      "skuName": "Business Standard",
+      "outcome": "FAILED",
+      "reason": "HTTP_403",
+      "title": "Re-assignment of the Business Standard licence (undo)"
+    },
+    {
+      "kind": "REASSIGN_LICENCE",
+      "skuName": "Business Standard",
+      "outcome": "UNKNOWN_OUTCOME",
+      "reason": null,
+      "title": "Re-assignment of the Business Standard licence (undo)"
+    },
+    {
+      "kind": "REASSIGN_LICENCE",
+      "skuName": "Business Standard",
+      "outcome": "SKIPPED_CHANGED",
+      "reason": "SEAT_ACTIVE",
+      "title": "Re-assignment of the Business Standard licence (undo)"
+    },
+    {
+      "kind": "REASSIGN_LICENCE",
+      "skuName": "Business Standard",
+      "outcome": "RUNNING",
+      "reason": null,
+      "title": "Re-assignment of the Business Standard licence (undo)"
+    },
+    {
+      "kind": "REASSIGN_LICENCE",
+      "skuName": null,
+      "outcome": "DONE",
+      "reason": null,
+      "title": "Re-assigned the licence (undo)"
+    },
+    {
+      "kind": "REASSIGN_LICENCE",
+      "skuName": null,
+      "outcome": "DONE",
+      "reason": "SETTLED_BY_SCAN",
+      "title": "Re-assigned the licence (undo)"
+    },
+    {
+      "kind": "REASSIGN_LICENCE",
+      "skuName": null,
+      "outcome": "DONE",
+      "reason": "SETTLED_BY_SCAN_SEAT_GONE",
+      "title": "Re-assignment of the licence (undo)"
+    },
+    {
+      "kind": "REASSIGN_LICENCE",
+      "skuName": null,
+      "outcome": "FAILED",
+      "reason": "HTTP_403",
+      "title": "Re-assignment of the licence (undo)"
+    },
+    {
+      "kind": "REASSIGN_LICENCE",
+      "skuName": null,
+      "outcome": "UNKNOWN_OUTCOME",
+      "reason": null,
+      "title": "Re-assignment of the licence (undo)"
+    },
+    {
+      "kind": "REASSIGN_LICENCE",
+      "skuName": null,
+      "outcome": "SKIPPED_CHANGED",
+      "reason": "SEAT_ACTIVE",
+      "title": "Re-assignment of the licence (undo)"
+    },
+    {
+      "kind": "REASSIGN_LICENCE",
+      "skuName": null,
+      "outcome": "RUNNING",
+      "reason": null,
+      "title": "Re-assignment of the licence (undo)"
+    },
+    {
+      "kind": "UNSUSPEND_USER",
+      "skuName": null,
+      "outcome": "DONE",
+      "reason": null,
+      "title": "Unsuspended the account (undo)"
+    },
+    {
+      "kind": "UNSUSPEND_USER",
+      "skuName": null,
+      "outcome": "DONE",
+      "reason": "SETTLED_BY_SCAN",
+      "title": "Unsuspended the account (undo)"
+    },
+    {
+      "kind": "UNSUSPEND_USER",
+      "skuName": null,
+      "outcome": "DONE",
+      "reason": "SETTLED_BY_SCAN_SEAT_GONE",
+      "title": "Unsuspension of the account (undo)"
+    },
+    {
+      "kind": "UNSUSPEND_USER",
+      "skuName": null,
+      "outcome": "FAILED",
+      "reason": "HTTP_403",
+      "title": "Unsuspension of the account (undo)"
+    },
+    {
+      "kind": "UNSUSPEND_USER",
+      "skuName": null,
+      "outcome": "UNKNOWN_OUTCOME",
+      "reason": null,
+      "title": "Unsuspension of the account (undo)"
+    },
+    {
+      "kind": "UNSUSPEND_USER",
+      "skuName": null,
+      "outcome": "SKIPPED_CHANGED",
+      "reason": "SEAT_ACTIVE",
+      "title": "Unsuspension of the account (undo)"
+    },
+    {
+      "kind": "UNSUSPEND_USER",
+      "skuName": null,
+      "outcome": "RUNNING",
+      "reason": null,
+      "title": "Unsuspension of the account (undo)"
+    },
+    {
+      "kind": "REVIEW",
+      "skuName": null,
+      "outcome": "DONE",
+      "reason": null,
+      "title": "Review"
+    },
+    {
+      "kind": "REVIEW",
+      "skuName": null,
+      "outcome": "DONE",
+      "reason": "SETTLED_BY_SCAN",
+      "title": "Review"
+    },
+    {
+      "kind": "REVIEW",
+      "skuName": null,
+      "outcome": "DONE",
+      "reason": "SETTLED_BY_SCAN_SEAT_GONE",
+      "title": "Review"
+    },
+    {
+      "kind": "REVIEW",
+      "skuName": null,
+      "outcome": "FAILED",
+      "reason": "HTTP_403",
+      "title": "Review"
+    },
+    {
+      "kind": "REVIEW",
+      "skuName": null,
+      "outcome": "UNKNOWN_OUTCOME",
+      "reason": null,
+      "title": "Review"
+    },
+    {
+      "kind": "REVIEW",
+      "skuName": null,
+      "outcome": "SKIPPED_CHANGED",
+      "reason": "SEAT_ACTIVE",
+      "title": "Review"
+    },
+    {
+      "kind": "REVIEW",
+      "skuName": null,
+      "outcome": "RUNNING",
+      "reason": null,
+      "title": "Review"
+    }
+  ]
+}

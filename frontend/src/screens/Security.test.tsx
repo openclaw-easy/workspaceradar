@@ -66,11 +66,11 @@ function view(overrides: Partial<HygieneDto> = {}): HygieneDto {
   };
 }
 
-/** The admin log answers 404 here (it renders nothing): these tests are about the hygiene view. */
+/** The admin log and Google's warnings answer 404 here (they render nothing): these tests are about the hygiene view. */
 function routeFetch(hygiene: Response[]) {
   const queue = [...hygiene];
   vi.mocked(fetch).mockImplementation(async (input) => {
-    if (String(input).includes("/admin-log")) return jsonResponse(404, {});
+    if (String(input).includes("/admin-log") || String(input).includes("/google-flagged")) return jsonResponse(404, {});
     return queue.length > 1 ? queue.shift()! : queue[0];
   });
 }
@@ -298,5 +298,81 @@ describe("Security", () => {
     await act(async () => second(jsonResponse(500, {})));
     expect(screen.getByText("Could not load the admin changes right now.")).toBeVisible();
     expect(screen.queryByText(row.sentence)).toBeNull();
+  });
+
+  it("shows every section at once, in order: Google's warnings, admin changes, forwarding, hygiene, admin accounts, mail DNS, apps (spec 2026-11-20)", async () => {
+    const full = view({
+      forwarding: { state: "READY", unavailableReason: null, windowStart: "2026-10-20T00:00:00Z", windowEnd: "2026-11-19T00:00:00Z", events: [] },
+      strengthRead: true,
+      adminAccounts: { state: "READY", unavailableReason: null, adminsOverCap: 0, superAdminsOverCap: 0 },
+      admins: [{
+        seatId: "s1", primaryEmail: "person1@example.com", superAdmin: true, protection: "TWO_SV_NO_KEY", twoSvProtected: true, passkeysEnrolled: 0,
+        securityKeys: 0, signInState: "READ", signInMethods: ["password", "idv_preregistered_phone"], phoneCodeAt: "2026-11-10T09:00:00Z",
+        recoveryState: "READ", recoveryEmailSet: false, recoveryPhoneSet: false,
+      }],
+      mailDns: {
+        state: "READY", unavailableReason: null, domain: "example.com", checkedAt: "2026-11-19T06:00:00Z", mx: "GOOGLE", spf: "GOOGLE", dmarc: "NONE",
+        dmarcPolicy: null, dmarcFoundAt: null, dkim: "NOT_AT_DEFAULT", mxHosts: ["smtp.google.com"], spfRecords: ["v=spf1 include:_spf.google.com ~all"],
+        dmarcRecords: [], gaps: ["DMARC_NONE"],
+      },
+      apps: { state: "READY", readState: "READ", unavailableReason: null, reportDate: "2026-11-18", truncated: false, apps: [{ name: "Slack", users: 4 }] },
+    });
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/v1/scans/job-1/admin-log")
+        return jsonResponse(200, { jobId: "job-1", state: "READY", unavailableReason: null, windowEnd: "2026-11-19T08:00:00Z", full: false, unreadGroups: [], days: [], truncated: false });
+      if (url === "/api/v1/scans/job-1/google-flagged")
+        return jsonResponse(200, {
+          jobId: "job-1", state: "READY", unavailableReason: null, months: 1, since: "2026-10-20", incomplete: false,
+          rows: [{ at: "2026-11-17T09:00:00Z", date: "2026-11-17", eventName: "suspicious_login", sentence: "Google flagged a suspicious sign-in to person2@example.com", seatId: "s2" }],
+        });
+      if (url === "/api/v1/scans/job-1/hygiene") return jsonResponse(200, full);
+      return jsonResponse(404, {});
+    });
+    await act(async () => {
+      render(<Security jobId="job-1" />);
+    });
+
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+      "Flagged by Google",
+      "Admin changes",
+      expect.stringMatching(/forward/i),
+      "Admin accounts",
+      "Mail authentication",
+      "Apps with access to your users' data",
+    ]);
+    expect(screen.getByText("17 November 2026: Google flagged a suspicious sign-in to person2@example.com.")).toBeVisible();
+    const adminTable = within(screen.getByRole("table", { name: "Admin accounts" }));
+    expect(adminTable.getAllByText(/Neither set/).length).toBeGreaterThan(0);
+    expect(adminTable.getAllByText(/Code sent to a phone/).length).toBeGreaterThan(0);
+    expect(screen.getByText("DMARC: no policy published.")).toBeVisible();
+    expect(within(screen.getByRole("table", { name: "Apps with access to your users' data" })).getByRole("row", { name: "Slack 4" })).toBeVisible();
+    // Rule 8: still nothing to press but the filter, the six-month views and the hygiene list's own paging.
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Show 6 months", "Show 6 months"]);
+    // WCAG 2.5.3: each accessible name starts with the visible words, and says which list it widens.
+    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Show 6 months of Google's warnings",
+      "Show 6 months of admin changes",
+    ]);
+  });
+
+  it("shows mail DNS and the app list even when Google's account report could not be read", async () => {
+    routeFetch([
+      jsonResponse(200, view({
+        state: "UNAVAILABLE", summary: null, seats: [], reportDate: null,
+        mailDns: {
+          state: "READY", unavailableReason: null, domain: "example.com", checkedAt: "2026-11-19T06:00:00Z", mx: "UNKNOWN", spf: "UNKNOWN", dmarc: "UNKNOWN",
+          dmarcPolicy: null, dmarcFoundAt: null, dkim: "UNKNOWN", mxHosts: [], spfRecords: [], dmarcRecords: [], gaps: [],
+        },
+        apps: { state: "UNAVAILABLE", readState: "UNREADABLE", unavailableReason: "UNREADABLE", reportDate: null, truncated: false, apps: [] },
+      })),
+    ]);
+    await act(async () => {
+      render(<Security jobId="job-1" />);
+    });
+    expect(screen.getByText(/account report couldn't be read/)).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Admin accounts" })).toBeNull();
+    expect(screen.getByText("Could not look up DMARC on this scan.")).toBeVisible();
+    expect(screen.getByText("Could not read Google's app list on this scan.")).toBeVisible();
   });
 });

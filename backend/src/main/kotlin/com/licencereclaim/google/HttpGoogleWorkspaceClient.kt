@@ -385,14 +385,15 @@ class HttpGoogleWorkspaceClient(
     /** One name, every page or nothing: more than [MAX_ADMIN_LOG_PAGES] pages is `TOO_MANY_EVENTS`, since Google states no order. */
     private fun listAdminLogName(spec: AdminLogEventSpec, start: Instant): AdminLogNameRead {
         val out = mutableListOf<AdminLogEvent>()
-        val endpoint = "activities.list admin ${spec.name}"
+        // Spec 2026-11-20 §4.1: the name's own log; the admin names' endpoint is unchanged ("activities.list admin {name}").
+        val endpoint = "activities.list ${spec.application.path} ${spec.name}"
         val cursor = PageCursor("reports.$endpoint")
         val startTime = start.truncatedTo(ChronoUnit.SECONDS).toString()
         var pageToken: String? = null
         var pages = 0
         while (true) {
             val url = buildString {
-                append("$adminBaseUrl/admin/reports/v1/activity/users/all/applications/admin")
+                append("$adminBaseUrl/admin/reports/v1/activity/users/all/applications/${spec.application.path}")
                 append("?eventName=${queryValue(spec.name)}&startTime=${queryValue(startTime)}&maxResults=1000")
                 append("&fields=${queryValue(ADMIN_LOG_FIELDS)}")
                 if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
@@ -436,12 +437,124 @@ class HttpGoogleWorkspaceClient(
                 key = "$at|$qualifier|${spec.name}|$index",
                 name = spec.name, group = spec.group, at = at,
                 actorEmail = actorEmail, actorCallerType = callerType,
-                userEmail = address("USER_EMAIL"),
+                // Spec 2026-11-20 §4.1: the account the event is about; with no target parameter, the actor (gov_attack_warning).
+                // A login warning whose parameter is absent names its actor too (§10 check 6: Google may use either); an admin
+                // change without its target names nobody, since its actor is the admin who made it.
+                userEmail = if (spec.application == LogApplication.LOGIN) spec.targetParameter?.let(::address) ?: actorEmail
+                else spec.targetParameter?.let(::address) ?: actorEmail.takeIf { spec.targetParameter == null },
                 destinationUserEmail = address("DESTINATION_USER_EMAIL"),
                 renamedTo = if (spec.name == AdminLogEvents.RENAME_USER) address("NEW_VALUE") else null,
                 details = AdminLogParameters.details(spec.name, params),
             )
         }
+    }
+
+    /**
+     * Spec 2026-11-20 §1.1: each admin's `login_success` events from [start], one listing per admin, at most [MAX_SIGN_IN_PAGES]
+     * pages. No `ipAddress`, no `actor`; the evidence keeps each event's time and method only ([SignInMethodEvidence.rebuild]).
+     * The ruling 193 pattern: a 404 or 400 is that admin's; a 401/403, or one admin spending the retry budget, makes every
+     * admin after it unread without a request.
+     */
+    override fun getSignInMethods(userEmails: List<String>, start: Instant): SignInMethodListing {
+        val startTime = start.truncatedTo(ChronoUnit.SECONDS).toString()
+        val out = linkedMapOf<String, SignInMethods>()
+        var stopped = false
+        for (email in userEmails.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()) {
+            if (stopped) { out[email] = SignInMethods.UNREAD; continue }
+            out[email] = try {
+                when (val r = listSignIns(email, startTime)) {
+                    is SignInRead.Read -> r.methods
+                    is SignInRead.Stop -> { stopped = true; SignInMethods.UNREAD }
+                    SignInRead.Unread -> SignInMethods.UNREAD
+                }
+            } catch (e: RetryableGoogleException) {
+                stopped = true
+                SignInMethods.UNREAD
+            } catch (e: PermanentGoogleException) {
+                SignInMethods.UNREAD
+            }
+        }
+        return SignInMethodListing(out, null)
+    }
+
+    private sealed interface SignInRead {
+        data class Read(val methods: SignInMethods) : SignInRead
+        data object Unread : SignInRead
+        data object Stop : SignInRead
+    }
+
+    private fun listSignIns(email: String, startTime: String): SignInRead {
+        val endpoint = "activities.list login ${SignInMethodEvidence.EVENT}"
+        val cursor = PageCursor("reports.$endpoint")
+        val methods = linkedSetOf<String>()
+        var phoneAt: Instant? = null
+        var pageToken: String? = null
+        var pages = 0
+        while (true) {
+            val url = buildString {
+                append("$adminBaseUrl/admin/reports/v1/activity/users/${UriUtils.encodePathSegment(email, Charsets.UTF_8)}/applications/login")
+                append("?eventName=${SignInMethodEvidence.EVENT}&startTime=${queryValue(startTime)}&maxResults=1000")
+                append("&fields=${queryValue(SIGN_IN_FIELDS)}")
+                if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
+            }
+            val requestParams = requestParamsOf("userKey" to email, "eventName" to SignInMethodEvidence.EVENT, "startTime" to startTime, "pageToken" to pageToken)
+            val body = when (val r = fetchOptional("reports", endpoint, requestParams, url, SignInMethodEvidence::rebuild)) {
+                is Optional.Unavailable -> return if (r.reason == "PERMISSION_DENIED") SignInRead.Stop else SignInRead.Unread
+                is Optional.Body -> r.body
+            }
+            val root = runCatching { json.readTree(body) }.getOrNull()?.takeIf { it.isObject } ?: return SignInRead.Unread
+            for ((at, seen) in SignInMethodEvidence.signIns(root)) {
+                methods += seen
+                if (at != null && seen.any { it in SignInMethodEvidence.PHONE_METHODS }) phoneAt = maxOf(phoneAt ?: at, at)
+            }
+            pages++
+            pageToken = cursor.next(root["nextPageToken"].textOrNull())
+            if (pageToken == null) return SignInRead.Read(SignInMethods(SignInState.READ, methods, phoneAt))
+            // Ruling 406: past the pages read, a method seen still counts and nothing is claimed absent.
+            if (pages >= MAX_SIGN_IN_PAGES) return SignInRead.Read(SignInMethods(SignInState.PARTIAL, methods, phoneAt))
+        }
+    }
+
+    /**
+     * Spec 2026-11-20 §2.1, ruling 410: one `users.get` per super admin with the mask `id,recoveryEmail,recoveryPhone`; the
+     * `users` listing's mask is never widened. The answer is reduced to presence here: the recorder receives
+     * [RecoveryEvidence.rebuild]'s `[present]`/`[absent]` body (any other status, [RecoveryEvidence.errorBody]), and the parse
+     * returns booleans. Nothing here logs a body or puts one in an exception. A 404 or 400 is that user's; a 401/403, or a spent
+     * retry budget, or any [PermanentGoogleException], makes every user after it unread without a request; nothing is thrown.
+     */
+    override fun getRecoveryPresence(userIds: List<String>): RecoveryListing {
+        val out = linkedMapOf<String, RecoveryPresence>()
+        var stopped = false
+        for (id in userIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()) {
+            if (stopped) { out[id] = RecoveryPresence.UNREAD; continue }
+            val url = "$adminBaseUrl/admin/directory/v1/users/${UriUtils.encodePathSegment(id, Charsets.UTF_8)}?fields=${queryValue(RECOVERY_FIELDS)}"
+            val requestParams = requestParamsOf("userKey" to id, "fields" to RECOVERY_FIELDS)
+            out[id] = try {
+                GoogleRetry.withBackoff(maxAttempts, baseBackoffMs, maxBackoffMs, maxRetryAfterMs) {
+                    val raw = performGet(url)
+                    val ok = raw.status in 200..299
+                    rawRecorder.record(
+                        "directory", "users.get recovery", json.writeValueAsString(requestParams),
+                        if (ok) RecoveryEvidence.rebuild(raw.body) else RecoveryEvidence.errorBody(raw.body), raw.status,
+                    )
+                    when {
+                        ok -> RecoveryEvidence.presence(raw.body, id)
+                        isRetryable(raw) -> throw RetryableGoogleException("Google directory.users.get recovery returned ${raw.status}", retryAfterMs = raw.retryAfterMs)
+                        raw.status == 401 || raw.status == 403 -> { stopped = true; RecoveryPresence.UNREAD }
+                        else -> RecoveryPresence.UNREAD
+                    }
+                }
+            } catch (e: RetryableGoogleException) {
+                stopped = true
+                RecoveryPresence.UNREAD
+            } catch (e: PermanentGoogleException) {
+                // Ruling 486: never thrown out of here (a refused token, an unreadable answer), so the stage keeps the sign-ins it
+                // already read. Every user after it is unread without a request, as after a 403.
+                stopped = true
+                RecoveryPresence.UNREAD
+            }
+        }
+        return RecoveryListing(out, null)
     }
 
     /**
@@ -572,6 +685,116 @@ class HttpGoogleWorkspaceClient(
             CustomerStorage(false, date, null, null, "UNREADABLE_RESPONSE")
         } catch (e: com.fasterxml.jackson.core.JsonProcessingException) {
             CustomerStorage(false, date, null, null, "UNREADABLE_RESPONSE")
+        }
+    }
+
+    /**
+     * Spec 2026-11-20 §6: the three storage bands, on their own request. A band Google leaves out is unknown; none of the three is
+     * no data for the date (the stage walks back). 400 or 404 is not readable; a refusal, an outage or an odd body is unread.
+     */
+    override fun getCustomerStorageBands(date: LocalDate): StorageBands =
+        when (val r = readCustomerReport(date, BAND_PARAMETERS, "customerUsageReports.get accounts storage bands")) {
+            is CustomerRead.Failed -> StorageBands.unavailable(r.reason, if (r.notReadable) ReadState.NOT_READABLE else ReadState.UNREAD, date)
+            is CustomerRead.Params -> {
+                fun band(name: String): Int? = r.params.firstOrNull { it["name"].textOrNull() == name }
+                    ?.get("intValue")?.takeIf { !it.isNull }?.asText()?.trim()?.toIntOrNull()?.takeIf { it >= 0 }
+                val (lt50, mid, ge80) = BAND_PARAMETERS.map(::band)
+                if (lt50 == null && mid == null && ge80 == null) StorageBands.unavailable(NO_REPORT_DATA, date = date)
+                else StorageBands(ReadState.READ, date, lt50, mid, ge80, null)
+            }
+        }
+
+    /**
+     * Spec 2026-11-20 §7, parsed defensively: no live payload has been seen. An entry counts when it has a non-negative whole
+     * `num_users` (a number or a numeric string); its name is `client_name`, else `app_name`, cut to 200 characters, or null.
+     * The parameter absent, not a list, or a list with entries none of which counts, is [AppsState.UNREADABLE], never "no
+     * apps"; only a present, empty list is [AppsState.NONE_LISTED]. Google's client id is never read into the result.
+     */
+    override fun getAuthorizedApps(date: LocalDate): AuthorizedApps =
+        when (val r = readCustomerReport(date, listOf(AUTHORIZED_APPS_PARAMETER), "customerUsageReports.get accounts authorized_apps")) {
+            is CustomerRead.Failed -> AuthorizedApps.unavailable(
+                r.reason,
+                when {
+                    r.notReadable -> AppsState.NOT_READABLE
+                    r.reason == UNREADABLE_RESPONSE -> AppsState.UNREADABLE
+                    else -> AppsState.UNREAD
+                },
+                date,
+            )
+            is CustomerRead.Params -> parseAuthorizedApps(date, r.params)
+        }
+
+    private fun parseAuthorizedApps(date: LocalDate, params: JsonNode): AuthorizedApps {
+        val parameter = params.firstOrNull { it["name"].textOrNull() == AUTHORIZED_APPS_PARAMETER }
+            ?: return AuthorizedApps.unavailable("PARAMETER_ABSENT", AppsState.UNREADABLE, date)
+        val list = parameter["msgValue"]?.takeIf { it.isArray }
+            ?: return AuthorizedApps.unavailable("NOT_A_LIST", AppsState.UNREADABLE, date)
+        if (list.isEmpty) return AuthorizedApps(AppsState.NONE_LISTED, date, emptyList(), false, null)
+        val apps = list.mapNotNull { entry ->
+            if (!entry.isObject) return@mapNotNull null
+            val users = wholeCount(entry["num_users"]) ?: return@mapNotNull null
+            val name = (entry["client_name"].textOrNull() ?: entry["app_name"].textOrNull())?.trim()?.takeIf { it.isNotEmpty() }
+            AuthorizedApp(name?.let(::cutName), users)
+        }
+        if (apps.isEmpty()) return AuthorizedApps.unavailable("NO_COUNTABLE_ENTRY", AppsState.UNREADABLE, date)
+        val sorted = apps.sortedByDescending { it.users }
+        return AuthorizedApps(AppsState.READ, date, sorted.take(AuthorizedApps.MAX_APPS), sorted.size > AuthorizedApps.MAX_APPS, null)
+    }
+
+    /** A non-negative whole number, sent as a JSON number or a string of digits; anything else is no count. */
+    private fun wholeCount(node: JsonNode?): Int? = when {
+        node == null || node.isNull -> null
+        node.isIntegralNumber -> node.takeIf { it.canConvertToInt() }?.intValue()?.takeIf { it >= 0 }
+        node.isTextual -> node.asText().trim().takeIf { it.matches(DIGITS) }?.toIntOrNull()
+        else -> null
+    }
+
+    /** At most [AuthorizedApps.MAX_NAME] characters, never splitting a surrogate pair. */
+    private fun cutName(name: String): String {
+        if (name.length <= AuthorizedApps.MAX_NAME) return name
+        val end = if (Character.isHighSurrogate(name[AuthorizedApps.MAX_NAME - 1])) AuthorizedApps.MAX_NAME - 1 else AuthorizedApps.MAX_NAME
+        return name.substring(0, end)
+    }
+
+    /** A customer-report read: the first report's `parameters` list, or why there is none. */
+    private sealed interface CustomerRead {
+        data class Params(val params: JsonNode) : CustomerRead
+        /** [notReadable]: Google answered 400 or 404, most likely because it does not offer these names to this domain. */
+        data class Failed(val notReadable: Boolean, val reason: String) : CustomerRead
+    }
+
+    /**
+     * `GET /usage/dates/{date}?parameters=…`, recorded raw like every customer report read. A 400 saying the date is not yet
+     * available, a 200 with no report, or a report with no parameter list, is [NO_REPORT_DATA] (the caller walks back). Never throws.
+     */
+    private fun readCustomerReport(date: LocalDate, parameters: List<String>, endpoint: String): CustomerRead {
+        val paramsCsv = parameters.joinToString(",")
+        val url = "$adminBaseUrl/admin/reports/v1/usage/dates/$date?parameters=${queryValue(paramsCsv)}"
+        val requestParams = requestParamsOf("date" to date.toString(), "parameters" to paramsCsv)
+        return try {
+            val answer = GoogleRetry.withBackoff(maxAttempts, baseBackoffMs, maxBackoffMs, maxRetryAfterMs) {
+                val raw = performGet(url)
+                recordRaw("reports", endpoint, requestParams, raw)
+                when {
+                    raw.status in 200..299 -> Optional.Body(raw.body)
+                    isNotYetAvailable(raw) -> Optional.Unavailable(NO_REPORT_DATA)
+                    isRetryable(raw) -> throw RetryableGoogleException("Google reports.$endpoint returned ${raw.status}", retryAfterMs = raw.retryAfterMs)
+                    raw.status == 401 || raw.status == 403 -> Optional.Unavailable("PERMISSION_DENIED")
+                    else -> Optional.Unavailable("HTTP_${raw.status}")
+                }
+            }
+            val body = when (answer) {
+                is Optional.Unavailable -> return CustomerRead.Failed(answer.reason in NOT_READABLE_FOR_DOMAIN, answer.reason)
+                is Optional.Body -> answer.body
+            }
+            val root = runCatching { json.readTree(body) }.getOrNull()?.takeIf { it.isObject }
+                ?: return CustomerRead.Failed(false, UNREADABLE_RESPONSE)
+            val report = root["usageReports"]?.takeIf { it.isArray && !it.isEmpty }?.get(0)
+                ?: return CustomerRead.Failed(false, NO_REPORT_DATA)
+            val params = report["parameters"]?.takeIf { it.isArray } ?: return CustomerRead.Failed(false, NO_REPORT_DATA)
+            CustomerRead.Params(params)
+        } catch (e: RetryableGoogleException) {
+            CustomerRead.Failed(false, "TRANSIENT_ERROR")
         }
     }
 
@@ -956,12 +1179,27 @@ class HttpGoogleWorkspaceClient(
         /** Spec 2026-11-19 (admin log) §1.2, verbatim: no `ipAddress`, `ownerDomain`, `resourceDetails` or `actor.profileId`. */
         const val ADMIN_LOG_FIELDS =
             "nextPageToken,items(id(time,uniqueQualifier),actor(email,callerType),events(type,name,parameters(name,value,multiValue,boolValue,intValue)))"
+        /** Spec 2026-11-20 §1.1, verbatim: no `ipAddress`, no `actor`. */
+        const val SIGN_IN_FIELDS = "nextPageToken,items(id/time,events(name,parameters(name,value,multiValue)))"
+        /** Ruling 406: past this many pages an admin's sign-ins are PARTIAL. */
+        const val MAX_SIGN_IN_PAGES = 3
+        /** Spec 2026-11-20 §2.1: the one `users.get` mask for recovery; the `users` listing's mask stays as it is. */
+        const val RECOVERY_FIELDS = "id,recoveryEmail,recoveryPhone"
         /** A name that needs more pages than this is unread on the scan (`TOO_MANY_EVENTS`). */
         const val MAX_ADMIN_LOG_PAGES = 5
         private const val LICENCE_FIELDS = "nextPageToken,items(userId,productId,skuId,skuName)"
         private val DATA_AVAILABILITY_WARNINGS = setOf("PARTIAL_DATA_AVAILABLE", "DATA_NOT_AVAILABLE")
         /** Optional-read outcomes that are about the one user asked for (unknown or invalid key). */
         private val PER_USER_UNAVAILABLE = setOf("HTTP_404", "HTTP_400")
+
+        /** Spec 2026-11-20 §6: the customer report's storage bands, in the order [StorageBands] holds them. */
+        val BAND_PARAMETERS = listOf(
+            "accounts:num_users_used_quota_lt_50percent", "accounts:num_users_used_quota_ge_50_lt_80percent", "accounts:num_users_used_quota_ge_80percent",
+        )
+        const val AUTHORIZED_APPS_PARAMETER = "accounts:authorized_apps"
+        private const val NO_REPORT_DATA = "NO_REPORT_DATA"
+        private const val UNREADABLE_RESPONSE = "UNREADABLE_RESPONSE"
+        private val DIGITS = Regex("[0-9]{1,9}")
 
         /** Spec 2026-11-19 §3: Licensing's answer for a product the domain most likely does not have; recorded, never shown as an error. */
         private val NOT_READABLE_FOR_DOMAIN = setOf("HTTP_400", "HTTP_404")

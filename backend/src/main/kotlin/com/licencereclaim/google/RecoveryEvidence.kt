@@ -30,7 +30,12 @@ object RecoveryEvidence {
         else -> null
     }
 
-    /** The recorded body of a 200: the id Google sent, and each key as `[present]`, `[absent]` or `[unreadable]`. */
+    /**
+     * The recorded body of a 200: the id Google sent, and each key as `[present]`, `[absent]` or `[unreadable]`. Ruling 487:
+     * `keysReturned` says whether each key was in Google's answer at all (the key, never its value), because Google's JSON
+     * leaves out an unset field, so a missing key can mean "not set" or "not returned under this scope"; a later live check
+     * reads it to tell the two apart.
+     */
     fun rebuild(body: String): String {
         val root = read(body) ?: return OMITTED
         val out = json.createObjectNode()
@@ -38,6 +43,10 @@ object RecoveryEvidence {
         fun word(v: Boolean?) = when (v) { true -> PRESENT; false -> ABSENT; null -> UNREADABLE }
         out.put("recoveryEmail", word(set(root["recoveryEmail"])))
         out.put("recoveryPhone", word(set(root["recoveryPhone"])))
+        out.putObject("keysReturned").also { k ->
+            k.put("recoveryEmail", root.has("recoveryEmail"))
+            k.put("recoveryPhone", root.has("recoveryPhone"))
+        }
         return json.writeValueAsString(out)
     }
 

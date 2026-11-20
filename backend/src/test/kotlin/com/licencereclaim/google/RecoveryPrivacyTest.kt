@@ -85,6 +85,31 @@ class RecoveryPrivacyTest : ApiTestBase() {
     }
 
     @Test
+    fun `a recovery read that fails permanently never throws, and the stage keeps the sign-ins it already read`() {
+        val tenant = tenants.create("C-recovery-perm", "recovery-perm.test")
+        val admin = GoogleUser("g-admin", "admin@recovery-perm.test", false, false, "/", Instant.parse("2024-01-01T00:00:00Z"), null, isAdmin = true, isSuperAdmin = true)
+        seats.upsertAll(tenant.id, listOf(admin))
+        val job = jobs.create(tenant.id, 90)
+        var calls = 0
+        // The sign-in read gets its token; the recovery read's token refresh then fails as Google refusing the grant would.
+        val client = HttpGoogleWorkspaceClient(
+            restClient = RestClient.builder().build(),
+            accessToken = { if (calls++ == 0) "t" else throw GooglePermissionDeniedException("token refused") }, customerId = "C1",
+            rawRecorder = RawResponseRecorder { api, endpoint, params, body, status -> evidence.record(tenant.id, job.id, api, endpoint, params, body, status) },
+            adminBaseUrl = server.url("").toString().trimEnd('/'), licensingBaseUrl = server.url("").toString().trimEnd('/'),
+            maxAttempts = 2, baseBackoffMs = 1,
+        )
+        assertThat(client.getRecoveryPresence(listOf("g-x", "g-y")).byUserId)
+            .describedAs("every user unread, nothing thrown").containsExactlyEntriesOf(mapOf("g-x" to RecoveryPresence.UNREAD, "g-y" to RecoveryPresence.UNREAD))
+
+        calls = 0
+        stage.run(tenant, job, client, Roster(listOf(admin), emptyList()))
+        val fact = facts.facts(tenant.id, job.id).getValue(ReclamationCalculator.seatIdFor(tenant.id, "g-admin"))
+        assertThat(fact.signInState).isEqualTo(SignInState.READ)
+        assertThat(fact.recoveryState).isEqualTo(RecoveryState.UNREAD)
+    }
+
+    @Test
     fun `the fixture's recovery phone and address reach no table, evidence row, log line or response, and only presence is kept`() {
         val tenant = tenants.create("C-recovery", "recovery.test")
         val names = listOf("admin", "carol", "blank", "other", "gone")
@@ -124,6 +149,11 @@ class RecoveryPrivacyTest : ApiTestBase() {
             .param(job.id).query(String::class.java).list()
         assertThat(recorded).hasSize(6)
         assertThat(recorded.joinToString()).contains("[present]").contains("[absent]").contains("forbidden")
+        // Ruling 487: whether each key was in Google's answer at all, so a later check can tell "not set" from "not returned".
+        val byId = recorded.map { objectMapper.readTree(it) }.filter { it.has("id") }.associateBy { it["id"].asText() }
+        assertThat(byId.getValue("g-admin")["keysReturned"].toString()).isEqualTo("""{"recoveryEmail":true,"recoveryPhone":true}""")
+        assertThat(byId.getValue("g-carol")["keysReturned"].toString()).isEqualTo("""{"recoveryEmail":false,"recoveryPhone":false}""")
+        assertThat(byId.getValue("g-blank")["keysReturned"].toString()).isEqualTo("""{"recoveryEmail":true,"recoveryPhone":true}""")
 
         // The scan finishes, so the hygiene screen's response can be read too.
         hygiene.save(tenant.id, job.id, HygieneScanRecord(true, null, LocalDate.of(2026, 11, 17), true),

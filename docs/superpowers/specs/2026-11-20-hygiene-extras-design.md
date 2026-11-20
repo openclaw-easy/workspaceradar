@@ -100,7 +100,9 @@ call, and keys are counted as enrolled, not as used."
 - The response is reduced to presence **inside the client, before anything else sees it**: `recoveryEmail` and
   `recoveryPhone` become `true` when the key is present with a non-blank value, `false` when absent, and the recorder
   receives `{"id":"…","recoveryEmail":"[present]"|"[absent]","recoveryPhone":"[present]"|"[absent]"}`
-  (`RecoveryEvidence.rebuild`). The value is never logged, never in an exception message, never in a DTO.
+  (`RecoveryEvidence.rebuild`), plus `"keysReturned":{"recoveryEmail":true|false,"recoveryPhone":true|false}`, whether each
+  key was in Google's answer at all (ruling 487: Google leaves out an unset field, so a missing key alone cannot tell "not
+  set" from "not returned under this scope"). The value is never logged, never in an exception message, never in a DTO.
 - Absence counts as "not set" only in a 200 whose `id` equals the id asked; anything else is unknown for that user.
   A 403 or spent retry budget stops the rest (ruling 193 pattern); a 404 is that user's.
 

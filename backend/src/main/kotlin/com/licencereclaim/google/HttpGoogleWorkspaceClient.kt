@@ -520,7 +520,7 @@ class HttpGoogleWorkspaceClient(
      * `users` listing's mask is never widened. The answer is reduced to presence here: the recorder receives
      * [RecoveryEvidence.rebuild]'s `[present]`/`[absent]` body (any other status, [RecoveryEvidence.errorBody]), and the parse
      * returns booleans. Nothing here logs a body or puts one in an exception. A 404 or 400 is that user's; a 401/403, or a spent
-     * retry budget, makes every user after it unread without a request.
+     * retry budget, or any [PermanentGoogleException], makes every user after it unread without a request; nothing is thrown.
      */
     override fun getRecoveryPresence(userIds: List<String>): RecoveryListing {
         val out = linkedMapOf<String, RecoveryPresence>()
@@ -545,6 +545,11 @@ class HttpGoogleWorkspaceClient(
                     }
                 }
             } catch (e: RetryableGoogleException) {
+                stopped = true
+                RecoveryPresence.UNREAD
+            } catch (e: PermanentGoogleException) {
+                // Ruling 486: never thrown out of here (a refused token, an unreadable answer), so the stage keeps the sign-ins it
+                // already read. Every user after it is unread without a request, as after a 403.
                 stopped = true
                 RecoveryPresence.UNREAD
             }

@@ -307,6 +307,25 @@ counted as the tenant's manual start (ruling 390); a `DIRECTORY_WRITE` grant wak
 10. `roleAssignments` page size, whether a group-held role sets `isDelegatedAdmin`, and the system role names returned.
 11. Whether each new scope is labelled sensitive in the Cloud Console (if any is restricted: stop, CLAUDE.md §3).
 
+**Results, 2026-11-20 (APIs Explorer, the owner's super admin, `cloud-identity.policies.readonly` only, empty filter,
+default page size; nothing saved):**
+- Item 1: **works.** `policies.list` answers 200 to the super admin's own three-legged OAuth; no service account needed.
+- Item 2: `setting.type` **carries the `settings/` prefix** (e.g. `settings/gmail.user_email_uploads`).
+- Item 3: `setting.value` fields are **camelCase** (`serviceState`, `enableMailAndContactsImport`).
+- Item 4: on this domain 34 policies came back on the first page (and a `nextPageToken`): 33 `ADMIN` service-status
+  policies and one `SYSTEM` policy (`settings/gmail.user_email_uploads`). Defaults for the audited types did **not** appear
+  as `SYSTEM` policies, so "no policy" stays "no policy" (Google default or "could not tell", per §1.3).
+- Item 5: `policyQuery.orgUnit` is `orgUnits/{id}`, and `policyQuery.query` names the same id as `orgUnitId('{id}')`.
+- Item 6: `policyQuery.sortOrder` is a number (seen: `101`, `201.00045`…`201.00048`); the parent/child order itself was not
+  exercised (one OU on this domain).
+- **New fact, not in the design:** a policy's `query` can also carry a **licence condition**, e.g.
+  `… && entity.licenses.exists(license, license in ['/product/Google-Apps/sku/1010020027'])`. Such a policy applies only to
+  users holding that SKU inside the OU. Ruling 514: the reducer treats any policy whose query has a condition other than the
+  OU (licence, group) as applying to **part** of the unit: it can make the unit RISKY (some users) but never FINE, exactly
+  as a group rule (§1.3).
+- Items 7–10 are left to the e2e stub's defensive parsing and the first live preview run; item 11 is read off the Cloud
+  Console dialog when the owner adds the scopes (§7.2), and any "restricted" label stops the submission (CLAUDE.md §3).
+
 **Checked at filming, on the owner's domain with the preview flags (§7.3):** the archive `PUT` body and response; the
 `suspended` flag after archive and unarchive; Google's answer to archive without an Archived User subscription and to
 unarchive with no free licence.

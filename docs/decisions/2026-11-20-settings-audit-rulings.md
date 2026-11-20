@@ -56,3 +56,4 @@ plan `docs/superpowers/plans/2026-11-20-settings-audit.md`), branch `settings-au
 ## Decisions made in the build
 
 513. **Archive is dropped for now (owner, 2026-11-20).** The owner chose not to buy an Archived User seat for filming, so the archive action (Task 5) is not built and `admin.directory.user` is not in this submission; the settings audit, org units and roles go ahead. Costs if wrong: archive waits for a later review.
+514. **A policy with any condition besides its org unit applies to part of the unit** (live fact 2026-11-20: queries can carry `entity.licenses.exists(...)`). Such a policy can make a unit RISKY but never FINE, like a group rule. Costs if wrong: a unit reads "some users" where the condition covers all of them.

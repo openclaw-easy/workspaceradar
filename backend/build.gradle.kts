@@ -55,6 +55,11 @@ dependencies {
     // Billing (docs/superpowers/specs/2026-10-10-billing-design.md §4): Stripe's official Java SDK.
     // Only the billing package may use it (ArchitectureTest), and only behind StripeGateway.
     implementation("com.stripe:stripe-java:34.0.0")
+    // Mail DNS (docs/superpowers/specs/2026-11-20-hygiene-extras-design.md §3.1, ruling 414): separates NXDOMAIN, NODATA and
+    // SERVFAIL, retries a truncated answer over TCP, takes a per-query timeout. 3.6.5 (2026-05-23) is the newest 3.6.x; 3.7.x is
+    // under four weeks old. Only dns/DnsJavaResolver may import it (ArchitectureTest). Its JVM-wide resolver provider stays off
+    // unless `org.dnsjava.spi.enable` is set, which nothing sets.
+    implementation("dnsjava:dnsjava:3.6.5")
     runtimeOnly("org.postgresql:postgresql")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.assertj:assertj-core:3.27.7")

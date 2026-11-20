@@ -96,6 +96,7 @@ class ScanOrchestrator(
     private val addOns: AddOnStage,
     private val adminLog: AdminLogStage,
     private val adminAccount: AdminAccountStage,
+    private val mailDns: MailDnsStage,
     private val customerReport: CustomerReportStage,
     private val recompute: SavingsRecomputeService,
     /** See [failUnfinishedScansOnShutdown]. After the web server's own graceful drain, and inside
@@ -489,6 +490,17 @@ class ScanOrchestrator(
             } catch (e: Exception) {
                 log.warn("admin accounts for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
                 runCatching { adminAccount.recordUnavailable(tenant, job, "ADMIN_ACCOUNT_STAGE_ERROR") }
+            }
+
+            // The primary domain's public mail DNS (spec 2026-11-20 §3, ruling 435): the same isolation; a failure is every status unknown.
+            if (!stillInFlight("mail DNS")) return
+            try {
+                mailDns.run(tenant, job)
+            } catch (e: JobNoLongerInFlightException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn("mail DNS for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
+                runCatching { mailDns.recordUnavailable(tenant, job, "MAIL_DNS_STAGE_ERROR") }
             }
 
             // The customer report's storage bands and app list (spec 2026-11-20 §6, §7, ruling 435): the same isolation.

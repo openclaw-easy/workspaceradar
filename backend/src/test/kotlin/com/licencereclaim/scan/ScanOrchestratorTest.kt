@@ -57,6 +57,7 @@ class ScanOrchestratorTest(
     @Autowired val adminLogStage: AdminLogStage,
     @Autowired val customerReportStage: CustomerReportStage,
     @Autowired val adminAccountStage: AdminAccountStage,
+    @Autowired val mailDnsStage: MailDnsStage,
     @Autowired val forwardingStage: ForwardingStage,
     @Autowired val editionStage: EditionStage,
     @Autowired val recompute: SavingsRecomputeService,
@@ -161,10 +162,11 @@ class ScanOrchestratorTest(
     private fun countingOrchestrator(
         analytics: com.licencereclaim.analytics.FunnelAnalytics, leaver: LeaverStage = leaverStage, adminLog: AdminLogStage = adminLogStage,
         customerReport: CustomerReportStage = customerReportStage, adminAccount: AdminAccountStage = adminAccountStage,
+        mailDns: MailDnsStage = mailDnsStage,
     ) = ScanOrchestrator(
         tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage,
         org.springframework.core.task.SyncTaskExecutor(), org.springframework.core.task.SyncTaskExecutor(),
-        failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaver, addOnStage, adminLog, adminAccount, customerReport, recompute,
+        failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaver, addOnStage, adminLog, adminAccount, mailDns, customerReport, recompute,
         java.time.Duration.ofSeconds(60), analytics,
     )
 
@@ -544,7 +546,7 @@ class ScanOrchestratorTest(
         }
         val shuttingDown = ScanOrchestrator(
             tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, pool, pool,
-            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, addOnStage, adminLogStage, adminAccountStage, customerReportStage, recompute, java.time.Duration.ofMillis(300),
+            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, addOnStage, adminLogStage, adminAccountStage, mailDnsStage, customerReportStage, recompute, java.time.Duration.ofMillis(300),
         )
         try {
             val finished = shuttingDown.start(doneTenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
@@ -589,7 +591,7 @@ class ScanOrchestratorTest(
         val rejectingExecutor = TaskExecutor { throw RejectedExecutionException("pool exhausted (test double)") }
         val orchestratorWithRejectingExecutor = ScanOrchestrator(
             tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, rejectingExecutor, rejectingExecutor,
-            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, addOnStage, adminLogStage, adminAccountStage, customerReportStage, recompute,
+            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, addOnStage, adminLogStage, adminAccountStage, mailDnsStage, customerReportStage, recompute,
         )
 
         val job = orchestratorWithRejectingExecutor.start(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client)
@@ -614,7 +616,7 @@ class ScanOrchestratorTest(
         val rejectingExecutor = TaskExecutor { throw RejectedExecutionException("pool exhausted (test double)") }
         val orchestratorWithRejectingExecutor = ScanOrchestrator(
             tenants, jobs, results, evidence, objectMapper, rosterStage, dormancyStage, rejectingExecutor, rejectingExecutor,
-            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, addOnStage, adminLogStage, adminAccountStage, customerReportStage, recompute,
+            failures, aiSeatStage, hygieneStage, forwardingStage, editionStage, leaverStage, addOnStage, adminLogStage, adminAccountStage, mailDnsStage, customerReportStage, recompute,
         )
 
         val job = orchestratorWithRejectingExecutor.start(
@@ -786,6 +788,29 @@ class ScanOrchestratorTest(
             org.mockito.kotlin.eq(tenant.id), org.mockito.kotlin.eq(job.id),
             org.mockito.kotlin.eq(com.licencereclaim.persistence.AdminAccountScanRecord(false, "ADMIN_ACCOUNT_STAGE_ERROR")),
             org.mockito.kotlin.eq(emptyList()),
+        )
+    }
+
+    @Test
+    fun `the mail DNS stage throwing fails nothing, and the scan records every status unknown`() {
+        seedPrices()
+        val repo = org.mockito.Mockito.mock(com.licencereclaim.persistence.MailDnsRepository::class.java)
+        val throwing = object : MailDnsStage(
+            org.mockito.Mockito.mock(com.licencereclaim.dns.MailDnsResolver::class.java), repo, evidence,
+            java.time.Clock.fixed(java.time.Instant.parse("2026-11-20T08:00:00Z"), java.time.ZoneOffset.UTC),
+        ) {
+            override fun run(tenant: com.licencereclaim.persistence.Tenant, job: com.licencereclaim.persistence.ScanJob) {
+                throw IllegalStateException("simulated bug in the mail DNS stage")
+            }
+        }
+        val tenant = tenants.create("C-orch-dns-throws", "orch-dns-throws.test")
+        val job = countingOrchestrator(com.licencereclaim.analytics.RecordingAnalytics(), mailDns = throwing).runNow(tenant.id, 90, FixtureDomain.client, FixtureDomain.TODAY)
+
+        assertThat(job.status).isEqualTo(ScanStatus.COMPLETE)
+        assertThat(results.verdicts(tenant.id, job.id)).hasSize(FixtureDomain.EXPECTED_TOTAL_SEATS)
+        org.mockito.kotlin.verify(repo).save(
+            org.mockito.kotlin.eq(tenant.id), org.mockito.kotlin.eq(job.id),
+            org.mockito.kotlin.argThat { !fetched && unavailableReason == "MAIL_DNS_STAGE_ERROR" && mx == null && spf == null && dmarc == null },
         )
     }
 

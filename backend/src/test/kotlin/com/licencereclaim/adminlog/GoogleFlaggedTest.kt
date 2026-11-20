@@ -62,6 +62,19 @@ class GoogleFlaggedTest {
     }
 
     @Test
+    fun `a seat-matched warning and an unmatched one about the same address are one account`() {
+        // Ruling 492: the account was matched to its seat on one warning and unmatched (renamed away, or deleted) on the next.
+        val f = briefing(listOf(
+            e("account_disabled_password_leak", a, "carol@x.test"),
+            e("account_disabled_password_leak", null, "Carol@X.test", key = "later"),
+            e("account_disabled_hijacked", a, "carol@x.test"), e("account_disabled_hijacked", b, "dave@x.test"),
+        ))
+        assertThat(f.passwordLeak).isEqualTo(1)
+        assertThat(f.hijacked).isEqualTo(2)
+        assertThat(GoogleFlagged.account(e("suspicious_login", a))).describedAs("a seat row with no address kept").isEqualTo("seat:$a")
+    }
+
+    @Test
     fun `an admin change is never counted, and a whole sign-in log unread says nothing`() {
         assertThat(briefing(listOf(e("SUSPEND_USER", a))).empty).isTrue()
         val unread = scan.copy(readEvents = AdminLogEvents.ADMIN_NAMES, unreadEvents = AdminLogEvents.LOGIN_NAMES)

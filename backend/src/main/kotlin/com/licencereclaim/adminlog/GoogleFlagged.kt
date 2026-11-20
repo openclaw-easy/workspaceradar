@@ -21,12 +21,13 @@ object GoogleFlagged {
     const val SESSION = "user_signed_out_due_to_suspicious_session_cookie"
 
     /**
-     * Who a warning is about, for counting distinct accounts: the seat when matched, else the own-domain address it kept (ruling
-     * 456: an unmatched target once per address), else the event itself, since nothing tells two such events apart.
+     * Who a warning is about, for counting distinct accounts: the own-domain address it kept (ruling 456), matched to a seat or
+     * not, so a seat-matched warning and an unmatched one about the same address count once (ruling 492); else the seat when
+     * matched; else the event itself, since nothing tells two such events apart.
      */
-    fun account(e: AdminLogEventRow): String = when {
-        e.targetKind == AdminLogTargetKind.SEAT && e.targetSeatId != null -> "seat:${e.targetSeatId}"
-        else -> (e.details[AdminLogEvents.TARGET_EMAIL] as? String)?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { "address:$it" } ?: "event:${e.key}"
+    fun account(e: AdminLogEventRow): String {
+        (e.details[AdminLogEvents.TARGET_EMAIL] as? String)?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { return "address:$it" }
+        return if (e.targetKind == AdminLogTargetKind.SEAT && e.targetSeatId != null) "seat:${e.targetSeatId}" else "event:${e.key}"
     }
 
     /**

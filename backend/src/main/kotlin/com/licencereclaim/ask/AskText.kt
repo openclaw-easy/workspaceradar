@@ -1,7 +1,11 @@
 package com.licencereclaim.ask
 
+import com.licencereclaim.ai.NotJudgedReason
+import com.licencereclaim.history.BankedRealisation
 import com.licencereclaim.money.Currency
 import com.licencereclaim.money.MoneyText
+import com.licencereclaim.savings.BusinessEdition
+import com.licencereclaim.savings.EditionCaveat
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.savings.SavingsLabels
 import java.time.LocalDate
@@ -169,4 +173,103 @@ object AskText {
         "$count ${pl(count, "licence has", "licences have")} no known price and ${pl(count, "is", "are")} not in the figure."
     const val ADDONS_NOT_COMPARED = "Add-on licences are not compared."
     fun unassignedLine(name: String, committed: Int, assigned: Int) = "$name: you pay for $committed, $assigned assigned"
+
+    // ---- CHEAPER_EDITION ----
+
+    fun edition(e: BusinessEdition): String = when (e) {
+        BusinessEdition.STARTER -> "Business Starter"
+        BusinessEdition.STANDARD -> "Business Standard"
+        BusinessEdition.PLUS -> "Business Plus"
+    }
+
+    fun editionSaves(current: String, target: String, money: String, prov: String) =
+        "Moving the whole domain from $current to $target would save about $money a month $prov."
+    fun editionStorageFacts(used: String, target: String, pool: String, seats: Int) =
+        "Your domain uses $used of storage; $target includes $pool for $seats ${pl(seats, "user", "users")}."
+    const val NO_VAULT_USE = "Nobody used Vault in the last six months."
+
+    /** `editionCopy`'s `when` (lib/edition.ts), the same three sentences; [renewal] only when it is today or later (ruling 316). */
+    fun editionWhen(realisation: BankedRealisation, target: String, renewal: LocalDate?): String = when (realisation) {
+        BankedRealisation.NOW -> "Moving the whole domain to $target would save this from your next bill."
+        BankedRealisation.AT_RENEWAL ->
+            "On your annual plan you can move to $target at renewal${renewal?.let { " on ${date(it)}" } ?: ""}, if you choose it when you renew."
+        else -> "On Flexible you could move to $target now; on an annual plan, at renewal, if you choose it when you renew."
+    }
+
+    fun editionKept(kept: Int, counted: Int) =
+        "The saving counts the $kept ${pl(kept, "seat", "seats")} left once the $counted already counted as idle or as shared mailboxes are removed."
+    /** Ruling 315: a storage verdict judged over fewer seats than the domain holds says so. */
+    fun editionJudgedOver(kept: Int, counted: Int) =
+        "It was judged over the $kept ${pl(kept, "seat", "seats")} left once the $counted already counted as idle or as shared mailboxes are removed."
+    const val CHECK_BEFORE_SWITCH = "Check before you switch:"
+
+    /** Verbatim from lib/edition.ts's CAVEAT_TEXT; `EditionAddOnAnswersTest` reads that file and fails if they differ. */
+    fun caveat(c: EditionCaveat): String = when (c) {
+        EditionCaveat.NO_MEET_RECORDING -> "Nobody needs to record Meet calls (Starter can't)."
+        EditionCaveat.MEETINGS_OVER_100 -> "No meeting has more than 100 people (Starter's limit)."
+        EditionCaveat.MEETINGS_OVER_150 -> "No meeting has more than 150 people (Standard's limit)."
+        EditionCaveat.NO_NOISE_CANCELLATION -> "You can do without Meet's noise cancellation."
+    }
+
+    fun editionNoPrice(target: String, agent: String) =
+        "The whole domain would fit $target's storage, but no price is known for one of the two editions, so $agent shows no saving. Enter your rates in Settings to see one."
+    fun editionStorage(used: String, kept: Int, current: String) =
+        "Your domain uses $used of storage, more than a cheaper Business edition holds for $kept ${pl(kept, "user", "users")} with 20% to spare, so $current stays."
+    const val VAULT_IN_USE = "Someone used Vault in the last six months, and Vault needs Business Plus, so Plus stays."
+    fun notCheaper(agent: String) = "A smaller edition would fit your storage, but it is not cheaper at the prices $agent has for your licences."
+    fun storageUnknown(agent: String) = "$agent could not read the domain's storage on this scan, so it cannot tell whether a smaller edition fits."
+    fun vaultUnknown(agent: String) = "$agent could not check Vault use on this scan, and leaving Plus depends on it."
+    fun noBusinessEdition(agent: String) = "Your domain is not on a Business edition, so $agent does not compare editions."
+    const val MIXED_EDITIONS = "Your accounts are on more than one edition, so the question is not about one edition for the whole domain."
+    const val CHEAPEST = "Your domain is on Business Starter, the cheapest Business edition."
+    const val ALL_COUNTED = "Every seat is already counted as idle or as a shared mailbox, so no edition saving is left to count."
+    const val SEE_EDITION_CARD = "See the edition card"
+
+    // ---- GEMINI_NO_ACTIVITY ----
+
+    const val GEMINI_LOCKED = "Gemini licence use is part of the paid plan."
+    const val UPGRADE = "Upgrade"
+    const val SEE_AI_SEATS = "See AI seats"
+    fun geminiUnread(agent: String) = "$agent could not read the Gemini licences on this scan."
+    fun geminiActivityUnread(agent: String) = "$agent could not read Gemini activity on this scan, so it judges no one."
+    fun noGemini(agent: String) = "$agent found no Gemini add-on licence on your accounts."
+    fun geminiIdle(count: Int, holders: Int, since: String) =
+        "$count of $holders ${pl(holders, "person", "people")} with a Gemini licence ${pl(holders, "shows", "show")} no Gemini activity in Workspace apps since $since."
+    fun geminiAllActive(holders: Int, since: String) =
+        "All $holders ${pl(holders, "person", "people")} with a Gemini licence ${pl(holders, "shows", "show")} Gemini activity in Workspace apps since $since."
+    fun geminiJudgedActive(judged: Int, agent: String) =
+        "Of the $judged ${pl(judged, "person", "people")} with a Gemini licence $agent could judge, all show Gemini activity in Workspace apps."
+    fun geminiNoneJudged(holders: Int, agent: String) =
+        "$agent could not judge any of the $holders ${pl(holders, "person", "people")} with a Gemini licence yet."
+    fun theirLicencesCost(count: Int, money: String, prov: String) =
+        "${pl(count, "Their licence costs", "Their licences cost")} $money a month $prov."
+    fun geminiUnpriced(skuNames: List<String>) =
+        "No price is set for ${skuNames.joinToString(", ")}; enter what you pay in Settings to see what they cost."
+    /** Ruling 317: a licence priced in another currency is never summed with the tenant's, and the answer says why there is no figure. */
+    fun geminiOtherCurrency(count: Int, currencies: List<Currency>, tenant: Currency, agent: String) =
+        "$count of them ${pl(count, "is", "are")} priced in ${currencies.joinToString(", ")}, not in $tenant, so $agent shows no figure."
+    const val NOTEBOOKLM = "NotebookLM and the Gemini app are not in this log."
+    fun notJudgedReason(r: NotJudgedReason, agent: String): String = when (r) {
+        NotJudgedReason.FIRST_OBSERVATION -> "$agent saw the licence for the first time on this scan"
+        NotJudgedReason.ASSIGNED_RECENTLY -> "the licence was assigned recently"
+        NotJudgedReason.ACCOUNT_TOO_NEW -> "the account is new"
+        NotJudgedReason.ACTIVITY_UNAVAILABLE -> "the activity could not be read"
+    }
+    fun geminiNotJudged(count: Int, reasons: List<String>) = "$count ${pl(count, "is", "are")} not judged yet: ${reasons.joinToString("; ")}."
+
+    // ---- ADDONS_ON_IDLE ----
+
+    const val ADDONS_NOT_READ = "This scan did not read add-on licences."
+    fun addOnsUnread(agent: String) = "$agent could not read add-on licences on this scan."
+    fun addOnsSit(count: Int) = "$count add-on ${pl(count, "licence sits", "licences sit")} on suspended, archived or unused accounts."
+    fun theyCost(count: Int, money: String, prov: String) = "${pl(count, "It costs", "They cost")} $money a month $prov."
+    const val SET_PRICE_FOR_EACH = "Set a price for each in Settings to see what they cost."
+    const val NO_ADDONS_ON_IDLE = "No add-on licence sits on a suspended, archived or unused account."
+    fun noAddOnsAmongRead(agent: String) =
+        "$agent found no add-on licence on a suspended, archived or unused account among the products it could read."
+    fun addOnsCouldNotRead(products: List<String>) =
+        "Could not read on this scan: ${products.joinToString(", ")}. Add-ons of those kinds may be missing here, or out of date."
+    const val ADDONS_INVENTORY = "Archived User and Vault Former Employee licences are meant for such accounts and are not counted."
+    const val SET_PRICES = "Set prices in Settings"
+    const val NO_RECORDED_ACTIVITY = "no recorded activity"
 }

@@ -75,30 +75,31 @@ class EditionFitEngine {
             PlanType.UNKNOWN -> BankedRealisation.DEPENDS_ON_PLAN
         }
         val held = seatsByEdition.filterValues { it > 0 }
-        fun result(state: EditionFitState, reason: String?, current: BusinessEdition? = null, seats: Int = 0) =
-            EditionFit(state, reason, current, null, seats, usedMb, null, vaultUsed, null, null, realisation, emptyList())
+        fun result(state: EditionFitState, reason: String?, current: BusinessEdition? = null, seats: Int = 0, kept: Int = seats) =
+            EditionFit(state, reason, current, null, seats, usedMb, null, vaultUsed, null, null, realisation, emptyList(), keptSeats = kept)
 
         if (held.isEmpty()) return result(EditionFitState.NOT_APPLICABLE, "NO_BUSINESS_EDITION")
         if (held.size > 1) return result(EditionFitState.NOT_APPLICABLE, "MIXED_EDITIONS", seats = held.values.sum())
         val (current, seats) = held.entries.single().toPair()
         if (current == BusinessEdition.STARTER) return result(EditionFitState.NOT_APPLICABLE, "CHEAPEST", current, seats)
         val kept = seats - alreadyCounted.coerceIn(0, seats)
-        if (kept == 0) return result(EditionFitState.NOT_APPLICABLE, "ALL_COUNTED", current, seats)
-        if (usedMb == null) return result(EditionFitState.NOT_JUDGED, "STORAGE_UNKNOWN", current, seats)
+        // Ruling 278: every result from here on reports the seats it was judged over.
+        if (kept == 0) return result(EditionFitState.NOT_APPLICABLE, "ALL_COUNTED", current, seats, kept)
+        if (usedMb == null) return result(EditionFitState.NOT_JUDGED, "STORAGE_UNKNOWN", current, seats, kept)
         if (current == BusinessEdition.PLUS) {
-            if (vaultUsed == null) return result(EditionFitState.NOT_JUDGED, "VAULT_UNKNOWN", current, seats)
-            if (vaultUsed) return result(EditionFitState.FITS_CURRENT, "VAULT_IN_USE", current, seats)
+            if (vaultUsed == null) return result(EditionFitState.NOT_JUDGED, "VAULT_UNKNOWN", current, seats, kept)
+            if (vaultUsed) return result(EditionFitState.FITS_CURRENT, "VAULT_IN_USE", current, seats, kept)
         }
 
         val cheaper = BusinessEdition.entries.filter { it.ordinal < current.ordinal }
         // Judged on the kept seats' pool: it must fit whether or not the counted seats are released.
         val fitting = cheaper.filter { usedMb <= (it.poolMbPerUser * kept * HEADROOM).toLong() }
-        val target = fitting.firstOrNull() ?: return result(EditionFitState.FITS_CURRENT, "STORAGE", current, seats)
+        val target = fitting.firstOrNull() ?: return result(EditionFitState.FITS_CURRENT, "STORAGE", current, seats, kept)
 
         val (currentPrice, currentProv) = prices[current] ?: (null to PriceProvenance.UNPRICED)
         val (targetPrice, targetProv) = prices[target] ?: (null to PriceProvenance.UNPRICED)
         if (currentPrice != null && targetPrice != null && targetPrice >= currentPrice) {
-            return result(EditionFitState.FITS_CURRENT, "NOT_CHEAPER", current, seats)
+            return result(EditionFitState.FITS_CURRENT, "NOT_CHEAPER", current, seats, kept)
         }
         val perSeat = saving(current, currentPrice, currentProv, target, targetPrice, targetProv, listPrices)
         val saving = perSeat?.let { it * kept }

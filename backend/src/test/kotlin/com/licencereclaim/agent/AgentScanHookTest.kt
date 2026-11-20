@@ -372,4 +372,27 @@ class AgentScanHookTest : AgentTestBase() {
         scan(emptyList())
         assertThat(findings.open(tenant.id).map { it.key }).doesNotContain(key)
     }
+
+    @Autowired lateinit var prices: com.licencereclaim.persistence.SkuPriceRepository
+
+    @Test
+    fun `an Archived User review is raised once per suspended seat, takes the admin's price on the next scan, and is not raised again once declined`() {
+        seedPrices()
+        val tenantId = tenants.create("C-hook-archive", "hook-archive.test").id
+        scan(tenantId, FixtureDomain.client)
+        val first = reviews(tenantId, FindingKind.SUSPENDED_STILL_LICENSED)
+        assertThat(first).hasSize(5)
+        assertThat(first).allSatisfy { assertThat(it.explanation).contains("Google publishes no Archived User price.") }
+
+        prices.upsertOverride(tenantId, "1010340005", com.licencereclaim.money.Money(400, com.licencereclaim.money.Currency.EUR), "test")
+        scan(tenantId, FixtureDomain.client)
+        val second = reviews(tenantId, FindingKind.SUSPENDED_STILL_LICENSED)
+        assertThat(second.map { it.id }).containsExactlyInAnyOrderElementsOf(first.map { it.id })
+        assertThat(second).allSatisfy { assertThat(it.explanation).contains("With the price you entered, that is 4.00 EUR a month instead of 13.80 EUR (list price).") }
+
+        val declined = second.first()
+        jdbc.sql("update agent_proposal set state = 'DECLINED', decided_at = now() - interval '100 days' where id = ?").param(declined.id).update()
+        scan(tenantId, FixtureDomain.client)
+        assertThat(reviews(tenantId, FindingKind.SUSPENDED_STILL_LICENSED).map { it.id }).doesNotContain(declined.id).hasSize(4)
+    }
 }

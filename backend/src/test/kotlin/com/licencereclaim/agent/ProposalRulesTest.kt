@@ -580,4 +580,76 @@ class ProposalRulesTest {
         )
         assertThat(ProposalRules.propose(ctx(listOf(f))).single().explanation).doesNotContain("days left")
     }
+
+    // ---- Archived User instead of release (spec 2026-11-19 admin log §4) ----
+
+    private val starter = "Google Workspace Business Starter"
+    private val starterAu = "Google Workspace Business Starter - Archived User"
+
+    private fun leaving(minor: Long? = 1380, provenance: String? = "LIST_PRICE_ESTIMATE", sku: String = "1010020027", confidence: Confidence = Confidence.HIGH) =
+        finding(FindingKind.SUSPENDED_STILL_LICENSED, minor = minor, confidence = confidence,
+            details = mapOf("daysInactive" to 120, "skuIds" to listOf(sku), "lines" to listOf(line(sku, minor, provenance))))
+
+    private fun au(declared: Map<String, Long> = emptyMap(), holders: Set<UUID> = emptySet(), seats: Int? = null) =
+        ArchivedUserFacts(Currency.EUR, declared, holders, seats)
+
+    private fun archiveReview(f: Finding, facts: ArchivedUserFacts? = au(), raised: Set<String> = emptySet(), adminSeats: Set<UUID> = emptySet()) =
+        ProposalRules.propose(ctx(listOf(f), skuNames = mapOf("1010020027" to starter), adminSeats = adminSeats).copy(archivedUser = facts, raisedReviewKeys = raised))
+            .filter { it.kind == ProposalKind.REVIEW && it.about == FindingKind.SUSPENDED_STILL_LICENSED }
+
+    @Test
+    fun `without the scan hook's Archived User facts no Archived User review is raised`() {
+        assertThat(archiveReview(leaving(), facts = null)).isEmpty()
+    }
+
+    @Test
+    fun `a suspended, still licensed seat gets one Archived User review beside its release, with no figure, word for word`() {
+        val all = ProposalRules.propose(ctx(listOf(leaving()), skuNames = mapOf("1010020027" to starter)).copy(archivedUser = au()))
+        assertThat(all.map { it.kind }).containsExactlyInAnyOrder(ProposalKind.RELEASE_LICENCE, ProposalKind.REVIEW)
+        val review = all.single { it.kind == ProposalKind.REVIEW }
+        assertThat(review.key).isEqualTo("REVIEW|$seat||SUSPENDED_STILL_LICENSED")
+        assertThat(review.monthlyMinor).isNull()
+        assertThat(review.realisable).isEqualTo(Realisable.NONE)
+        assertThat(review.reviewUrl).isEqualTo(ProposalRules.CONSOLE_USERS)
+        assertThat(review.explanation).isEqualTo(
+            "If you need to keep this person's mail and files, archiving the account keeps them without a $starter licence: " +
+                "Google bills a $starterAu licence instead, and frees the $starter licence for reassignment within 24 hours. " +
+                "Google publishes no Archived User price. Enter what you pay for $starterAu in Settings to compare. " +
+                "You may need to buy an Archived User subscription first; the Admin console offers it when you archive. " +
+                "An archived account cannot sign in, and add-on licences such as Vault or Voice stay on it until you remove them. " +
+                "To bring it back later you need a free $starter licence; without one, unarchiving fails. " +
+                "What freeing the licence saves depends on your plan, as for a release.",
+        )
+    }
+
+    @Test
+    fun `the price sentence uses only the admin's own Archived User price`() {
+        fun priceSentence(f: Finding, declared: Long) = archiveReview(f, au(mapOf("1010340005" to declared))).single().explanation
+        assertThat(priceSentence(leaving(), 400)).contains("With the price you entered, that is 4.00 EUR a month instead of 13.80 EUR (list price).")
+        assertThat(priceSentence(leaving(provenance = "ADMIN_DECLARED"), 400)).contains("that is 4.00 EUR a month instead of 13.80 EUR.")
+        assertThat(priceSentence(leaving(), 2000)).contains("With the price you entered, 20.00 EUR a month, archiving does not cost less than this licence (13.80 EUR).")
+        assertThat(priceSentence(leaving(minor = null, provenance = null), 400)).contains("You entered 4.00 EUR a month for it; no price is known for this licence to compare with.")
+    }
+
+    @Test
+    fun `the subscription sentence says how many accounts are already archived only when the product was read with some`() {
+        assertThat(archiveReview(leaving(), au(seats = 2)).single().explanation)
+            .contains("Your domain already has 2 accounts on Archived User licences; check that one is free before archiving.")
+        assertThat(archiveReview(leaving(), au(seats = 1)).single().explanation).contains("Your domain already has 1 account on Archived User licences;")
+        for (seats in listOf(0, null)) {
+            assertThat(archiveReview(leaving(), au(seats = seats)).single().explanation)
+                .contains("You may need to buy an Archived User subscription first; the Admin console offers it when you archive.")
+        }
+    }
+
+    @Test
+    fun `raised once, never on an archived holder, an admin, another edition or a doubtful finding`() {
+        assertThat(archiveReview(leaving(), raised = setOf("REVIEW|$seat||SUSPENDED_STILL_LICENSED"))).isEmpty()
+        assertThat(archiveReview(leaving(), au(holders = setOf(seat)))).isEmpty()
+        assertThat(archiveReview(leaving(), adminSeats = setOf(seat))).isEmpty()
+        assertThat(archiveReview(leaving(sku = "1010020030"))).isEmpty()
+        assertThat(archiveReview(leaving(confidence = Confidence.DEGRADED))).isEmpty()
+        assertThat(ProposalRules.archiveReviews(ctx(listOf(leaving()), skuNames = mapOf("1010020027" to starter)).copy(archivedUser = au(), raisedReviewKeys = setOf("REVIEW|$seat||SUSPENDED_STILL_LICENSED"))))
+            .describedAs("the texts to refresh ignore what was raised").hasSize(1)
+    }
 }

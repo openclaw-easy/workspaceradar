@@ -282,7 +282,7 @@ class RoutineFlowTest : AgentTestBase() {
         val proposalLines = email.text.lines().filter { "https://app.test/p/" in it }
         assertThat(proposalLines).hasSize(BriefingFactsBuilder.MAX_PROPOSALS)
         // 58 releases and 55 suspensions are open; the email lists the five biggest and says so.
-        assertThat(email.text).contains("113 proposals are waiting for your decision; here are the 5 biggest. Nothing happens until you approve one in the app.")
+        assertThat(email.text).contains("118 proposals are waiting for your decision; here are the 5 biggest. Nothing happens until you approve one in the app.")
         assertThat(email.text).doesNotContain("@fixture.example")
         assertThat(email.html).doesNotContain("@fixture.example")
 
@@ -684,7 +684,7 @@ class RoutineFlowTest : AgentTestBase() {
         assertThat(sender.sendDue()).isEqualTo(1)
 
         val email = mail.sent.single()
-        assertThat(email.text).doesNotContain("@fixture.example").contains("113 proposals are waiting")
+        assertThat(email.text).doesNotContain("@fixture.example").contains("118 proposals are waiting")
         assertThat(email.html).doesNotContain("@fixture.example")
         val row = rows(tenantId, RoutineKind.WEEKLY_BRIEFING).single()
         assertThat(row["rendered_text"]).isEqualTo(email.text)

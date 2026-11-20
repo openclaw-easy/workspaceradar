@@ -92,6 +92,8 @@ class AgentScanHook(
             // An approval that waits is judged by the executor, in the run below.
             proposals.skipProposedOnSeats(tenantId, ctx.adminSeats + setOfNotNull(ctx.connectedAdminSeat) + ctx.activeSeats + ctx.degradedSeats, now)
             val proposed = proposals.insertAll(tenantId, ProposalRules.propose(ctx), now, now.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS)))
+            // Ruling 226: an open Archived User review states the admin's current price, not the one it was raised with.
+            proposals.rewriteOpenExplanations(tenantId, ProposalRules.archiveReviews(ctx).associate { it.key to it.explanation })
             // What is still open says this scan's figures, in today's plan and currency: its key stops the rules making it again.
             // After the new ones are in: the storage check counts every release open, so older rows must see them too.
             figures.refresh(tenantId)

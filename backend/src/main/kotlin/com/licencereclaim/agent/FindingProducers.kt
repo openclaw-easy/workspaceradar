@@ -252,11 +252,12 @@ object FindingProducers {
 
     /**
      * Spec 2026-11-20 §1.3 (ruling 404): an active admin whose passkey and security key counts are both known to be zero, and
-     * whose 2SV is not known to be off (that admin already has [FindingKind.NO_2SV]: one card for one account). The phone-code
+     * whose 2SV is not known to be off (that admin already has [FindingKind.NO_2SV]: one card for one account), nor known not to
+     * protect it (ruling 474: Security already says "Not protected by 2-step verification" for that admin). The phone-code
      * date only from a sign-in log read for that admin (READ or PARTIAL: a method seen is positive evidence).
      */
     private fun adminNoPasskey(i: FindingInputs): List<FindingCandidate> =
-        i.hygiene.filter { !it.suspended && !it.archived && it.admin == true && it.twoSvEnrolled != false && it.passkeysEnrolled == 0 && it.securityKeys == 0 }
+        i.hygiene.filter { !it.suspended && !it.archived && it.admin == true && it.twoSvEnrolled != false && it.twoSvProtected != false && it.passkeysEnrolled == 0 && it.securityKeys == 0 }
             .sortedBy { it.seatId }
             .map { h ->
                 val fact = i.adminFacts[h.seatId]?.takeIf { it.signInState == SignInState.READ || it.signInState == SignInState.PARTIAL }
@@ -271,13 +272,13 @@ object FindingProducers {
 
     /**
      * Active admin seats whose [FindingKind.ADMIN_NO_PASSKEY] cannot be judged: the admin flag is unknown, or neither count is
-     * known above zero while one of them is unknown. A key known enrolled, both counts zero, 2SV known off, an ordinary account
-     * or one that cannot sign in is known either way.
+     * known above zero while one of them is unknown. A key known enrolled, both counts zero, 2SV known off or known not to
+     * protect the account (ruling 474), an ordinary account or one that cannot sign in is known either way.
      */
     fun strengthUnknownSeats(hygiene: List<SeatHygiene>): Set<UUID> =
         hygiene.filter { !it.suspended && !it.archived }
             .filter { h ->
-                if (h.admin == false || h.twoSvEnrolled == false) return@filter false
+                if (h.admin == false || h.twoSvEnrolled == false || h.twoSvProtected == false) return@filter false
                 val keyKnown = (h.passkeysEnrolled ?: 0) > 0 || (h.securityKeys ?: 0) > 0
                 val bothZero = h.passkeysEnrolled == 0 && h.securityKeys == 0
                 h.admin == null || (!keyKnown && !bothZero)

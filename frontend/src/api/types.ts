@@ -799,6 +799,8 @@ export interface MailDnsDto {
   dmarcRecords: string[];
   /** Definite failures, in the review's order; empty is "none found", never "all fine" while a status is UNKNOWN. */
   gaps: MailDnsGap[];
+  /** The records were too long to keep: the statuses and gaps stand, the records are not shown. Absent on an older server. */
+  omitted?: boolean;
 }
 
 /** UNREADABLE: a shape Radar cannot count (unknown, never "no apps"); NONE_LISTED only for a present, empty list. */

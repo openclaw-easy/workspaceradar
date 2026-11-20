@@ -110,6 +110,21 @@ class HygieneExtrasApiTest : ApiTestBase() {
     }
 
     @Test
+    fun `a listing-wide reason reaches the view even when the stage ran`() {
+        // Ruling 473: the stage ran (fetched), but the sign-in listing as a whole could not: the reason is passed on and shown.
+        val listingDown = object : GoogleWorkspaceClient by ExtrasClient() {
+            override fun getSignInMethods(userEmails: List<String>, start: Instant) = SignInMethodListing.unavailable("NOT_SUPPORTED")
+        }
+        val (tenantId, jobId) = scan("reason", listingDown)
+        val accounts = view(tenantId, jobId)["adminAccounts"]
+        assertThat(accounts["state"].asText()).isEqualTo("READY")
+        assertThat(accounts["unavailableReason"].asText()).isEqualTo("NOT_SUPPORTED")
+
+        val (okTenant, okJob) = scan("noreason", ExtrasClient())
+        assertThat(view(okTenant, okJob)["adminAccounts"]["unavailableReason"].isNull).isTrue()
+    }
+
+    @Test
     fun `refused strength keys leave every protection unknown but 2SV known off`() {
         val refusing = object : GoogleWorkspaceClient by ExtrasClient() {
             override fun probeUsageParameters(date: LocalDate, parameters: List<String>) = com.licencereclaim.google.ParameterProbe.REJECTED
@@ -139,6 +154,16 @@ class HygieneExtrasApiTest : ApiTestBase() {
         assertThat(gaps["mxHosts"].map { it.asText() }).containsExactly("smtp.google.com")
         assertThat(gaps["spfRecords"].size()).isEqualTo(2)
         assertThat(gaps["gaps"].map { it.asText() }).containsExactly("SPF_MULTIPLE", "DMARC_NONE")
+
+        assertThat(gaps["omitted"].asBoolean()).describedAs("the records were kept").isFalse()
+
+        // MailDnsStage's last resort: records too long for the column are dropped, the gaps kept. Said as such, never as no records.
+        jdbc.sql("""update mail_dns_scan set details = '{"omitted":true,"gaps":["SPF_MULTIPLE","DMARC_NONE"],"spfCount":2}'::jsonb where scan_job_id = ?""")
+            .param(jobId).update()
+        val omitted = view(tenantId, jobId)["mailDns"]
+        assertThat(omitted["omitted"].asBoolean()).isTrue()
+        assertThat(omitted["spfRecords"].size()).isZero()
+        assertThat(omitted["gaps"].map { it.asText() }).containsExactly("SPF_MULTIPLE", "DMARC_NONE")
 
         jdbc.sql("update mail_dns_scan set fetched = false, unavailable_reason = 'MAIL_DNS_STAGE_ERROR' where scan_job_id = ?").param(jobId).update()
         val failed = view(tenantId, jobId)["mailDns"]

@@ -117,10 +117,10 @@ object AdminLogEvents {
     /** Ruling 402: the `admin` log's 42 names, the only ones the timeline, the leaver checklist, `ADMIN_LOG` and Ask Radar read. */
     val ADMIN_NAMES: Set<String> = ALL.filter { it.application == LogApplication.ADMIN }.map { it.name }.toSet()
 
-    /** Spec 2026-11-20 §4.1: the ten account warnings of the `login` log. */
     /** Ruling 456: the `details` key where a `GOOGLE_FLAGGED` row keeps its target's own-domain address. */
     const val TARGET_EMAIL = "targetEmail"
 
+    /** Spec 2026-11-20 §4.1: the ten account warnings of the `login` log. */
     val LOGIN_NAMES: Set<String> = ALL.filter { it.application == LogApplication.LOGIN }.map { it.name }.toSet()
 
     /** Google disabled the account (§4.2's first four bits). */

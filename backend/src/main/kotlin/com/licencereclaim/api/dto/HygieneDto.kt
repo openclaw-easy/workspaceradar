@@ -115,6 +115,8 @@ data class MailDnsDto(
     val dmarcRecords: List<String>,
     /** The definite failures, in the review's order; empty is "none found", never "all fine" while a status is UNKNOWN. */
     val gaps: List<com.licencereclaim.dns.MailDnsGap>,
+    /** The records were too long to keep (`MailDnsStage`'s last resort): the statuses and gaps stand, the records are not shown. */
+    val omitted: Boolean = false,
 )
 
 /**

@@ -92,6 +92,12 @@ describe("the admin accounts table's words", () => {
     expect(adminAccountsStateNote({ state: "NOT_RECORDED", unavailableReason: null, adminsOverCap: 0, superAdminsOverCap: 0 })).toMatch(/next scan/);
     expect(adminAccountsStateNote(null)).toMatch(/could not be read/);
   });
+
+  it("says why a check that ran could not read everything, when the server says (ruling 473)", () => {
+    expect(adminAccountsStateNote({ state: "READY", unavailableReason: "NOT_SUPPORTED", adminsOverCap: 0, superAdminsOverCap: 0 })).toBe(
+      'Part of Google\'s sign-in log or recovery details could not be read for admin accounts on this scan (NOT_SUPPORTED), so some cells say "Could not check".',
+    );
+  });
 });
 
 describe("the mail authentication card's lines", () => {

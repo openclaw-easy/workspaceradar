@@ -34,6 +34,12 @@ describe("MailAuthCard", () => {
     expect(screen.queryAllByRole("button")).toEqual([]);
   });
 
+  it("says the records were too long to keep instead of showing none (omitted)", () => {
+    render(<MailAuthCard mailDns={dns({ spf: "MULTIPLE", spfRecords: [], dmarcRecords: [], mxHosts: [], gaps: ["SPF_MULTIPLE"], omitted: true })} />);
+    expect(screen.getByText("The records themselves were too long to keep on this scan, so only what Radar concluded from them is shown.")).toBeVisible();
+    expect(lines()[1]).toHaveTextContent("SPF: more than one record");
+  });
+
   it("marks each gap as a gap", () => {
     render(<MailAuthCard mailDns={dns({ mx: "NONE", spf: "PASS_ALL", dmarc: "NONE", gaps: ["MX_NONE", "SPF_PASS_ALL", "DMARC_NONE"] })} />);
     const items = lines();

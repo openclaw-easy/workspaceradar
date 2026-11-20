@@ -528,7 +528,8 @@ object ProposalText {
                 MailDnsGap.SPF_NONE -> "$domain publishes no SPF record, so receivers cannot tell which servers may send its mail."
                 MailDnsGap.SPF_MULTIPLE -> "$domain publishes ${spfCount?.takeIf { it > 1 }?.let { "$it SPF records" } ?: "more than one SPF record"}; " +
                     "receivers must treat that as an error, so none of them counts."
-                MailDnsGap.SPF_PASS_ALL -> "$domain's SPF record ends in \"+all\", which lets any server send as it."
+                // Ruling 465: a bare "all" is "+all" (RFC 7208 §4.6.2), so the sentence names both.
+                MailDnsGap.SPF_PASS_ALL -> "$domain's SPF record ends in \"+all\" or a bare \"all\", which lets any server send as it."
                 MailDnsGap.DMARC_NONE -> "$domain publishes no DMARC policy."
                 MailDnsGap.DMARC_MULTIPLE -> "$domain publishes more than one DMARC record; receivers ignore them all."
                 MailDnsGap.DMARC_INVALID -> "$domain's DMARC record has no valid policy (p=)."

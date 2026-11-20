@@ -82,6 +82,8 @@ object ActionCsv {
 
     /** Minor units as a decimal, ungrouped: every currency the app knows (EUR, USD, GBP) has two places. Integers only (Rule 3). */
     fun decimal(minor: Long): String {
+        // A negative amount is unreachable: a proposal's amount is written from a `Money`, which refuses one. The sign is kept
+        // only so that a row edited by hand could never print a wrong figure.
         val sign = if (minor < 0) "-" else ""
         val abs = kotlin.math.abs(minor)
         return "$sign${abs / 100}.${(abs % 100).toString().padStart(2, '0')}"

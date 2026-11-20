@@ -761,7 +761,7 @@ class ProposalRulesTest {
             "example.com has no MX record, so mail sent to it has nowhere to go. " +
                 "example.com publishes no SPF record, so receivers cannot tell which servers may send its mail. " +
                 "example.com publishes 3 SPF records; receivers must treat that as an error, so none of them counts. " +
-                "example.com's SPF record ends in \"+all\", which lets any server send as it. " +
+                "example.com's SPF record ends in \"+all\" or a bare \"all\", which lets any server send as it. " +
                 "example.com publishes no DMARC policy. " +
                 "example.com publishes more than one DMARC record; receivers ignore them all. " +
                 "example.com's DMARC record has no valid policy (p=). " +

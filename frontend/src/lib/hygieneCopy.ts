@@ -46,11 +46,16 @@ export function adminAccountsFooter(reportDate: string | null): string {
 export const STRENGTH_UNREAD =
   "Google's report on this scan did not include passkeys and security keys, so sign-in protection is \"Unknown\" unless Google says 2-step verification is off.";
 
-/** The admin-account stage's own state, when it is not READY: every sign-in and recovery cell then says "Could not check". */
+/**
+ * The admin-account stage's own state, when it is not READY: every sign-in and recovery cell then says "Could not check".
+ * READY with a reason (ruling 473): the stage ran, but one of its listings as a whole could not, and the reason is said.
+ */
 export function adminAccountsStateNote(view: AdminAccountsViewDto | null | undefined): string | null {
   switch (view?.state) {
     case "READY":
-      return null;
+      return view.unavailableReason
+        ? `Part of Google's sign-in log or recovery details could not be read for admin accounts on this scan (${view.unavailableReason}), so some cells say "Could not check".`
+        : null;
     case "NOT_RECORDED":
       return "This scan ran before admin sign-ins and recovery details were checked. Your next scan will include them.";
     case "PENDING":
@@ -146,6 +151,8 @@ export const MAIL_AUTH_HEADING = "Mail authentication";
 export const MAIL_AUTH_GAP = "Gap";
 export const MAIL_AUTH_UNKNOWN = "Unknown";
 export const MAIL_AUTH_NOT_RECORDED = "This scan ran before mail DNS was checked. Your next scan will include it.";
+/** `MailDnsDto.omitted`: the records did not fit the column; the statuses and gaps stand. */
+export const MAIL_AUTH_OMITTED = "The records themselves were too long to keep on this scan, so only what Radar concluded from them is shown.";
 export const MAIL_AUTH_PENDING = "The scan is still running. The mail DNS check appears when it finishes.";
 
 export function mailAuthUnavailable(domain: string | null): string {

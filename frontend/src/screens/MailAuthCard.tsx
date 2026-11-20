@@ -9,6 +9,7 @@ import {
   MAIL_AUTH_GAP,
   MAIL_AUTH_HEADING,
   MAIL_AUTH_NOT_RECORDED,
+  MAIL_AUTH_OMITTED,
   MAIL_AUTH_PENDING,
   MAIL_AUTH_UNKNOWN,
   mailAuthFooter,
@@ -84,6 +85,11 @@ function Body({ mailDns }: { mailDns: MailDnsDto }) {
           </Box>
         ))}
       </Box>
+      {mailDns.omitted && (
+        <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 1.5 }}>
+          {MAIL_AUTH_OMITTED}
+        </Typography>
+      )}
       <Typography component="p" variant="caption" sx={{ display: "block", color: "text.secondary", mt: 1.5 }}>
         {mailAuthFooter(mailDns.checkedAt)}
       </Typography>

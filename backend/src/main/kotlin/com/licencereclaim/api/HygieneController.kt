@@ -129,7 +129,8 @@ class HygieneController(
     }
 
     private fun adminScan(finished: Boolean, r: AdminAccountScanRecord?) = AdminAccountsViewDto(
-        viewState(finished, r != null, r?.fetched == true), r?.takeIf { !it.fetched }?.unavailableReason, r?.adminsOverCap ?: 0, r?.superAdminsOverCap ?: 0,
+        // Ruling 473: a listing-wide reason is passed on with the stage fetched too (ruling 458), so the table can say why.
+        viewState(finished, r != null, r?.fetched == true), r?.unavailableReason?.takeIf { finished }, r?.adminsOverCap ?: 0, r?.superAdminsOverCap ?: 0,
     )
 
     /** Active seats holding an admin role; the facts the stage read for each, if it asked. */
@@ -167,6 +168,7 @@ class HygieneController(
             spfRecords = if (shown != null) strings("spf") else emptyList(),
             dmarcRecords = if (shown != null) strings("dmarc") else emptyList(),
             gaps = shown?.let(FindingProducers::mailDnsGaps).orEmpty(),
+            omitted = shown?.details?.get("omitted") == true,
         )
     }
 

@@ -67,7 +67,7 @@ migration; whichever branch merges second renumbers its file to the next free ve
 ### 1.3 Finding `ADMIN_NO_PASSKEY` (SEAT)
 
 An active seat with `admin == true`, `twoSvEnrolled != false` (an admin without 2SV is already `NO_2SV`, one card is
-enough), and `passkeysEnrolled == 0` and `securityKeys == 0`, both known. Joins `HYGIENE_KINDS`, and is unavailable on a
+enough), `twoSvProtected != false` (Security already says "Not protected by 2-step verification", ruling 474), and `passkeysEnrolled == 0` and `securityKeys == 0`, both known. Joins `HYGIENE_KINDS`, and is unavailable on a
 scan with `strength_read != true`. A seat whose two counts are unknown keeps its open finding (`strengthUnknownSeats`,
 the `signInUnknownSeats` pattern). Details: `superAdmin`, `twoSvProtected`, `phoneCodeOn` (tenant-zone date of
 `phoneCodeAt`, only with state `READ` or `PARTIAL`).
@@ -164,7 +164,7 @@ call, and keys are counted as enrolled, not as used."
   - MX `NONE`: "{domain} has no MX record, so mail sent to it has nowhere to go."
   - SPF `NONE`: "{domain} publishes no SPF record, so receivers cannot tell which servers may send its mail."
   - SPF `MULTIPLE`: "{domain} publishes {n} SPF records; receivers must treat that as an error, so none of them counts."
-  - SPF `PASS_ALL`: "{domain}'s SPF record ends in "+all", which lets any server send as it."
+  - SPF `PASS_ALL`: "{domain}'s SPF record ends in "+all" or a bare "all", which lets any server send as it." (ruling 465)
   - DMARC `NONE`: "{domain} publishes no DMARC policy."
   - DMARC `MULTIPLE`: "{domain} publishes more than one DMARC record; receivers ignore them all."
   - DMARC `INVALID`: "{domain}'s DMARC record has no valid policy (p=)."
@@ -366,9 +366,29 @@ spreadsheet; `/__e2e/status` clean.
 5. The DNS answers for `workspaceradar.com` from the Lightsail resolver match a public lookup.
 6. Whether `account_*` events name the user in `affected_email_address` or `actor.email` (both are matched).
 
-**Rollback after a scan on this release:** the previous release reads `admin_log_event.event_group` with `AdminLogGroup.valueOf`
-and does not know `GOOGLE_FLAGGED`; delete those rows first (`delete from admin_log_event where event_group = 'GOOGLE_FLAGGED'`),
-then roll back. The other V44 tables are unknown to it and harmless.
+**Rollback after a scan on this release** (Batch B review): the previous release reads three things this release writes with
+enums it does not know, and each throws on the first unknown value, so the rows go first, in one transaction, then the jar:
+
+```sql
+begin;
+-- FindingRepository reads agent_finding.kind with FindingKind.valueOf.
+delete from agent_finding where kind in ('ADMIN_NO_PASSKEY', 'SUPER_ADMIN_NO_RECOVERY', 'MAIL_DNS_GAP');
+-- Their reviews parse (kind REVIEW, a string key), but would point at findings that no longer exist; Home would show them
+-- with nothing behind them.
+delete from agent_proposal where kind = 'REVIEW'
+  and split_part(proposal_key, '|', 4) in ('ADMIN_NO_PASSKEY', 'SUPER_ADMIN_NO_RECOVERY', 'MAIL_DNS_GAP');
+-- AgentBriefingRepository deserialises agent_briefing.text's leads as Map<BriefingPart, String>: a FLAGGED key throws.
+-- A deleted row is written again from the scan's facts the next time Home or a briefing asks for it.
+delete from agent_briefing where text -> 'leads' ? 'FLAGGED';
+-- AdminLogRepository reads admin_log_event.event_group with AdminLogGroup.valueOf.
+delete from admin_log_event where event_group = 'GOOGLE_FLAGGED';
+commit;
+```
+
+Not needed: `agent_message.facts` (a frozen `BriefingFacts` with a `flagged` field) parses, since Spring's `ObjectMapper` ignores
+an unknown property, and `parts()` is computed, not stored; a queued email rendered again by the old release simply has no
+warnings line. The V44 tables and columns are unknown to the previous release, which never reads them; `scan_evidence` rows
+with `api = 'dns'` show in its evidence drawer as an unlabelled API. V44 itself is not undone (expand-only).
 
 ## Decided against
 

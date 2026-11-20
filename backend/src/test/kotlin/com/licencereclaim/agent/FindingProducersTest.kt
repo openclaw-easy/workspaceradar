@@ -537,6 +537,18 @@ class FindingProducersTest {
     }
 
     @Test
+    fun `an admin Google says 2SV does not protect is no ADMIN_NO_PASSKEY, and is known either way`() {
+        // Ruling 474: the admin table already says "Not protected by 2-step verification" for this account; a passkey card on
+        // top would say its second step "can be phished" when Google says it has none that protects it.
+        val base = inputs(emptyList()).copy(hygieneFetched = true, strengthRead = true)
+        val rows = listOf(strength(a, 0, 0, twoSv = true, protected = false), strength(b, null, null, twoSv = true, protected = false))
+        assertThat(FindingProducers.produce(base.copy(hygiene = rows)).of(FindingKind.ADMIN_NO_PASSKEY)).isEmpty()
+        assertThat(FindingProducers.strengthUnknownSeats(rows)).describedAs("not protected is a known answer: an open finding resolves").isEmpty()
+        assertThat(FindingProducers.produce(base.copy(hygiene = listOf(strength(a, 0, 0, protected = null)))).of(FindingKind.ADMIN_NO_PASSKEY))
+            .describedAs("protection unknown, 2SV enrolled: the counts still decide").hasSize(1)
+    }
+
+    @Test
     fun `the seats whose passkey finding cannot be judged keep it open, narrowly`() {
         val d = UUID.randomUUID()
         val e = UUID.randomUUID()

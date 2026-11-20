@@ -293,6 +293,24 @@ class ArchitectureTest {
         assertThat(FLOAT_TYPE.containsMatchIn("DoubledCount")).describedAs("a name that merely contains it").isFalse()
     }
 
+    /**
+     * Settings audit spec §5, rulings 389 and 505: every gated feature is answered per tenant by `FeatureGates`, so no reader of a
+     * flag is missed when a gate changes (a preview list, say). Outside it, nothing reads the suspensions flag off the agent's
+     * properties or names the security-reads keys.
+     */
+    @Test
+    fun `gated features are read only through FeatureGates`() {
+        val gates = mainSources.filter { it.name == "FeatureGates.kt" }
+        assertThat(gates).describedAs("FeatureGates.kt exists").hasSize(1)
+        val flagRead = Regex("""\b(props|agent|agentProps|agentProperties)\.suspensionsEnabled\b""")
+        assertThat(flagRead.containsMatchIn(gates.single().readText())).describedAs("the rule matches the gate's own read").isTrue()
+        val offenders = mainSources.filter { it.name != "FeatureGates.kt" }.filter { f ->
+            val text = f.readText()
+            flagRead.containsMatchIn(text) || "security-reads." in text
+        }
+        assertThat(offenders.map { it.path }).describedAs("a gated flag read outside FeatureGates").isEmpty()
+    }
+
     private companion object {
         /** The clock type itself, not a name that merely contains it (`RoutineClock` is a pure class). */
         val CLOCK_TYPE = Regex("""\bClock\b|java\.time\.Clock""")

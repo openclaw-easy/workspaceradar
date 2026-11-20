@@ -6,6 +6,7 @@ import com.licencereclaim.google.AddOnTreatment
 import com.licencereclaim.google.write.GoogleCall
 import com.licencereclaim.google.write.GoogleWorkspaceWriter
 import com.licencereclaim.google.write.GoogleWriterFactory
+import com.licencereclaim.config.FeatureGates
 import com.licencereclaim.persistence.ActionRepository
 import com.licencereclaim.persistence.AddOnRepository
 import com.licencereclaim.persistence.CredentialRepository
@@ -47,6 +48,7 @@ class ActionExecutor(
     private val writers: GoogleWriterFactory,
     private val contexts: ProposalContexts,
     private val clock: Clock = Clock.systemUTC(),
+    private val gates: FeatureGates = FeatureGates(props),
 ) {
     private val log = LoggerFactory.getLogger(ActionExecutor::class.java)
 
@@ -186,7 +188,7 @@ class ActionExecutor(
             ProposalRules.writeBlocker(seat.id, contexts.forWriteCheck(tenant, job!!, now, now.atZone(tenant.timeZone).toLocalDate()))
         } else null
         val skip = when {
-            ActionRules.needsDirectoryWrite(p.kind) && !props.suspensionsEnabled -> "SUSPENSIONS_OFF"
+            ActionRules.needsDirectoryWrite(p.kind) && !gates.suspensions(tenant) -> "SUSPENSIONS_OFF"
             seat == null -> "SEAT_GONE"
             !stillHolds -> "FINDING_RESOLVED"
             blocked != null -> ActionRules.skipReason(blocked)

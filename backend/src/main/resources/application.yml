@@ -137,6 +137,12 @@ licencereclaim:
     client-id: ${GOOGLE_CLIENT_ID:}
     client-secret: ${GOOGLE_CLIENT_SECRET:}
     redirect-uri: ${GOOGLE_REDIRECT_URI}
+  # Settings audit (docs/superpowers/specs/2026-11-20-settings-audit-design.md §5). Off by default: no offer, no grant, no
+  # Google call for the settings, org-unit and admin-role reads. The preview list turns them on for the listed Google
+  # customer ids only (comma-separated), for the owner's own domain before Google verifies the three read scopes.
+  security-reads:
+    enabled: ${SECURITY_READS_ENABLED:false}
+    preview-customer-ids: ${SECURITY_READS_PREVIEW_CUSTOMER_IDS:}
 
 # Funnel analytics: anonymous events sent from the server to Google Analytics 4 (Measurement
 # Protocol); no script, no cookie, nothing that identifies a visitor (analytics/Ga4FunnelAnalytics).

@@ -1,0 +1,48 @@
+package com.licencereclaim.config
+
+import com.licencereclaim.agent.AgentProperties
+import com.licencereclaim.auth.GrantFeature
+import com.licencereclaim.persistence.Tenant
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.stereotype.Component
+
+/**
+ * Settings audit spec (2026-11-20) §5, rulings 389 and 505: the one place that answers, per tenant, whether a feature that
+ * needs a not-yet-verified Google scope may run. Every reader asks here, never the flags themselves (`ArchitectureTest` pins
+ * it for suspensions), so none is missed. Off for a tenant, nothing for that feature is offered, granted, requested from
+ * Google, proposed, approved or run, even when the scope is already held.
+ *
+ * - **Security reads** (`licencereclaim.security-reads.enabled`, default off): the settings, org-unit and admin-role reads,
+ *   their grant and their findings. `licencereclaim.security-reads.preview-customer-ids` turns them on for the listed Google
+ *   customer ids only (comma-separated, trimmed), so the owner's own domain can be filmed before Google verifies the scopes.
+ * - **Suspensions** (`agent.suspensions-enabled`, default off, ruling 91): unchanged in meaning. The archive action and the
+ *   write preview list of the spec are not built (ruling 513, ruling 515).
+ */
+@Component
+class FeatureGates(
+    private val agent: AgentProperties,
+    @Value("\${licencereclaim.security-reads.enabled:false}") private val securityReadsEnabled: Boolean = false,
+    @Value("\${licencereclaim.security-reads.preview-customer-ids:}") securityReadsPreviewCustomerIds: String = "",
+) {
+    /** The Google customer ids the security reads are previewed for while the flag is off. */
+    val securityReadsPreview: Set<String> = idSet(securityReadsPreviewCustomerIds)
+
+    fun securityReads(t: Tenant): Boolean = securityReadsEnabled || t.googleCustomerId in securityReadsPreview
+
+    /** Suspending and unsuspending (the only use of `admin.directory.user` today). */
+    @Suppress("UNUSED_PARAMETER")
+    fun suspensions(t: Tenant): Boolean = agent.suspensionsEnabled
+
+    /**
+     * Whether `/oauth2/grant` may ask Google for [feature]'s scopes for this tenant (ruling 509). The write scope only while
+     * approvals can run and something uses it; the read scopes only while the security reads are on for the tenant.
+     */
+    fun grantEnabled(t: Tenant, feature: GrantFeature): Boolean = when (feature) {
+        GrantFeature.DIRECTORY_WRITE -> agent.actionsEnabled && suspensions(t)
+        GrantFeature.SECURITY_READ -> securityReads(t)
+    }
+
+    companion object {
+        fun idSet(raw: String): Set<String> = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+}

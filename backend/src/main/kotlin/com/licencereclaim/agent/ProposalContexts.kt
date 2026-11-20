@@ -5,6 +5,7 @@ import com.licencereclaim.dormancy.DormancyState
 import com.licencereclaim.dormancy.DormancyVerdict
 import com.licencereclaim.google.AddOnProducts
 import com.licencereclaim.hygiene.SeatHygiene
+import com.licencereclaim.config.FeatureGates
 import com.licencereclaim.persistence.AddOnRepository
 import com.licencereclaim.persistence.AddOnScanRecord
 import com.licencereclaim.persistence.AgentPreferenceRepository
@@ -41,6 +42,7 @@ class ProposalContexts(
     private val storage: DomainStorageReader,
     private val addOns: AddOnRepository,
     private val prices: SkuPriceRepository,
+    private val gates: FeatureGates = FeatureGates(props),
 ) {
     /** The context of a scan that has already been reconciled, from stored rows alone, for a proposal the admin makes. */
     fun forFinishedScan(tenant: Tenant, job: ScanJob, now: Instant, today: LocalDate): ProposalContext =
@@ -103,7 +105,7 @@ class ProposalContexts(
             skuNames = results.skuNames(tenant.id, job.id),
             thisScanJobId = job.id,
             today = today,
-            suspensionsEnabled = props.suspensionsEnabled,
+            suspensionsEnabled = gates.suspensions(tenant),
         )
     }
 

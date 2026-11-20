@@ -138,16 +138,17 @@ class GoogleOAuthService(
             .toUriString()
 
     /**
-     * The incremental grant (agent spec §4.5): the full set with `include_granted_scopes=true`, so
-     * Google shows the admin only the one scope they have not granted, and `login_hint` so the
-     * consent lands on the account whose credential we hold. The connect screen never uses this.
+     * The incremental grant (agent spec §4.5, settings audit spec §5): the connect set plus [feature]'s scopes with
+     * `include_granted_scopes=true`, so Google shows the admin only the scopes they have not granted, and `login_hint` so the
+     * consent lands on the account whose credential we hold. The connect screen never uses this. For
+     * [GrantFeature.DIRECTORY_WRITE] the scope list is exactly what it was before features existed.
      */
-    fun grantUrl(state: String, codeChallenge: String, loginHint: String): String =
+    fun grantUrl(state: String, codeChallenge: String, loginHint: String, feature: GrantFeature = GrantFeature.DIRECTORY_WRITE): String =
         UriComponentsBuilder.fromHttpUrl(AUTHORIZATION_ENDPOINT)
             .queryParam("client_id", clientId)
             .queryParam("redirect_uri", redirectUri)
             .queryParam("response_type", "code")
-            .queryParam("scope", OAuthScopes.WITH_ACTIONS.joinToString(" "))
+            .queryParam("scope", (OAuthScopes.SENSITIVE + feature.scopes).joinToString(" "))
             .queryParam("include_granted_scopes", "true")
             .queryParam("login_hint", loginHint)
             .queryParam("access_type", "offline")

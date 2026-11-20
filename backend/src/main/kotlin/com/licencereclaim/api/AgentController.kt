@@ -64,6 +64,7 @@ import com.licencereclaim.api.dto.toDto
 import com.licencereclaim.billing.BillingReasons
 import com.licencereclaim.billing.Entitlement
 import com.licencereclaim.insight.WrittenBy
+import com.licencereclaim.config.FeatureGates
 import com.licencereclaim.persistence.ActionRepository
 import com.licencereclaim.persistence.AgentMessageRepository
 import com.licencereclaim.persistence.AgentPreferenceRepository
@@ -139,6 +140,7 @@ class AgentController(
     private val addOnWatch: com.licencereclaim.agent.AddOnWatch,
     private val leaverChecklists: LeaverChecklistService,
     private val clock: Clock = Clock.systemUTC(),
+    private val gates: FeatureGates = FeatureGates(props),
 ) {
     private val log = LoggerFactory.getLogger(AgentController::class.java)
 
@@ -572,7 +574,7 @@ class AgentController(
         return ResponseEntity.ok(settingsDto(tenants.find(tenant.id) ?: tenant))
     }
 
-    private fun settingsDto(t: Tenant) = AgentSettingsDto(t.timeZone.id, t.namesInEmail, props.agentName, props.actionsEnabled, executor.canSuspend(t.id), props.suspensionsEnabled)
+    private fun settingsDto(t: Tenant) = AgentSettingsDto(t.timeZone.id, t.namesInEmail, props.agentName, props.actionsEnabled, executor.canSuspend(t.id), gates.suspensions(t))
 
     // ---- shared ----
 

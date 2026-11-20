@@ -40,4 +40,36 @@ class OAuthScopeTest {
         assertThat(OAuthScopes.hasDirectoryWrite(listOf("https://www.googleapis.com/auth/admin.directory.user.readonly"))).isFalse()
         assertThat(OAuthScopes.hasDirectoryWrite(OAuthScopes.WITH_ACTIONS)).isTrue()
     }
+
+    @Test
+    fun `the security read grant is exactly the three read scopes, none restricted and none on the Connect screen`() {
+        assertThat(OAuthScopes.SECURITY_READ).containsExactly(
+            "https://www.googleapis.com/auth/cloud-identity.policies.readonly",
+            "https://www.googleapis.com/auth/admin.directory.orgunit.readonly",
+            "https://www.googleapis.com/auth/admin.directory.rolemanagement.readonly",
+        )
+        assertThat(OAuthScopes.SECURITY_READ).allMatch { it.endsWith(".readonly") }
+        assertThat(OAuthScopes.SECURITY_READ).noneMatch { it.contains("auth/gmail.") || it.contains("auth/drive") || it.contains("auth/calendar") || it.contains("mail.google.com") }
+        assertThat(GoogleOAuthService.SCOPES).doesNotContainAnyElementsOf(OAuthScopes.SECURITY_READ)
+        assertThat(GrantFeature.SECURITY_READ.scopes).isEqualTo(OAuthScopes.SECURITY_READ)
+        assertThat(GrantFeature.DIRECTORY_WRITE.scopes).containsExactly(OAuthScopes.DIRECTORY_WRITE)
+        assertThat(GrantFeature.SECURITY_READ.scopes).describedAs("the archive action is dropped: no write scope here (ruling 513)").doesNotContain(OAuthScopes.DIRECTORY_WRITE)
+    }
+
+    @Test
+    fun `a grant link without a feature is the write grant, and an unknown feature is none`() {
+        assertThat(GrantFeature.fromParameter(null)).isEqualTo(GrantFeature.DIRECTORY_WRITE)
+        assertThat(GrantFeature.fromParameter("")).isEqualTo(GrantFeature.DIRECTORY_WRITE)
+        assertThat(GrantFeature.fromParameter("SECURITY_READ")).isEqualTo(GrantFeature.SECURITY_READ)
+        assertThat(GrantFeature.fromParameter("DIRECTORY_WRITE")).isEqualTo(GrantFeature.DIRECTORY_WRITE)
+        assertThat(GrantFeature.fromParameter("security_read")).isNull()
+        assertThat(GrantFeature.fromParameter("ARCHIVE")).isNull()
+    }
+
+    @Test
+    fun `holds compares after mapping Google's long names`() {
+        assertThat(OAuthScopes.holds(listOf("https://www.googleapis.com/auth/userinfo.email"), "email")).isTrue()
+        assertThat(OAuthScopes.holds(OAuthScopes.SECURITY_READ, OAuthScopes.ROLES_READ)).isTrue()
+        assertThat(OAuthScopes.holds(OAuthScopes.SENSITIVE, OAuthScopes.ROLES_READ)).isFalse()
+    }
 }

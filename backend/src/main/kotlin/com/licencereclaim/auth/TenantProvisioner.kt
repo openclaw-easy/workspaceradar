@@ -8,6 +8,7 @@ import com.licencereclaim.persistence.ProposalRepository
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.persistence.TenantRepository
+import com.licencereclaim.scan.GrantScanStarter
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.time.Instant
@@ -58,6 +59,8 @@ class TenantProvisioner(
     private val jobs: ScanJobRepository,
     private val proposals: ProposalRepository,
     private val figures: OpenProposalFigures,
+    /** Starts the scan a security-read grant is for (ruling 390); a no-op where a test builds this by hand. */
+    private val scans: GrantScanStarter = GrantScanStarter.NONE,
 ) {
     private val log = LoggerFactory.getLogger(TenantProvisioner::class.java)
 
@@ -113,25 +116,35 @@ class TenantProvisioner(
      * token on a repeat consent; the scopes are then recorded on the stored one, which an incremental
      * grant has widened on Google's side.
      *
-     * Google's granular consent lets the admin untick the one new scope: what was granted is stored
-     * either way, and the result says whether the write scope is among it ([GrantResult.PARTIAL] if not).
-     * The runner is woken only for [GrantResult.EXTENDED]. Whose credential it is, is decided under the same lock as the write
-     * ([CredentialRepository.extendIfHeldBy]): the checks before it are only the early answer.
+     * Google's granular consent lets the admin untick any new scope: what was granted is stored
+     * either way, and the result says whether every scope of [feature] is among it ([GrantResult.PARTIAL] if not, ruling 508).
+     * For [GrantFeature.DIRECTORY_WRITE] the runner is woken only for [GrantResult.EXTENDED]. For [GrantFeature.SECURITY_READ] a
+     * grant that added any of its scopes starts a scan at once, partial or not (ruling 390), so the reads it allowed run now.
+     * Whose credential it is, is decided under the same lock as the write ([CredentialRepository.extendIfHeldBy]): the checks
+     * before it are only the early answer.
      */
-    fun extendGrant(tenantId: UUID, token: TokenResponse): GrantResult {
+    fun extendGrant(tenantId: UUID, token: TokenResponse, feature: GrantFeature = GrantFeature.DIRECTORY_WRITE): GrantResult {
         val tenant = tenants.find(tenantId)
         val sameCustomer = tenant != null && tenant.googleCustomerId == token.googleCustomerId
+        val heldBefore = if (sameCustomer) credentials.grantedScopes(tenantId) else emptyList()
         if (!sameCustomer || !credentials.extendIfHeldBy(tenantId, token.adminEmail, token.refreshToken, token.grantedScopes)) {
             val revoked = if (credentials.holdsGrantFor(token.adminEmail)) false else oauth.revokeToken(token.refreshToken ?: token.accessToken)
             log.warn("tenant {}: grant by another account refused; revokedAtGoogle={}", tenantId, revoked)
             return GrantResult.REFUSED
         }
-        log.info("tenant {}: credential extended to {} scope(s)", tenantId, token.grantedScopes.size)
-        if (!OAuthScopes.hasDirectoryWrite(token.grantedScopes)) {
-            log.warn("tenant {}: grant did not include the directory write scope", tenantId)
+        log.info("tenant {}: credential extended to {} scope(s) for {}", tenantId, token.grantedScopes.size, feature)
+        val complete = feature.scopes.all { OAuthScopes.holds(token.grantedScopes, it) }
+        when (feature) {
+            GrantFeature.DIRECTORY_WRITE -> if (complete) runner.runSoon(tenantId)
+            GrantFeature.SECURITY_READ -> {
+                val added = feature.scopes.any { OAuthScopes.holds(token.grantedScopes, it) && !OAuthScopes.holds(heldBefore, it) }
+                if (added) scans.startAfterGrant(tenantId)
+            }
+        }
+        if (!complete) {
+            log.warn("tenant {}: grant did not include every scope of {}", tenantId, feature)
             return GrantResult.PARTIAL
         }
-        runner.runSoon(tenantId)
         return GrantResult.EXTENDED
     }
 }
@@ -141,10 +154,10 @@ class NoGrantToReplaceWithException : RuntimeException("another admin connected 
 
 /** What [TenantProvisioner.extendGrant] did with an incremental grant. */
 enum class GrantResult {
-    /** Stored, and the directory write scope is among the granted scopes. */
+    /** Stored, and every scope of the feature is among the granted scopes. */
     EXTENDED,
 
-    /** Stored, but the admin did not tick the write scope (Google's granular consent). */
+    /** Stored, but the admin did not tick every scope of the feature (Google's granular consent). */
     PARTIAL,
 
     /** From another account or customer: nothing stored. */

@@ -55,6 +55,8 @@ class SessionApiTest : ApiTestBase() {
                 // The agent is off unless the deployment turns it on.
                 jsonPath("$.agentEnabled") { value(false) }
                 jsonPath("$.agentName") { value(null) }
+                // Settings audit spec §5: off unless the deployment turns it on or previews it for this customer.
+                jsonPath("$.securityReadsEnabled") { value(false) }
             }
     }
 

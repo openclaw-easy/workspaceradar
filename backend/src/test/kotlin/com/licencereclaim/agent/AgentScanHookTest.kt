@@ -434,6 +434,30 @@ class AgentScanHookTest : AgentTestBase() {
     }
 
     @Test
+    fun `an open Archived User review is withdrawn when its seat becomes an admin or the connected admin`() {
+        seedPrices()
+        val tenantId = tenants.create("C-hook-archive-admin", "hook-archive-admin.test").id
+        scan(tenantId, FixtureDomain.client)
+        val first = reviews(tenantId, FindingKind.SUSPENDED_STILL_LICENSED)
+        val madeAdmin = first.single { it.subjectId == seatIdByEmailPrefix(tenantId, "bs-suspended-0@") }
+        val connected = first.single { it.subjectId == seatIdByEmailPrefix(tenantId, "bs-suspended-1@") }
+        val connectedEmail = FixtureDomain.client.listUsers().first { it.primaryEmail.startsWith("bs-suspended-1@") }.primaryEmail
+        jdbc.sql(
+            """insert into oauth_credential (tenant_id, admin_email, refresh_token_encrypted, granted_scopes)
+               values (?, ?, ?, ARRAY['scope']::text[])""",
+        ).params(tenantId, connectedEmail.uppercase(), ByteArray(16)).update()
+
+        // Its words would otherwise go on suggesting to archive an admin's account (the rules no longer raise or rewrite it).
+        scan(tenantId, object : com.licencereclaim.google.GoogleWorkspaceClient by FixtureDomain.client {
+            override fun listUsers() = FixtureDomain.client.listUsers().map { u -> if (u.primaryEmail.startsWith("bs-suspended-0@")) u.copy(isAdmin = true) else u }
+        })
+        assertThat(proposals.find(tenantId, madeAdmin.id)!!.state).isEqualTo(ProposalState.SKIPPED_CHANGED)
+        assertThat(proposals.find(tenantId, connected.id)!!.state).isEqualTo(ProposalState.SKIPPED_CHANGED)
+        assertThat(reviews(tenantId, FindingKind.SUSPENDED_STILL_LICENSED).map { it.id })
+            .describedAs("the other three stay open").hasSize(3).doesNotContain(madeAdmin.id, connected.id)
+    }
+
+    @Test
     fun `an Archived User review is raised again on a new finding of the seat, and a decided one keeps its words`() {
         seedPrices()
         val tenantId = tenants.create("C-hook-archive-again", "hook-archive-again.test").id

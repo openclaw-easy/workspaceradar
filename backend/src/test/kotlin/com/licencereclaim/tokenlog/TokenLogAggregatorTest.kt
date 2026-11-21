@@ -44,6 +44,28 @@ class TokenLogAggregatorTest {
         assertThat(slack.clientId).isNull()
         assertThat(slack.requests to slack.requesters).isEqualTo(2 to 2)
         assertThat(agg.unattributed).isEqualTo(2)
+        assertThat(agg.unattributedByName).describedAs("ruling 830: per name").containsExactlyEntriesOf(mapOf("authorize" to 2))
+    }
+
+    @Test
+    fun `ruling 830 (review I1) - events naming no app are counted per name, so a part with none of its own can still say nobody`() {
+        val agg = TokenLogAggregator.aggregate(listOf(
+            ev("request", 1, client = null, app = null), ev("request", 2, client = null, app = null),
+            ev("revoke", 1, client = null, app = null), ev("authorize", 3),
+        ))
+        assertThat(agg.unattributedByName).containsExactlyInAnyOrderEntriesOf(mapOf("request" to 2, "revoke" to 1))
+        assertThat(agg.apps.single().grants).isOne()
+    }
+
+    @Test
+    fun `ruling 831 (review M3) - requests and grants that named nobody are counted, so the people count can say at least`() {
+        val agg = TokenLogAggregator.aggregate(listOf(
+            ev("request", 1, person = "p1"), ev("request", 2, person = null), ev("request", 3, person = null),
+            ev("authorize", 1, person = null), ev("authorize", 2, person = "p2"),
+        ))
+        val row = agg.apps.single()
+        assertThat(row.requesters to row.unidentifiedRequests).isEqualTo(1 to 2)
+        assertThat(row.granters to row.unidentifiedGrants).isEqualTo(1 to 1)
     }
 
     @Test
@@ -64,7 +86,7 @@ class TokenLogAggregatorTest {
     }
 
     private fun scan(fetched: Boolean = true, reason: String? = null, read: Set<String> = TokenLogEvents.NAMES.toSet(), partial: Set<String> = emptySet(), notReadable: Set<String> = emptySet()) =
-        TokenLogScanRecord(fetched, reason, Instant.EPOCH, Instant.EPOCH, read, partial, TokenLogEvents.NAMES.toSet() - read - partial - notReadable, notReadable, 0, 0, 0)
+        TokenLogScanRecord(fetched, reason, Instant.EPOCH, Instant.EPOCH, read, partial, TokenLogEvents.NAMES.toSet() - read - partial - notReadable, notReadable, 0, 0, 0, 0, 0)
 
     @Test
     fun `the view - OFF, WAITING, no row is UNREAD, refused, unread, read in full, and partial`() {

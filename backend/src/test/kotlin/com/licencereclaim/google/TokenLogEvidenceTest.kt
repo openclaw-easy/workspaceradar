@@ -53,6 +53,29 @@ class TokenLogEvidenceTest {
     }
 
     @Test
+    fun `ruling 828 (review M4) - two events at one time without a qualifier stay two, and a qualifier still identifies one`() {
+        val noQualifier = """{"items":[
+            {"id":{"time":"2026-11-10T09:00:00Z"},"actor":{"email":"a@x.test"},"events":[{"name":"request","parameters":[{"name":"app_name","value":"Miro"}]}]},
+            {"id":{"time":"2026-11-10T09:00:00Z"},"actor":{"email":"b@x.test"},"events":[{"name":"request","parameters":[{"name":"app_name","value":"Miro"}]}]}
+        ]}"""
+        val first = TokenLogEvidence.events(json.readTree(noQualifier), "request", HashMap(), page = 0)!!
+        assertThat(first.map { it.key }.distinct()).hasSize(2)
+        val later = TokenLogEvidence.events(json.readTree(noQualifier), "request", HashMap(), page = 1)!!
+        assertThat(later.map { it.key }.toSet()).describedAs("another page's items are other events").doesNotContainAnyElementsOf(first.map { it.key })
+        val withQualifier = TokenLogEvidence.events(json.readTree(page(Ev("request", qualifier = "same"))), "request", HashMap(), page = 3)!!
+        assertThat(withQualifier.single().key).isEqualTo("2026-11-10T09:00:00Z|same|request|0")
+    }
+
+    @Test
+    fun `ruling 827 (review M7) - an address in an app's name is reduced to its domain, in the events and the evidence`() {
+        val body = page(Ev("authorize", app = "Sync for jane.doe@partner.example"))
+        val people = HashMap<String, String>()
+        assertThat(TokenLogEvidence.events(json.readTree(body), "authorize", people)!!.single().appName).isEqualTo("Sync for ***@partner.example")
+        assertThat(TokenLogEvidence.rebuild(body, "authorize", people)).doesNotContain("jane.doe").contains("***@partner.example")
+        assertThat(TokenLogEvidence.appName("  Zoom  ")).isEqualTo("Zoom")
+    }
+
+    @Test
     fun `names are cut to 200 characters without splitting a surrogate pair`() {
         val long = "a".repeat(199) + "😀" + "tail"
         assertThat(TokenLogEvidence.cut(long)).hasSize(199)

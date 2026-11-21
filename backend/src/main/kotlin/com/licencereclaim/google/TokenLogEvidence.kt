@@ -46,6 +46,20 @@ object TokenLogEvidence {
     private fun ordinal(identity: String?, people: MutableMap<String, String>): String? =
         identity?.let { people.getOrPut(it) { "p${people.size + 1}" } }
 
+    /**
+     * Ruling 827 (review M7): an app's name as kept, with any address in it reduced to `***@domain` (the admin log's rule), then cut
+     * to 200 characters. Google's reference shows no address in `app_name`, but nothing stops an app being named after one.
+     */
+    fun appName(raw: String): String = cut(AdminLogParameters.withoutLocalParts(raw.trim()))
+
+    /**
+     * Ruling 828 (review M4): an event's key. Google's `uniqueQualifier` tells apart two events at one `id.time`; without it, the item's
+     * place in the read (page and index) stands in, so two distinct events at one time are never collapsed into one. The cost: an
+     * event Google repeats on two pages without a qualifier could count twice (live check 6).
+     */
+    private fun key(at: Instant, qualifier: String?, name: String, index: Int, page: Int, item: Int): String =
+        "$at|${qualifier ?: "radar-p$page-i$item"}|$name|$index"
+
     /** Ruling 808: a client ID Radar trusts, or null. */
     fun clientId(raw: String?): String? = raw?.takeIf { it.matches(TokenLogEvents.CLIENT_ID_SHAPE) }
 
@@ -54,21 +68,21 @@ object TokenLogEvidence {
      * read: the page is then not understood and nothing of it counts (ruling 820). [people] is the call's one map from an address
      * to its ordinal: addresses live there, for this call, and nowhere else.
      */
-    fun events(root: JsonNode, name: String, people: MutableMap<String, String>): List<TokenEvent>? {
+    fun events(root: JsonNode, name: String, people: MutableMap<String, String>, page: Int = 0): List<TokenEvent>? {
         val out = mutableListOf<TokenEvent>()
         val items = root["items"] ?: return emptyList()
         if (!items.isArray) return null
-        for (item in items) {
+        for ((itemIndex, item) in items.withIndex()) {
             val id = item["id"]
             val at: Instant = AdminLogParameters.time(id?.get("time").textOrNull()) ?: return null
-            val qualifier = id?.get("uniqueQualifier").textOrNull() ?: ""
+            val qualifier = id?.get("uniqueQualifier").textOrNull()
             val actorEmail = item["actor"]?.get("email").textOrNull()
             item["events"]?.takeIf { it.isArray }?.filter { it["name"].textOrNull() == name }?.forEachIndexed { index, e ->
                 val params = parameters(e)
                 out += TokenEvent(
-                    key = "$at|$qualifier|$name|$index", name = name, at = at,
+                    key = key(at, qualifier, name, index, page, itemIndex), name = name, at = at,
                     clientId = clientId(params[TokenLogEvents.CLIENT_ID]),
-                    appName = params[TokenLogEvents.APP_NAME]?.let(::cut),
+                    appName = params[TokenLogEvents.APP_NAME]?.let(::appName),
                     person = ordinal(identity(name, params, actorEmail), people),
                 )
             }
@@ -105,7 +119,9 @@ object TokenLogEvidence {
                 e["type"].textOrNull()?.let { ev.put("type", it) }
                 ev.put("name", name)
                 val ps = ev.putArray("parameters")
-                params.filterKeys { it in TokenLogEvents.PARAMETERS }.forEach { (n, v) -> ps.addObject().put("name", n).put("value", cut(v)) }
+                params.filterKeys { it in TokenLogEvents.PARAMETERS }.forEach { (n, v) ->
+                    ps.addObject().put("name", n).put("value", if (n == TokenLogEvents.APP_NAME) appName(v) else cut(v))
+                }
                 ordinal(identity(name, params, actorEmail), people)?.let { ev.put("radarPerson", it) }
             }
             items.add(kept)

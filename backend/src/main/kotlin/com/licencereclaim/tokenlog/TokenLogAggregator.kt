@@ -4,8 +4,10 @@ import com.licencereclaim.google.TokenEvent
 import com.licencereclaim.google.TokenLogEvents
 import com.licencereclaim.persistence.TokenAppRow
 
-/** Token log spec §2.1-§2.2: the per-app rows of one read, and the events that named no app. */
-data class TokenAggregate(val apps: List<TokenAppRow>, val unattributed: Int)
+/** Token log spec §2.1-§2.2: the per-app rows of one read, and per event name the events that named no app (ruling 830). */
+data class TokenAggregate(val apps: List<TokenAppRow>, val unattributedByName: Map<String, Int>) {
+    val unattributed: Int get() = unattributedByName.values.sum()
+}
 
 /**
  * Token log spec (2026-11-21) §2.1-§2.2: one read's events, per app. Pure: no clock, no I/O, no Spring.
@@ -16,11 +18,11 @@ data class TokenAggregate(val apps: List<TokenAppRow>, val unattributed: Int)
  */
 object TokenLogAggregator {
     fun aggregate(events: List<TokenEvent>): TokenAggregate {
-        var unattributed = 0
+        val unattributed = LinkedHashMap<String, Int>()
         val byKey = LinkedHashMap<String, MutableList<TokenEvent>>()
         events.distinctBy { it.key }.forEach { e ->
             val key = e.clientId?.let { "id:$it" } ?: e.appName?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { "name:$it" }
-            if (key == null) unattributed++ else byKey.getOrPut(key) { mutableListOf() } += e
+            if (key == null) unattributed.merge(e.name, 1, Int::plus) else byKey.getOrPut(key) { mutableListOf() } += e
         }
         val rows = byKey.values.map { group ->
             val requests = group.filter { it.name == TokenLogEvents.REQUEST }
@@ -37,6 +39,8 @@ object TokenLogAggregator {
                 lastGrantedAt = grants.maxOfOrNull { it.at },
                 revokes = revokes.size,
                 lastRevokedAt = revokes.maxOfOrNull { it.at },
+                unidentifiedRequests = requests.count { it.person == null },
+                unidentifiedGrants = grants.count { it.person == null },
             )
         }
         return TokenAggregate(rows.sortedWith(ORDER), unattributed)

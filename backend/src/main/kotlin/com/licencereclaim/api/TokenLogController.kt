@@ -57,7 +57,7 @@ class TokenLogController(
         val apps = repo.apps(tenantId, jobId).sortedWith(TokenLogAggregator.ORDER)
         val requested = if (shown(requestsRead)) {
             apps.filter { it.requests > 0 && it.lastRequestedAt != null }
-                .map { TokenRequestDto(it.appName, it.clientId, it.requesters, it.requests, day(it.lastRequestedAt)!!) }
+                .map { TokenRequestDto(it.appName, it.clientId, it.requesters, it.requests, day(it.lastRequestedAt)!!, peopleAtLeast = it.unidentifiedRequests > 0) }
         } else emptyList()
         val changed = apps.mapNotNull { r ->
             val grants = if (shown(grantsRead)) r.grants else 0
@@ -66,6 +66,7 @@ class TokenLogController(
             TokenChangeDto(
                 r.appName, r.clientId, if (grants > 0) r.granters else 0, grants, if (grants > 0) day(r.lastGrantedAt) else null,
                 removals, if (removals > 0) day(r.lastRevokedAt) else null,
+                peopleAtLeast = grants > 0 && r.unidentifiedGrants > 0,
             ) to latest(if (grants > 0) r.lastGrantedAt else null, if (removals > 0) r.lastRevokedAt else null)
         }.sortedWith(compareByDescending<Pair<TokenChangeDto, Instant?>> { it.second }.thenBy { it.first.name?.lowercase() ?: "￿" })
             .map { it.first }
@@ -73,8 +74,11 @@ class TokenLogController(
             TokenLogDto(
                 state = state,
                 windowStart = scan!!.windowStart.atZone(zone).toLocalDate(),
+                windowEnd = scan.windowEnd.atZone(zone).toLocalDate(),
                 requestsRead = requestsRead, grantsRead = grantsRead, revokesRead = revokesRead,
                 requested = requested, changed = changed, moreApps = scan.moreApps, unattributed = scan.unattributedEvents,
+                unattributedRequests = if (shown(requestsRead)) scan.unattributedRequests else 0,
+                unattributedChanges = (if (shown(grantsRead)) scan.unattributedGrants else 0) + (if (shown(revokesRead)) scan.unattributedRevokes else 0),
             ),
         )
     }

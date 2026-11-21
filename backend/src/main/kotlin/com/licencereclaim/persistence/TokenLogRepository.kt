@@ -26,6 +26,9 @@ data class TokenAppRow(
     val lastGrantedAt: Instant? = null,
     val revokes: Int = 0,
     val lastRevokedAt: Instant? = null,
+    /** Ruling 831: requests and grants whose event named nobody; above zero, the people count is "at least". */
+    val unidentifiedRequests: Int = 0,
+    val unidentifiedGrants: Int = 0,
 ) {
     /** The latest of the three dates, for ordering (ruling 815). */
     val latestAt: Instant? get() = listOfNotNull(lastRequestedAt, lastGrantedAt, lastRevokedAt).maxOrNull()
@@ -45,9 +48,14 @@ data class TokenLogScanRecord(
     val unread: Set<String>,
     val notReadable: Set<String>,
     val eventsSeen: Int,
-    val unattributedEvents: Int,
+    /** Rulings 821, 830: per event name, events that named no app. A part says "nobody" only when its own count is zero. */
+    val unattributedRequests: Int,
+    val unattributedGrants: Int,
+    val unattributedRevokes: Int,
     val moreApps: Int,
-)
+) {
+    val unattributedEvents: Int get() = unattributedRequests + unattributedGrants + unattributedRevokes
+}
 
 @Repository
 class TokenLogRepository(private val jdbc: JdbcClient, private val jdbcTemplate: JdbcTemplate) {
@@ -67,25 +75,27 @@ class TokenLogRepository(private val jdbc: JdbcClient, private val jdbcTemplate:
         val kept = valid.take(MAX_APPS)
         jdbc.sql(
             """insert into token_log_scan (scan_job_id, tenant_id, fetched, unavailable_reason, window_start, window_end, read_events,
-                                           partial_events, unread_events, not_readable_events, events_seen, unattributed_events, more_apps)
-               values (?, ?, ?, ?, ?, ?, ?::text[], ?::text[], ?::text[], ?::text[], ?, ?, ?)""",
+                                           partial_events, unread_events, not_readable_events, events_seen, unattributed_requests,
+                                           unattributed_grants, unattributed_revokes, more_apps)
+               values (?, ?, ?, ?, ?, ?, ?::text[], ?::text[], ?::text[], ?::text[], ?, ?, ?, ?, ?)""",
         ).params(
             jobId, tenantId, scan.fetched, scan.unavailableReason?.take(MAX_REASON),
             Timestamp.from(minOf(scan.windowStart, scan.windowEnd)), Timestamp.from(scan.windowEnd),
             scan.read.sorted().toTypedArray(), scan.partial.sorted().toTypedArray(), scan.unread.sorted().toTypedArray(),
-            scan.notReadable.sorted().toTypedArray(), scan.eventsSeen.coerceAtLeast(0), scan.unattributedEvents.coerceAtLeast(0),
+            scan.notReadable.sorted().toTypedArray(), scan.eventsSeen.coerceAtLeast(0), scan.unattributedRequests.coerceAtLeast(0),
+            scan.unattributedGrants.coerceAtLeast(0), scan.unattributedRevokes.coerceAtLeast(0),
             scan.moreApps.coerceAtLeast(0) + (valid.size - kept.size),
         ).update()
         if (kept.isEmpty()) return
         jdbcTemplate.batchUpdate(
-            """insert into token_log_app (tenant_id, scan_job_id, client_id, app_name, requests, requesters, last_requested_at, grants,
-                                          granters, last_granted_at, revokes, last_revoked_at)
-               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            """insert into token_log_app (tenant_id, scan_job_id, client_id, app_name, requests, requesters, unidentified_requests,
+                                          last_requested_at, grants, granters, unidentified_grants, last_granted_at, revokes, last_revoked_at)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             kept.map { r ->
                 arrayOf<Any?>(
                     tenantId, jobId, r.clientId, r.appName,
-                    r.requests, r.requesters, r.lastRequestedAt?.let(Timestamp::from),
-                    r.grants, r.granters, r.lastGrantedAt?.let(Timestamp::from),
+                    r.requests, r.requesters, r.unidentifiedRequests, r.lastRequestedAt?.let(Timestamp::from),
+                    r.grants, r.granters, r.unidentifiedGrants, r.lastGrantedAt?.let(Timestamp::from),
                     r.revokes, r.lastRevokedAt?.let(Timestamp::from),
                 )
             },
@@ -95,7 +105,7 @@ class TokenLogRepository(private val jdbc: JdbcClient, private val jdbcTemplate:
     fun scan(tenantId: UUID, jobId: UUID): TokenLogScanRecord? =
         jdbc.sql(
             """select fetched, unavailable_reason, window_start, window_end, read_events, partial_events, unread_events,
-                      not_readable_events, events_seen, unattributed_events, more_apps
+                      not_readable_events, events_seen, unattributed_requests, unattributed_grants, unattributed_revokes, more_apps
                from token_log_scan where tenant_id = ? and scan_job_id = ?""",
         ).params(tenantId, jobId).query { rs, _ ->
             TokenLogScanRecord(
@@ -103,14 +113,16 @@ class TokenLogRepository(private val jdbc: JdbcClient, private val jdbcTemplate:
                 windowStart = rs.getTimestamp("window_start").toInstant(), windowEnd = rs.getTimestamp("window_end").toInstant(),
                 read = texts(rs, "read_events"), partial = texts(rs, "partial_events"), unread = texts(rs, "unread_events"),
                 notReadable = texts(rs, "not_readable_events"), eventsSeen = rs.getInt("events_seen"),
-                unattributedEvents = rs.getInt("unattributed_events"), moreApps = rs.getInt("more_apps"),
+                unattributedRequests = rs.getInt("unattributed_requests"), unattributedGrants = rs.getInt("unattributed_grants"),
+                unattributedRevokes = rs.getInt("unattributed_revokes"), moreApps = rs.getInt("more_apps"),
             )
         }.optional().orElse(null)
 
     /** The scan's app rows, in a stable order (client ID, then name). The view orders them for the screen. */
     fun apps(tenantId: UUID, jobId: UUID): List<TokenAppRow> =
         jdbc.sql(
-            """select client_id, app_name, requests, requesters, last_requested_at, grants, granters, last_granted_at, revokes, last_revoked_at
+            """select client_id, app_name, requests, requesters, unidentified_requests, last_requested_at, grants, granters,
+                      unidentified_grants, last_granted_at, revokes, last_revoked_at
                from token_log_app where tenant_id = ? and scan_job_id = ? order by client_id nulls last, app_name nulls last""",
         ).params(tenantId, jobId).query { rs, _ ->
             TokenAppRow(
@@ -118,6 +130,7 @@ class TokenLogRepository(private val jdbc: JdbcClient, private val jdbcTemplate:
                 rs.getInt("requests"), rs.getInt("requesters"), rs.getTimestamp("last_requested_at")?.toInstant(),
                 rs.getInt("grants"), rs.getInt("granters"), rs.getTimestamp("last_granted_at")?.toInstant(),
                 rs.getInt("revokes"), rs.getTimestamp("last_revoked_at")?.toInstant(),
+                unidentifiedRequests = rs.getInt("unidentified_requests"), unidentifiedGrants = rs.getInt("unidentified_grants"),
             )
         }.list()
 
@@ -138,6 +151,8 @@ class TokenLogRepository(private val jdbc: JdbcClient, private val jdbcTemplate:
             appName = r.appName?.trim()?.takeIf { it.isNotEmpty() }?.let(com.licencereclaim.google.TokenLogEvidence::cut),
             requests = if (r.lastRequestedAt == null) 0 else requests, requesters = if (r.lastRequestedAt == null) 0 else r.requesters.coerceIn(0, requests),
             lastRequestedAt = r.lastRequestedAt?.takeIf { requests > 0 },
+            unidentifiedRequests = if (r.lastRequestedAt == null) 0 else r.unidentifiedRequests.coerceIn(0, requests),
+            unidentifiedGrants = if (r.lastGrantedAt == null) 0 else r.unidentifiedGrants.coerceIn(0, grants),
             grants = if (r.lastGrantedAt == null) 0 else grants, granters = if (r.lastGrantedAt == null) 0 else r.granters.coerceIn(0, grants),
             lastGrantedAt = r.lastGrantedAt?.takeIf { grants > 0 },
             revokes = if (r.lastRevokedAt == null) 0 else revokes, lastRevokedAt = r.lastRevokedAt?.takeIf { revokes > 0 },

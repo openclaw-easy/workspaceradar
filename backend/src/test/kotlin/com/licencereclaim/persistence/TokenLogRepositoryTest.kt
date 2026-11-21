@@ -33,7 +33,7 @@ class TokenLogRepositoryTest(
         fetched = fetched, unavailableReason = if (fetched) null else "REFUSED:HTTP_403:forbidden",
         windowStart = windowEnd.minus(Duration.ofDays(30)), windowEnd = windowEnd,
         read = setOf("request", "revoke"), partial = setOf("authorize"), unread = emptySet(), notReadable = emptySet(),
-        eventsSeen = 9, unattributedEvents = 1, moreApps = 0,
+        eventsSeen = 9, unattributedRequests = 1, unattributedGrants = 2, unattributedRevokes = 3, moreApps = 0,
     )
 
     private fun count(table: String, job: UUID) = jdbc.sql("select count(*) from $table where scan_job_id = ?").param(job).query(Int::class.java).single()
@@ -47,7 +47,7 @@ class TokenLogRepositoryTest(
         repo.save(
             t, job, record(),
             listOf(
-                TokenAppRow("111-zoom.apps.googleusercontent.com", "Zoom", requests = 3, requesters = 2, lastRequestedAt = at, revokes = 1, lastRevokedAt = at),
+                TokenAppRow("111-zoom.apps.googleusercontent.com", "Zoom", requests = 3, requesters = 2, lastRequestedAt = at, revokes = 1, lastRevokedAt = at, unidentifiedRequests = 1),
                 TokenAppRow("bad client id!", "  Slack  ", grants = 2, granters = 5, lastGrantedAt = at),
                 TokenAppRow(null, null, requests = 1, lastRequestedAt = at),
                 TokenAppRow("nothing", "Nothing"),
@@ -57,11 +57,13 @@ class TokenLogRepositoryTest(
         val scan = repo.scan(t, job)!!
         assertThat(scan.read).containsExactlyInAnyOrder("request", "revoke")
         assertThat(scan.partial).containsExactly("authorize")
-        assertThat(scan.eventsSeen to scan.unattributedEvents).isEqualTo(9 to 1)
+        assertThat(scan.eventsSeen to scan.unattributedEvents).isEqualTo(9 to 6)
+        assertThat(Triple(scan.unattributedRequests, scan.unattributedGrants, scan.unattributedRevokes)).describedAs("ruling 830: per name").isEqualTo(Triple(1, 2, 3))
         val apps = repo.apps(t, job)
         assertThat(apps.map { it.clientId to it.appName }).containsExactly("111-zoom.apps.googleusercontent.com" to "Zoom", null to "Slack")
         assertThat(apps[1].granters).describedAs("never more people than events").isEqualTo(2)
         assertThat(apps[0].lastRevokedAt).isEqualTo(at)
+        assertThat(apps[0].unidentifiedRequests).describedAs("ruling 831").isOne()
         assertThat(repo.scan(t, UUID.randomUUID())).isNull()
         assertThat(repo.scan(tenants.create("C-tl-1b", "tl-1b.test").id, job)).describedAs("another tenant").isNull()
     }
@@ -123,6 +125,7 @@ class TokenLogRepositoryTest(
             refused("a second row for the scan") { scanRow() }
             jdbc.sql("delete from $schema.token_log_scan").update()
             refused("negative events") { scanRow(", events_seen", ", ?", -1) }
+            refused("a negative unattributed count") { scanRow(", unattributed_grants", ", ?", -1) }
             refused("a window ending before it starts") {
                 jdbc.sql("insert into $schema.token_log_scan (scan_job_id, tenant_id, fetched, window_start, window_end) values (?, ?, true, now(), now() - interval '1 day')").params(job, tenant).update()
             }
@@ -142,6 +145,8 @@ class TokenLogRepositoryTest(
             refused("a date without its count") { app("x2", "X", ", grants, last_revoked_at", ", 1, now()") }
             refused("more people than requests") { app("x3", "X", ", requests, requesters, last_requested_at", ", 1, 2, now()") }
             refused("more people than grants") { app("x4", "X", ", grants, granters, last_granted_at", ", 1, 2, now()") }
+            refused("more unidentified requests than requests") { app("x6", "X", ", requests, unidentified_requests, last_requested_at", ", 1, 2, now()") }
+            refused("more unidentified grants than grants") { app("x7", "X", ", grants, unidentified_grants, last_granted_at", ", 1, 2, now()") }
             refused("a negative removal count") { app("x5", "X", ", revokes, last_revoked_at, requests, last_requested_at", ", -1, now(), 2, now()") }
             refused("an app for another tenant's scan") {
                 jdbc.sql("insert into $schema.token_log_app (tenant_id, scan_job_id, client_id, requests, last_requested_at) values (?, ?, 'o', 1, now())").params(other, job).update()
@@ -155,7 +160,9 @@ class TokenLogRepositoryTest(
     }
 
     @Test
-    fun `the token log names hold no column that could carry a person or a scope`() {
+    fun `ruling 832 (review M8) - token_log_app has no index beyond its unique key, and no column that could carry a person or a scope`() {
+        val indexes = jdbc.sql("select indexname from pg_indexes where schemaname = 'public' and tablename = 'token_log_app'").query(String::class.java).list()
+        assertThat(indexes).containsExactly("token_log_app_key")
         val columns = jdbc.sql(
             "select column_name from information_schema.columns where table_schema = 'public' and table_name in ('token_log_scan', 'token_log_app')",
         ).query(String::class.java).list()

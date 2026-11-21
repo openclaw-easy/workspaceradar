@@ -112,6 +112,22 @@ class HttpGoogleWorkspaceClientTokenTest {
     }
 
     @Test
+    fun `ruling 829 (review M2) - a 400 or 404 on the first name is that name NOT_READABLE, and the other names are still read`() {
+        for (status in listOf(400, 404)) {
+            asked.clear()
+            answer("request", error(status, "invalid"))
+            answer("authorize", json(200, page(Ev("authorize"))))
+            val listing = read()
+            assertThat(names()).describedAs("HTTP $status").containsExactly("request", "revoke", "authorize")
+            assertThat(listing.refused).isNull()
+            assertThat(listing.readByName).containsEntry("request", TokenNameRead.NOT_READABLE).containsEntry("revoke", TokenNameRead.READ)
+                .containsEntry("authorize", TokenNameRead.READ)
+            assertThat(listing.reasonByName["request"]).isEqualTo("HTTP_$status")
+            assertThat(listing.events.map { it.name }).containsExactly("authorize")
+        }
+    }
+
+    @Test
     fun `a scope error stops every remaining name without a request`() {
         answer("request", error(403, "insufficientPermissions"))
         val listing = read()

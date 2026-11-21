@@ -56,7 +56,10 @@ class TokenLogStage(
             read = readNames, partial = partialNames,
             unread = listing.names(TokenNameRead.UNREAD) + (TokenLogEvents.NAMES - listing.readByName.keys),
             notReadable = listing.names(TokenNameRead.NOT_READABLE),
-            eventsSeen = events.size, unattributedEvents = aggregate.unattributed,
+            eventsSeen = events.size,
+            unattributedRequests = aggregate.unattributedByName[TokenLogEvents.REQUEST] ?: 0,
+            unattributedGrants = aggregate.unattributedByName[TokenLogEvents.AUTHORIZE] ?: 0,
+            unattributedRevokes = aggregate.unattributedByName[TokenLogEvents.REVOKE] ?: 0,
             moreApps = (aggregate.apps.size - TokenLogRepository.MAX_APPS).coerceAtLeast(0),
         )
         repo.save(tenant.id, job.id, record, aggregate.apps.take(TokenLogRepository.MAX_APPS))
@@ -72,7 +75,7 @@ class TokenLogStage(
             TokenLogScanRecord(
                 fetched = false, unavailableReason = reason, windowStart = windowStartOf(job, windowEnd), windowEnd = windowEnd,
                 read = emptySet(), partial = emptySet(), unread = TokenLogEvents.NAMES.toSet(), notReadable = emptySet(),
-                eventsSeen = 0, unattributedEvents = 0, moreApps = 0,
+                eventsSeen = 0, unattributedRequests = 0, unattributedGrants = 0, unattributedRevokes = 0, moreApps = 0,
             ),
             emptyList(),
         )

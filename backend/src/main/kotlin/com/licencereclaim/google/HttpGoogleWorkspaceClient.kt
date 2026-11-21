@@ -1417,7 +1417,9 @@ class HttpGoogleWorkspaceClient(
                     val scope = page.status == 401 || (page.status == 403 && page.reasons.any { it in SCOPE_REASONS })
                     return when {
                         scope -> cut(TokenLogRead.PERMISSION_DENIED, TokenLogRead.PERMISSION_DENIED)
-                        first && pages == 0 && page.status in REFUSING_STATUSES ->
+                        // Ruling 829 (review M2): only a 403 on the first name's first page refuses the whole read. A 400 or 404 there is
+                        // that name not offered (it may be `request` alone, which Education lacks), and the other names are still asked.
+                        first && pages == 0 && page.status == 403 ->
                             TokenNameOutcome(TokenNameRead.UNREAD, TokenLogRead.REFUSED, emptyList(), 0,
                                 refused = "HTTP_${page.status}" + (page.reasons.firstOrNull()?.let { ":$it" } ?: ""))
                         page.status == 403 -> cut(TokenLogRead.PERMISSION_DENIED, TokenLogRead.PERMISSION_DENIED)
@@ -1428,7 +1430,7 @@ class HttpGoogleWorkspaceClient(
                 is LogPage.Body -> {
                     val root = runCatching { json.readTree(page.body) }.getOrNull()?.takeIf { it.isObject }
                         ?: return cut(TokenLogRead.UNREADABLE_RESPONSE)
-                    val parsed = runCatching { TokenLogEvidence.events(root, name, people) }.getOrNull()
+                    val parsed = runCatching { TokenLogEvidence.events(root, name, people, page = pages) }.getOrNull()
                         ?: return cut(TokenLogRead.UNREADABLE_RESPONSE)
                     out += parsed
                     pages++

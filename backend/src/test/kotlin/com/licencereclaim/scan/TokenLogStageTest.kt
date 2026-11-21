@@ -84,6 +84,8 @@ class TokenLogStageTest : ApiTestBase() {
         assertThat(client.start).isEqualTo(scan.windowStart)
         assertThat(scan.eventsSeen).isEqualTo(4)
         assertThat(scan.unattributedEvents).isOne()
+        assertThat(scan.unattributedRevokes).describedAs("ruling 830: the revoke named no app").isOne()
+        assertThat(scan.unattributedRequests + scan.unattributedGrants).isZero()
         val apps = repo.apps(t.id, job.id)
         assertThat(apps.map { Triple(it.clientId, it.requesters, it.granters) }).containsExactlyInAnyOrder(Triple("slack-id", 0, 1), Triple("zoom-id", 2, 0))
     }

@@ -30,6 +30,7 @@ class AdminLogReader(
     private val jobs: ScanJobRepository,
     private val polls: AdminLogPollRepository? = null,
     private val pollProps: AdminLogPollProperties = AdminLogPollProperties(),
+    private val clock: java.time.Clock = java.time.Clock.systemUTC(),
 ) {
 
     /**
@@ -40,14 +41,19 @@ class AdminLogReader(
     fun sinceScan(tenantId: UUID, jobId: UUID): AdminLogSince? {
         if (!pollProps.enabled) return null
         val latest = jobs.latestFinished(tenantId)?.takeIf { it.id == jobId } ?: return null
-        val poll = polls?.find(tenantId)?.takeIf { it.baseScanJobId == jobId } ?: return null
+        // Ruling 880: the last stored read, whatever became of today's claim.
+        val poll = polls?.find(tenantId)?.takeIf { it.storedBaseScanJobId == jobId } ?: return null
         val record = poll.record?.takeIf { !it.wholeLogUnread } ?: return null
         val scanEnd = repo.scan(tenantId, jobId)?.takeIf { it.fetched }?.windowEnd ?: latest.startedAt ?: return null
         if (!record.windowEnd.isAfter(scanEnd)) return null
         val events = repo.view(tenantId, record, nonSettingsFrom = scanEnd, settingsFrom = scanEnd)
+        // Today's check was claimed after the stored one and did not finish: said, never silent (ruling 880).
+        val latestFailed = poll.storedOn?.let { poll.pollDate.isAfter(it) } == true &&
+            (poll.unavailableReason != null || poll.claimedAt.isBefore(clock.instant().minus(CLAIM_STALE_AFTER)))
         return AdminLogSince(
             record, scanEnd, latest,
             events.filter { it.name in AdminLogEvents.ADMIN_NAMES }, events.filter { it.name in AdminLogEvents.LOGIN_NAMES },
+            latestFailed,
         )
     }
 
@@ -123,7 +129,12 @@ data class AdminLogSince(
     val scan: ScanJob,
     val admin: List<AdminLogEventRow>,
     val flagged: List<AdminLogEventRow>,
+    /** A later day's check was claimed and did not finish: these rows are from the one before (ruling 880). */
+    val latestCheckFailed: Boolean = false,
 )
+
+/** A claim this old with nothing stored has not finished: a read takes seconds to a few minutes (ruling 880). */
+val CLAIM_STALE_AFTER: java.time.Duration = java.time.Duration.ofHours(1)
 
 /** What the agent's findings take from the admin log (spec §2.5, §3.3). */
 data class AdminLogFindingDates(val grantedOn: Map<UUID, LocalDate>, val deletedOn: Map<UUID, LocalDate>)

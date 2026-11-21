@@ -62,6 +62,7 @@ class AdminAlertService(
                 routines.markRun(tenant.id, RoutineKind.ADMIN_ALERT, day.toString(), now)
             }
         }
-        return tx?.execute { write() } ?: write()
+        // One transaction when there is one: a conflicting enqueue (null) must not run the write a second time outside it.
+        return if (tx != null) tx.execute { write() } else write()
     }
 }

@@ -258,6 +258,11 @@ class ScanOrchestrator(
             rawRecorder = RawResponseRecorder { api, endpoint, params, body, status ->
                 evidence.record(tenantId, baseJobId, api, POLL_EVIDENCE_PREFIX + endpoint, params, body, status)
             },
+            // Ruling 883: a short budget. The weekly scan re-reads everything, so a slow Google costs the daily read, not a tenant's turn.
+            maxAttempts = POLL_MAX_ATTEMPTS,
+            maxBackoffMs = POLL_MAX_BACKOFF_MS,
+            maxRetryAfterMs = POLL_MAX_RETRY_AFTER_MS,
+            adminLogBudget = POLL_BUDGET,
         )
 
     /** Builds the one [HttpGoogleWorkspaceClient] a real scan uses, with its
@@ -683,5 +688,11 @@ class ScanOrchestrator(
 
         /** Ruling 861: what the daily admin-log read's evidence endpoints start with, under its base scan. */
         const val POLL_EVIDENCE_PREFIX = "daily check "
+
+        /** Ruling 883: the daily read's retries and its whole time for one tenant. */
+        const val POLL_MAX_ATTEMPTS = 2
+        const val POLL_MAX_BACKOFF_MS = 2_000L
+        const val POLL_MAX_RETRY_AFTER_MS = 5_000L
+        val POLL_BUDGET: java.time.Duration = java.time.Duration.ofSeconds(90)
     }
 }

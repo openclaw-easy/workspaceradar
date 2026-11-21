@@ -294,4 +294,25 @@ class HttpAdminLogClientTest {
         assertThat(evidence("RENAME_USER")).contains("old.name@x.test").contains("\"New.Name@x.test\"").doesNotContain("***")
         assertThat(listing.events.single { it.name == "RENAME_USER" }.renamedTo).isEqualTo("new.name@x.test")
     }
+
+    @Test
+    fun `ruling 883, with a time budget, every name after it runs out is unread without a request, and without one nothing changes`() {
+        var t = end
+        val ticking = HttpGoogleWorkspaceClient(
+            restClient = RestClient.builder().build(), accessToken = { "t" }, customerId = "C1",
+            adminBaseUrl = server.url("").toString().trimEnd('/'), licensingBaseUrl = server.url("").toString().trimEnd('/'),
+            maxAttempts = 2, baseBackoffMs = 1L,
+            // Each look at the clock is ten seconds later: the 90-second budget runs out after a few names.
+            now = { t.also { t = t.plusSeconds(10) } }, adminLogBudget = java.time.Duration.ofSeconds(90),
+        )
+        val listing = ticking.getAdminLogEvents(since)
+        assertThat(asked.size).isBetween(1, 10)
+        assertThat(listing.readNames).hasSize(asked.size)
+        assertThat(listing.unreadNames).hasSize(52 - asked.size)
+        assertThat(listing.reasonByName.values.toSet()).containsExactly(HttpGoogleWorkspaceClient.TIME_BUDGET)
+
+        asked.clear()
+        assertThat(client().getAdminLogEvents(since).readNames).hasSize(52)
+        assertThat(asked).hasSize(52)
+    }
 }

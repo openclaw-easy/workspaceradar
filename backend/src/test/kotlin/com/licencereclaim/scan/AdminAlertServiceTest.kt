@@ -44,7 +44,7 @@ class AdminAlertServiceTest : AdminLogPollTestBase() {
         val (t, _) = connectedScan("alert-off")
         val now = tomorrowAt(9)
         pollClients.listings[t] = AdminLogListing.allRead(listOf(event("ASSIGN_ROLE", now.minusSeconds(900), user = "bs-active-1@fixture.example")))
-        assertThat(poller.runDue(now)[t]).isEqualTo(PollResult.STORED)
+        assertThat(runPoll(now)[t]).isEqualTo(PollResult.STORED)
         assertThat(alertsOf(t)).isEmpty()
         assertThat(alerted(t)).isEmpty()
     }
@@ -57,7 +57,7 @@ class AdminAlertServiceTest : AdminLogPollTestBase() {
         val grant = event("ASSIGN_ROLE", day1.minusSeconds(900), user = "bs-active-1@fixture.example", q = "g1")
         val routine = event("SUSPEND_USER", day1.minusSeconds(800), user = "bs-active-2@fixture.example")
         pollClients.listings[t] = AdminLogListing.allRead(listOf(grant, routine))
-        assertThat(poller.runDue(day1)[t]).isEqualTo(PollResult.STORED)
+        assertThat(runPoll(day1)[t]).isEqualTo(PollResult.STORED)
         assertThat(alertsOf(t)).singleElement().satisfies({
             assertThat(it.second).isEqualTo("Same-day alert for api-alert-on.test: 1 account given admin rights")
             assertThat(it.third).contains("\"adminGrants\": 1").doesNotContain("\"bits\"").doesNotContain("@fixture.example")
@@ -68,7 +68,7 @@ class AdminAlertServiceTest : AdminLogPollTestBase() {
         assertThat(sender.sendDue()).isEqualTo(1)
         val sent = mail.sent.single()
         assertThat(sent.to).isEqualTo("admin@fixture.example")
-        assertThat(sent.text).contains("Radar's daily check of Google's logs on", "1 account given admin rights", "Open Security: https://app.test/security")
+        assertThat(sent.text).contains("At Radar's daily check on", "1 account given admin rights", "Open Security: https://app.test/security")
             .doesNotContain("bs-active-1")
         assertThat(sent.headers).containsKey("List-Unsubscribe")
 
@@ -76,13 +76,13 @@ class AdminAlertServiceTest : AdminLogPollTestBase() {
         val day2 = tomorrowAt(9, plusDays = 2)
         val monitor = event("CREATE_EMAIL_MONITOR", day2.minusSeconds(600), user = "bs-active-3@fixture.example")
         pollClients.listings[t] = AdminLogListing.allRead(listOf(grant, routine, monitor))
-        assertThat(poller.runDue(day2)[t]).isEqualTo(PollResult.STORED)
+        assertThat(runPoll(day2)[t]).isEqualTo(PollResult.STORED)
         assertThat(alertsOf(t)).hasSize(2)
         assertThat(alertsOf(t).last().second).isEqualTo("Same-day alert for api-alert-on.test: 1 email monitor set up")
         assertThat(alerted(t)).containsExactlyInAnyOrder(grant.key, monitor.key)
 
         // A day with nothing new: no alert.
-        assertThat(poller.runDue(tomorrowAt(9, plusDays = 3))[t]).isEqualTo(PollResult.STORED)
+        assertThat(runPoll(tomorrowAt(9, plusDays = 3))[t]).isEqualTo(PollResult.STORED)
         assertThat(alertsOf(t)).hasSize(2)
     }
 
@@ -97,7 +97,7 @@ class AdminAlertServiceTest : AdminLogPollTestBase() {
         jdbc.sql("update scan_job set status = 'ROSTER_READY' where id = ?").param(j).update()
         adminLogs.save(t, j, com.licencereclaim.persistence.AdminLogScanRecord(true, null, scanAt, com.licencereclaim.google.AdminLogEvents.NAMES.toSet(), emptySet(), emptySet(), 0), listOf(fresh, old))
         jdbc.sql("update scan_job set status = 'COMPLETE' where id = ?").param(j).update()
-        assertThat(poller.runDue(now)[t]).isEqualTo(PollResult.STORED)
+        assertThat(runPoll(now)[t]).isEqualTo(PollResult.STORED)
         assertThat(alertsOf(t).single().second).isEqualTo("Same-day alert for api-alert-scan-first.test: 1 mailbox export requested")
         assertThat(alerted(t)).containsExactly(fresh.key)
     }

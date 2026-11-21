@@ -12,7 +12,7 @@ import com.licencereclaim.auth.OAuthScopes
 import com.licencereclaim.billing.Entitlement
 import com.licencereclaim.google.AdminLogEvents
 import com.licencereclaim.google.AdminLogGroup
-import com.licencereclaim.google.AdminLogListing
+import com.licencereclaim.google.AdminLogEvent
 import com.licencereclaim.google.GoogleWorkspaceClient
 import com.licencereclaim.persistence.AdminLogPollRepository
 import com.licencereclaim.persistence.AdminLogScanRecord
@@ -31,6 +31,10 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import jakarta.annotation.PreDestroy
 
 /** The client the daily read uses for one tenant, recording under [baseJob]. An interface so tests read a fixture, not Google. */
 fun interface AdminLogPollClientFactory {
@@ -48,7 +52,7 @@ class HttpAdminLogPollClientFactory(
 }
 
 /** What one tenant's turn of [AdminLogPoller.runDue] did. */
-enum class PollResult { NOT_DUE, CLAIMED_ELSEWHERE, STORED, DISCARDED, FAILED }
+enum class PollResult { NOT_DUE, CLAIMED_ELSEWHERE, STORED, DISCARDED, FAILED, ERROR }
 
 /**
  * Admin-log poll spec (2026-11-21) §2: once a tenant-local day, at or after 07:00, the admin and login logs from the latest
@@ -71,26 +75,66 @@ class AdminLogPoller(
 ) {
     private val log = LoggerFactory.getLogger(AdminLogPoller::class.java)
 
+    /**
+     * Ruling 883: the reads run here, never on the scheduler thread every `@Scheduled` sweep shares (the email sender, the routine
+     * and action sweeps, the reapers). One thread: the claim already makes each tenant's read once a day.
+     */
+    private val executor: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, THREAD_NAME).apply { isDaemon = true } }
+    private val running = AtomicBoolean(false)
+
     @Scheduled(fixedDelayString = "\${licencereclaim.admin-log-poll.sweep-interval-ms:900000}", initialDelayString = "\${licencereclaim.admin-log-poll.sweep-interval-ms:900000}")
     fun sweep() {
-        runCatching { runDue(clock.instant()) }
-            .onFailure { log.error("admin-log poll sweep failed: {} at {}", it.javaClass.simpleName, it.stackTrace.firstOrNull()) }
+        submitSweep()
     }
 
-    /** Reads every tenant due at [now], at most [AdminLogPollProperties.maxPerSweep]; returns each one's result. */
+    /**
+     * Hands one sweep to the poll's own thread and returns at once; false when the flag is off or a sweep is still running (the
+     * next tick tries again).
+     */
+    fun submitSweep(): Boolean {
+        if (!props.enabled || !running.compareAndSet(false, true)) return false
+        try {
+            executor.execute {
+                try {
+                    runDue(clock.instant())
+                } catch (e: Exception) {
+                    log.error("admin-log poll sweep failed: {} at {}", e.javaClass.simpleName, e.stackTrace.firstOrNull())
+                } finally {
+                    running.set(false)
+                }
+            }
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+            running.set(false)
+            return false
+        }
+        return true
+    }
+
+    /** A sweep handed to the poll's thread has not finished yet. */
+    val sweeping: Boolean get() = running.get()
+
+    @PreDestroy
+    fun stop() {
+        executor.shutdownNow()
+    }
+
+    /**
+     * Reads every tenant due at [now], at most [AdminLogPollProperties.maxPerSweep] claimed reads (ruling 885: a tenant that fails
+     * before its claim does not use a place); returns each one's result.
+     */
     fun runDue(now: Instant): Map<java.util.UUID, PollResult> {
         if (!props.enabled) return emptyMap()
         val out = linkedMapOf<java.util.UUID, PollResult>()
         val ids = polls.candidates(now.minus(IDLE_PAUSE), now.minus(RoutineScheduler.STALE_AFTER), ScanOrchestrator.AUTH_FAILED)
         for (id in ids) {
-            if (out.count { it.value != PollResult.NOT_DUE } >= props.maxPerSweep) break
-            val tenant = tenants.find(id) ?: continue
+            if (out.count { it.value in CLAIMED } >= props.maxPerSweep) break
             out[id] = try {
+                val tenant = tenants.find(id) ?: continue
                 pollOne(tenant, now)
             } catch (e: Exception) {
                 // Type and place only: a Postgres error repeats the values it was writing.
-                log.warn("admin-log poll for tenant {} failed: {} at {}", id, e.javaClass.simpleName, e.stackTrace.firstOrNull())
-                PollResult.FAILED
+                log.warn("admin-log poll for tenant {} failed before its claim: {} at {}", id, e.javaClass.simpleName, e.stackTrace.firstOrNull())
+                PollResult.ERROR
             }
         }
         return out
@@ -107,32 +151,42 @@ class AdminLogPoller(
         val base = jobs.latestFinished(tenant.id)?.takeIf { !RoutineScheduler.isStale(it, now) } ?: return PollResult.NOT_DUE
         if (!polls.claim(tenant.id, day, base.id, now)) return PollResult.CLAIMED_ELSEWHERE
         val outcome = try {
-            read(tenant, base, day, now)
+            read(tenant, base, day)
         } catch (e: Exception) {
             polls.markUnavailable(tenant.id, day, "POLL_ERROR")
-            throw e
+            log.warn("admin-log poll for tenant {} failed: {} at {}", tenant.id, e.javaClass.simpleName, e.stackTrace.firstOrNull())
+            return PollResult.FAILED
         }
-        // The alert reads what is stored, whoever stored it (ruling 873): a read discarded for a scan still lets it run.
-        alerts.maybeAlert(tenant, now, base.id)
+        // The alert reads what is stored, whoever stored it (ruling 873): a read discarded for a scan still lets it run. Its "now"
+        // is this tenant's own, as the read's (ruling 879).
+        runCatching { alerts.maybeAlert(tenant, clock.instant(), base.id) }
+            .onFailure { log.warn("same-day alert for tenant {} failed: {} at {}", tenant.id, it.javaClass.simpleName, it.stackTrace.firstOrNull()) }
         return if (outcome == PollStoreOutcome.STORED) PollResult.STORED else PollResult.DISCARDED
     }
 
-    private fun read(tenant: Tenant, base: ScanJob, day: java.time.LocalDate, now: Instant): PollStoreOutcome {
-        val windowEnd = now.truncatedTo(ChronoUnit.SECONDS)
+    private fun read(tenant: Tenant, base: ScanJob, day: java.time.LocalDate): PollStoreOutcome {
+        // Ruling 879: the read's own time, taken after the claim and just before the requests, never the sweep's start: a later
+        // tenant is read minutes after the sweep began, maybe after a Rescan of it finished.
+        // Not cut to the second (a scan's read is): a read in the same second as the base scan's still ends after it.
+        val windowEnd = clock.instant()
         // Ruling 857: from the base scan's start, so the address guard sees every rename or deletion since its roster.
         val from = (base.startedAt ?: windowEnd).minus(AdminLogNews.LAG).truncatedTo(ChronoUnit.SECONDS)
         val listing = clients.clientFor(tenant, base).getAdminLogEvents(AdminLogGroup.entries.associateWith { from })
         val read = listing.readNames
         val events = listing.events.filter { it.name in read && !it.at.isBefore(from) }
         val roster = seats.emailsSeenSince(tenant.id, base.startedAt ?: windowEnd)
-        val matcher = if (addressesStable(listing, events.map { it.name }.toSet())) AdminLogMatcher(roster, AdminLogMatcher.renamesOf(events)) else null
+        // Ruling 882: with the three names read, only the addresses a rename, deletion or undeletion touched go unmatched.
+        val unsafe = unsafeAddresses(events)
+        val matcher = if (ADDRESS_CHANGES.all { it in read }) AdminLogMatcher(roster, AdminLogMatcher.renamesOf(events), unsafe) else null
         val ownDomains = AdminLogRows.ownDomains(seats.emails(tenant.id).values, tenant.primaryDomain)
-        val rows = events.map { AdminLogRows.row(it, matcher, base.id, windowEnd, ownDomains) }
+        val rows = events.map { e ->
+            AdminLogRows.row(e, matcher, base.id, windowEnd, ownDomains).copy(provisional = matcher == null || touchesUnsafe(e, unsafe))
+        }
         val record = AdminLogScanRecord(true, null, windowEnd, read, listing.unreadNames, listing.notReadableNames, 0)
         val outcome = polls.store(tenant.id, day, base.id, from, record, rows)
         log.info(
-            "admin-log poll for tenant {}: {}, {} names read, {} unread, {} not readable, {} events, matched {}",
-            tenant.id, outcome, read.size, listing.unreadNames.size, listing.notReadableNames.size, rows.size, matcher != null,
+            "admin-log poll for tenant {}: {}, {} names read, {} unread, {} not readable, {} events, matched {}, {} provisional",
+            tenant.id, outcome, read.size, listing.unreadNames.size, listing.notReadableNames.size, rows.size, matcher != null, rows.count { it.provisional },
         )
         return outcome
     }
@@ -141,10 +195,21 @@ class AdminLogPoller(
         /** The monitoring sweep's pause (`monitoring.idle-pause`): no daily read for a domain nobody has opened in 90 days. */
         val IDLE_PAUSE: Duration = Duration.ofDays(90)
 
-        /** Ruling 860: the names whose events move or free an address; each must be read, and none may have happened. */
+        const val THREAD_NAME = "admin-log-poll"
+
+        /** The results whose tenant was claimed: what the sweep's cap counts (ruling 885). */
+        val CLAIMED = setOf(PollResult.STORED, PollResult.DISCARDED, PollResult.FAILED)
+
+        /** Rulings 860, 882: the names whose events move or free an address; each must be read for any address to be matched. */
         val ADDRESS_CHANGES = setOf(AdminLogEvents.RENAME_USER, "DELETE_USER", "UNDELETE_USER")
 
-        fun addressesStable(listing: AdminLogListing, seenNames: Set<String>): Boolean =
-            ADDRESS_CHANGES.all { it in listing.readNames } && ADDRESS_CHANGES.none { it in seenNames }
+        /** Ruling 882: every address a rename (old and new), a deletion or an undeletion in [events] touched, lower-cased. */
+        fun unsafeAddresses(events: List<AdminLogEvent>): Set<String> =
+            events.filter { it.name in ADDRESS_CHANGES }.flatMap { listOfNotNull(it.userEmail, it.renamedTo) }
+                .map(AdminLogMatcher::normal).filter { it.isNotEmpty() }.toSet()
+
+        /** The event names an address the daily read declines to match: its row is provisional (ruling 881). */
+        fun touchesUnsafe(e: AdminLogEvent, unsafe: Set<String>): Boolean =
+            listOfNotNull(e.actorEmail, e.userEmail, e.destinationUserEmail).any { AdminLogMatcher.normal(it) in unsafe }
     }
 }

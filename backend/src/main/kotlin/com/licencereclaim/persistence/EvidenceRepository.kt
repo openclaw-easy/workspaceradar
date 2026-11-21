@@ -134,7 +134,7 @@ class EvidenceRepository(private val jdbc: JdbcClient) {
         return jdbc.sql(
             """select id, api, endpoint, request_params, response_body, http_status, fetched_at
                from scan_evidence
-               where tenant_id = ? and scan_job_id = ?$mention
+               where tenant_id = ? and scan_job_id = ? and $NOT_DAILY$mention
                order by fetched_at, id
                limit ? offset ?""",
         ).params(*params.toTypedArray()).query { rs, _ -> row(rs) }.list()
@@ -142,10 +142,10 @@ class EvidenceRepository(private val jdbc: JdbcClient) {
 
     fun count(tenantId: UUID, scanJobId: UUID, mentioning: SeatRecord? = null): Int =
         if (mentioning == null) {
-            jdbc.sql("select count(*) from scan_evidence where tenant_id = ? and scan_job_id = ?")
+            jdbc.sql("select count(*) from scan_evidence where tenant_id = ? and scan_job_id = ? and $NOT_DAILY")
                 .params(tenantId, scanJobId).query(Int::class.java).single()
         } else {
-            jdbc.sql("select count(*) from scan_evidence where tenant_id = ? and scan_job_id = ? and $MENTIONS")
+            jdbc.sql("select count(*) from scan_evidence where tenant_id = ? and scan_job_id = ? and $NOT_DAILY and $MENTIONS")
                 .params(tenantId, scanJobId, quoted(mentioning.primaryEmail), quoted(mentioning.googleUserId))
                 .query(Int::class.java).single()
         }
@@ -161,6 +161,12 @@ class EvidenceRepository(private val jdbc: JdbcClient) {
     )
 
     private companion object {
+        /**
+         * Ruling 889: the daily admin-log read's responses are kept under the scan it was based on
+         * (`ScanOrchestrator.POLL_EVIDENCE_PREFIX`), but they are not what that scan read: its evidence bundle leaves them out.
+         */
+        const val NOT_DAILY = "endpoint not like 'daily check %'"
+
         /** Shared by [page] and [count] so the page and its total can never disagree about
          *  which rows "mention" a seat. See [page]'s KDoc for why this is a text match. */
         const val MENTIONS =

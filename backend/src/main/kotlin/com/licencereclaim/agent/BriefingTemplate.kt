@@ -567,8 +567,9 @@ object BriefingEmail {
     fun adminAlert(f: com.licencereclaim.adminlog.AdminAlertFacts, links: Links, security: String, agentName: String, recipient: String): OutgoingEmail {
         val lines = listOf(
             Line("High-risk changes on ${f.primaryDomain}"),
-            Line("Radar's daily check of Google's logs on ${f.checkedOn.format(SavingsLabels.longDate)} found: ${f.bits.joinToString(", ")}."),
-            Line("If you did not expect this, check it now. Security in the app shows who and when.", security, "Open Security"),
+            // Ruling 890: the events may have been stored by a scan; the check is when Radar looked, not who found them.
+            Line("At Radar's daily check on ${f.checkedOn.format(SavingsLabels.longDate)}, Google's logs show: ${f.bits.joinToString(", ")}."),
+            Line("If you did not expect this, check it now. Security in the app has the details.", security, "Open Security"),
             Line("The Admin console's alert center and the account's page have Google's details."),
         )
         val why = "You're getting this because same-day security alerts are on for ${f.primaryDomain}. Radar sends at most one a day."

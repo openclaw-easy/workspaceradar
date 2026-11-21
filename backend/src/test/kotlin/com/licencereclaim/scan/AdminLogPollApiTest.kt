@@ -28,7 +28,7 @@ class AdminLogPollApiTest : AdminLogPollTestBase() {
             ),
             AdminLogEvents.NAMES.associateWith { if (it == "CHANGE_GMAIL_SETTING") AdminLogRead.UNREAD else AdminLogRead.READ },
         )
-        assertThat(poller.runDue(now)[t]).isEqualTo(PollResult.STORED)
+        assertThat(runPoll(now)[t]).isEqualTo(PollResult.STORED)
 
         val log = json("/api/v1/scans/$j/admin-log", t)
         val since = log["sinceScan"]
@@ -73,5 +73,22 @@ class AdminLogPollApiTest : AdminLogPollTestBase() {
         assertThat(objectMapper.readTree(on)["enabled"].asBoolean()).isTrue()
         assertThat(objectMapper.readTree(on)["nextRunAt"].isNull).describedAs("it follows the daily read, not the calendar").isTrue()
         assertThat(objectMapper.readTree(on)["recipient"].asText()).isEqualTo("admin@fixture.example")
+    }
+
+    @Test
+    fun `I-7, the alert is not available, and cannot be switched on, where no daily read will run`() {
+        val (off, _) = connectedScan("poll-api-rescans-off")
+        tenants.setMonitoring(off, false)
+        val (noScope, _) = connectedScan("poll-api-no-scope", com.licencereclaim.auth.OAuthScopes.SENSITIVE - com.licencereclaim.auth.OAuthScopes.AUDIT_READ)
+        for ((t, reason) in listOf(off to "WEEKLY_RESCANS_OFF", noScope to "AUDIT_SCOPE_MISSING")) {
+            val alert = json("/api/v1/agent/routines", t).single { it["kind"].asText() == "ADMIN_ALERT" }
+            assertThat(alert["available"].asBoolean()).isFalse()
+            assertThat(alert["unavailableReason"].asText()).isEqualTo(reason)
+            val refused = mockMvc.put("/api/v1/agent/routines/ADMIN_ALERT") {
+                signedIn(t); contentType = MediaType.APPLICATION_JSON; content = """{"enabled":true}"""
+                sessionAttr(com.licencereclaim.auth.OAuthController.ADMIN_EMAIL_ATTRIBUTE, "admin@fixture.example")
+            }.andExpect { status { isConflict() } }.andReturn().response.contentAsString
+            assertThat(refused).contains(reason)
+        }
     }
 }

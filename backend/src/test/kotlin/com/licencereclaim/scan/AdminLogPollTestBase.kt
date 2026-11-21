@@ -31,6 +31,12 @@ class FakePollClients : AdminLogPollClientFactory {
     val listings = ConcurrentHashMap<UUID, AdminLogListing>()
     val asked = CopyOnWriteArrayList<Pair<UUID, Map<AdminLogGroup, Instant>>>()
     val failing = ConcurrentHashMap.newKeySet<UUID>()
+    /** Each read waits on this, when set, so a test can hold a read in progress. */
+    @Volatile var gate: java.util.concurrent.CountDownLatch? = null
+    /** Each read's thread, by name. */
+    val threads = CopyOnWriteArrayList<String>()
+    /** Run inside each read, before it answers: what happens at Google's end while it reads. */
+    @Volatile var during: ((UUID) -> Unit)? = null
 
     override fun clientFor(tenant: Tenant, baseJob: ScanJob): GoogleWorkspaceClient {
         if (tenant.id in failing) error("the client for ${tenant.id} cannot be built")
@@ -39,12 +45,15 @@ class FakePollClients : AdminLogPollClientFactory {
         return object : GoogleWorkspaceClient by fake {
             override fun getAdminLogEvents(since: Map<AdminLogGroup, Instant>): AdminLogListing {
                 asked += tenant.id to since
+                threads += Thread.currentThread().name
+                gate?.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                during?.invoke(tenant.id)
                 return fake.getAdminLogEvents(since)
             }
         }
     }
 
-    fun reset() { listings.clear(); asked.clear(); failing.clear() }
+    fun reset() { listings.clear(); asked.clear(); failing.clear(); gate = null; threads.clear(); during = null }
 }
 
 @TestConfiguration
@@ -60,6 +69,17 @@ abstract class AdminLogPollTestBase : AgentTestBase() {
     @Autowired protected lateinit var pollClients: FakePollClients
     @Autowired protected lateinit var poller: AdminLogPoller
     @Autowired protected lateinit var credentials: CredentialRepository
+    @Autowired protected lateinit var pollRows: com.licencereclaim.persistence.AdminLogPollRepository
+    @Autowired protected lateinit var alertService: com.licencereclaim.agent.AdminAlertService
+
+    /** A poller whose clock reads [at]: the read's own time is the sweep's in these tests. */
+    protected fun pollerAt(at: Instant, maxPerSweep: Int = 20) = AdminLogPoller(
+        com.licencereclaim.adminlog.AdminLogPollProperties(enabled = true, maxPerSweep = maxPerSweep), tenants, jobs, credentials, seats, pollRows,
+        pollClients, alertService, clock = java.time.Clock.fixed(at, java.time.ZoneOffset.UTC),
+    )
+
+    /** One sweep at [now], read at [now]. */
+    protected fun runPoll(now: Instant) = pollerAt(now).runDue(now)
 
     protected val berlin: ZoneId = ZoneId.of("Europe/Berlin")
 

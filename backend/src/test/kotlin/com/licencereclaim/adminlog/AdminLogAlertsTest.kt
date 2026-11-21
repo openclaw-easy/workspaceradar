@@ -103,8 +103,8 @@ class AdminLogAlertsTest {
         assertThat(email.subject).isEqualTo("Same-day alert for x.test: 1 account given admin rights")
         assertThat(email.text).contains(
             "High-risk changes on x.test",
-            "Radar's daily check of Google's logs on 21 November 2026 found: 1 account given admin rights.",
-            "If you did not expect this, check it now. Security in the app shows who and when.",
+            "At Radar's daily check on 21 November 2026, Google's logs show: 1 account given admin rights.",
+            "If you did not expect this, check it now. Security in the app has the details.",
             "Open Security: https://app.test/security",
             "The Admin console's alert center and the account's page have Google's details.",
             "You're getting this because same-day security alerts are on for x.test. Radar sends at most one a day.",

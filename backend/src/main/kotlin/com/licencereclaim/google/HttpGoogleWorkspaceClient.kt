@@ -55,6 +55,11 @@ class HttpGoogleWorkspaceClient(
     private val cloudIdentityBaseUrl: String = DEFAULT_CLOUD_IDENTITY_BASE_URL,
     /** How the Policy read waits between requests (ruling 373); a parameter so tests measure the waits without serving them. */
     private val sleeper: (Long) -> Unit = Thread::sleep,
+    /**
+     * Admin-log poll spec (2026-11-21), ruling 883: how long one [getAdminLogEvents] may run before every name not yet asked is
+     * unread (`TIME_BUDGET`) without a request. Null (a scan's read): no limit beyond the retries.
+     */
+    private val adminLogBudget: java.time.Duration? = null,
 ) : GoogleWorkspaceClient {
     private val log = LoggerFactory.getLogger(HttpGoogleWorkspaceClient::class.java)
 
@@ -355,8 +360,10 @@ class HttpGoogleWorkspaceClient(
         val read = linkedMapOf<String, AdminLogRead>()
         val reasons = linkedMapOf<String, String>()
         var stop: String? = null
+        val deadline = adminLogBudget?.let { now().plus(it) }
         for (spec in AdminLogEvents.ALL) {
             val start = since[spec.group]
+            if (stop == null && deadline != null && now().isAfter(deadline)) stop = TIME_BUDGET
             val stopped = stop
             val outcome = when {
                 stopped != null -> AdminLogNameRead.Failed(AdminLogRead.UNREAD, stopped)
@@ -1636,6 +1643,7 @@ class HttpGoogleWorkspaceClient(
     private fun JsonNode?.textOrNull(): String? = this?.takeIf { !it.isNull }?.asText()?.takeIf { it.isNotBlank() }
 
     companion object {
+
         /*
          * Field masks (pre-launch audit 2026-10-02, data minimisation). Every raw body is stored
          * as evidence and served back by the evidence endpoint, so what Google returns is what we

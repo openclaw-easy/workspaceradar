@@ -62,7 +62,9 @@ class AdminLogController(
         val unreadNames = scan?.let { it.unreadEvents + it.notReadableEvents }.orEmpty()
         val unreadGroups = AdminLogGroup.entries.filter { g -> AdminLogEvents.namesIn(g).any { it in unreadNames } }
         if (state != HygieneViewState.READY || scan == null) {
-            return ResponseEntity.ok(AdminLogDto(job.id, state, scan?.unavailableReason, scan?.windowEnd, full, unreadGroups, emptyList(), false))
+            // Ruling 886: a scan whose own read failed still shows what the daily read found after it.
+            val since = if (state == HygieneViewState.UNAVAILABLE) sinceScan(tenant, id) else null
+            return ResponseEntity.ok(AdminLogDto(job.id, state, scan?.unavailableReason, scan?.windowEnd, full, unreadGroups, emptyList(), false, since))
         }
         val recent = scan.windowEnd.minus(RECENT)
         fun from(group: AdminLogGroup): Instant = scan.windowStart(group).let { if (full || it.isAfter(recent)) it else recent }
@@ -80,8 +82,9 @@ class AdminLogController(
 
     /** Admin-log poll spec §4.1: the daily read's rows after this scan, in the timeline's sentences, without evidence links. */
     private fun sinceScan(tenant: com.licencereclaim.persistence.Tenant, id: UUID): AdminLogSinceDto? {
-        val since = adminLogReader.sinceScan(tenant.id, id) ?: return null
-        if (since.admin.isEmpty() && since.record.admin.let { it.unreadEvents.isEmpty() && it.notReadableEvents.isEmpty() }) return null
+        // Ruling 888: a stored read with nothing new is still shown ("nothing new since this scan"), so a check that ran reads apart
+        // from one that never did. Only when none of the admin names was read is there no block.
+        val since = adminLogReader.sinceScan(tenant.id, id)?.takeIf { !it.record.admin.wholeLogUnread } ?: return null
         val labels = AdminLogLabels(seats.emails(tenant.id), AdminLogLabels.MATCHED_NEXT_SCAN)
         val timeline = AdminLogTimeline.build(since.admin, labels, tenant.timeZone)
         val unread = since.record.admin.let { it.unreadEvents + it.notReadableEvents }
@@ -94,6 +97,7 @@ class AdminLogController(
                     AdminLogRowDto(r.at, r.at.atZone(tenant.timeZone).toLocalTime().format(HH_MM), r.group, r.eventNames, r.sentence, r.settings, r.automatic, null)
                 })
             },
+            timeline.truncated, since.latestCheckFailed,
         )
     }
 
@@ -105,7 +109,7 @@ class AdminLogController(
         if (since.flagged.isEmpty() && !incomplete) return null
         val rows = flaggedRows(tenant, since.flagged)
         val at = since.record.windowEnd.atZone(tenant.timeZone)
-        return GoogleFlaggedSinceDto(since.record.windowEnd, at.toLocalDate(), at.toLocalTime().format(HH_MM), incomplete, rows)
+        return GoogleFlaggedSinceDto(since.record.windowEnd, at.toLocalDate(), at.toLocalTime().format(HH_MM), incomplete, rows, since.latestCheckFailed)
     }
 
     private fun flaggedRows(tenant: com.licencereclaim.persistence.Tenant, events: List<com.licencereclaim.persistence.AdminLogEventRow>): List<GoogleFlaggedRowDto> {

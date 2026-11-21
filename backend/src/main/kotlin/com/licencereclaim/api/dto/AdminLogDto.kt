@@ -34,6 +34,10 @@ data class AdminLogSinceDto(
     val checkedTime: String,
     val unreadGroups: List<AdminLogGroup>,
     val days: List<AdminLogDayDto>,
+    /** More rows than the timeline shows (ruling 887, as the scan's own list). */
+    val truncated: Boolean = false,
+    /** A later day's check did not finish: these rows are from the last one that did (ruling 880). */
+    val latestCheckFailed: Boolean = false,
 )
 
 data class AdminLogDayDto(val date: LocalDate, val rows: List<AdminLogRowDto>)
@@ -78,6 +82,8 @@ data class GoogleFlaggedSinceDto(
     val checkedTime: String,
     val incomplete: Boolean,
     val rows: List<GoogleFlaggedRowDto>,
+    /** A later day's check did not finish: these rows are from the last one that did (ruling 880). */
+    val latestCheckFailed: Boolean = false,
 )
 
 /** One warning: the day in the tenant's zone, the sentence (naming the account as People does), and Google's event name. */

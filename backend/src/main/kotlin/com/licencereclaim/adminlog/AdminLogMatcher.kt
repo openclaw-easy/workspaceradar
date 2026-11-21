@@ -13,7 +13,17 @@ data class Rename(val from: String, val to: String, val at: Instant)
  * every account Radar still keeps), through the rename chain. Exactly one seat is a match; two seats (a deleted account and a
  * new one under its address) or none is unknown, never guessed. Pure.
  */
-class AdminLogMatcher(seatEmails: Map<UUID, String>, renames: List<Rename>) {
+class AdminLogMatcher(
+    seatEmails: Map<UUID, String>,
+    renames: List<Rename>,
+    /**
+     * Admin-log poll spec (2026-11-21), ruling 860 as narrowed by ruling 882: addresses never matched, as logged or where the
+     * rename chain leads. The daily read passes each address a rename, deletion or undeletion in its window touched.
+     */
+    unsafe: Set<String> = emptySet(),
+) {
+    private val unsafe: Set<String> = unsafe.map(::normal).toSet()
+
     private val seatsByEmail: Map<String, List<UUID>> = seatEmails.entries.groupBy({ normal(it.value) }, { it.key })
 
     /** Lower-cased here, whoever built them, so the walk compares like with like. */
@@ -33,13 +43,16 @@ class AdminLogMatcher(seatEmails: Map<UUID, String>, renames: List<Rename>) {
 
     fun seatOf(address: String?, at: Instant): UUID? {
         val a = address?.let(::normal)?.takeIf { it.isNotEmpty() } ?: return null
-        return seatsByEmail[current(a, at)]?.singleOrNull()
+        if (a in unsafe) return null
+        val now = current(a, at)
+        if (now in unsafe) return null
+        return seatsByEmail[now]?.singleOrNull()
     }
 
     companion object {
         const val MAX_HOPS = 10
 
-        private fun normal(address: String) = address.trim().lowercase()
+        fun normal(address: String) = address.trim().lowercase()
 
         fun renamesOf(events: List<AdminLogEvent>): List<Rename> =
             events.filter { it.name == AdminLogEvents.RENAME_USER }.mapNotNull { e ->

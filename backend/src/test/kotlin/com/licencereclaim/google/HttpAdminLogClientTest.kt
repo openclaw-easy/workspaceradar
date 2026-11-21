@@ -294,4 +294,56 @@ class HttpAdminLogClientTest {
         assertThat(evidence("RENAME_USER")).contains("old.name@x.test").contains("\"New.Name@x.test\"").doesNotContain("***")
         assertThat(listing.events.single { it.name == "RENAME_USER" }.renamedTo).isEqualTo("new.name@x.test")
     }
+
+    @Test
+    fun `ruling 883, with a time budget, every name after it runs out is unread without a request, and without one nothing changes`() {
+        var t = end
+        val ticking = HttpGoogleWorkspaceClient(
+            restClient = RestClient.builder().build(), accessToken = { "t" }, customerId = "C1",
+            adminBaseUrl = server.url("").toString().trimEnd('/'), licensingBaseUrl = server.url("").toString().trimEnd('/'),
+            maxAttempts = 2, baseBackoffMs = 1L,
+            // Each look at the clock is ten seconds later: the 90-second budget runs out after a few names.
+            now = { t.also { t = t.plusSeconds(10) } }, adminLogBudget = java.time.Duration.ofSeconds(90),
+        )
+        val listing = ticking.getAdminLogEvents(since)
+        assertThat(asked.size).isBetween(1, 10)
+        assertThat(listing.readNames).hasSize(asked.size)
+        assertThat(listing.unreadNames).hasSize(52 - asked.size)
+        assertThat(listing.reasonByName.values.toSet()).containsExactly(HttpGoogleWorkspaceClient.TIME_BUDGET)
+
+        asked.clear()
+        assertThat(client().getAdminLogEvents(since).readNames).hasSize(52)
+        assertThat(asked).hasSize(52)
+    }
+
+    @Test
+    fun `ruling 895, the budget is checked before every next page, so a long name stops there, unread`() {
+        var looks = 0
+        answer("SUSPEND_USER", page(item("2026-11-18T08:00:00.000Z", "q1", event("SUSPEND_USER", param("USER_EMAIL", "a@x.test"))), next = "p2"),
+            page(item("2026-11-18T07:00:00.000Z", "q2", event("SUSPEND_USER", param("USER_EMAIL", "b@x.test")))))
+        val ticking = HttpGoogleWorkspaceClient(
+            restClient = RestClient.builder().build(), accessToken = { "t" }, customerId = "C1",
+            adminBaseUrl = server.url("").toString().trimEnd('/'), licensingBaseUrl = server.url("").toString().trimEnd('/'),
+            maxAttempts = 2, baseBackoffMs = 1L,
+            // The budget's start and the first name's check see the start; the check before the second page is past it.
+            now = { if (++looks <= 2) end else end.plusSeconds(100) }, adminLogBudget = java.time.Duration.ofSeconds(90),
+        )
+        val listing = ticking.getAdminLogEvents(since)
+        assertThat(asked).hasSize(1)
+        assertThat(listing.readNames).isEmpty()
+        assertThat(listing.events).describedAs("a name cut short keeps nothing").isEmpty()
+        assertThat(listing.reasonByName["SUSPEND_USER"]).isEqualTo(HttpGoogleWorkspaceClient.TIME_BUDGET)
+        assertThat(listing.unreadNames).hasSize(52)
+    }
+
+    @Test
+    fun `the daily read's client is built with the short budget, two attempts, never the scan's seven`() {
+        answer("SUSPEND_USER", json(503, "{}"), json(503, "{}"), json(503, "{}"), json(503, "{}"))
+        val poll = com.licencereclaim.scan.ScanOrchestrator.pollClient(
+            RestClient.builder().build(), { "t" }, "C1", RawResponseRecorder { _, _, _, _, _ -> }, adminBaseUrl = server.url("").toString().trimEnd('/'), now = { end },
+        )
+        val listing = poll.getAdminLogEvents(since)
+        assertThat(asked).describedAs("two attempts on the first name, then every name unread without a request").hasSize(2)
+        assertThat(listing.unreadNames).hasSize(52)
+    }
 }

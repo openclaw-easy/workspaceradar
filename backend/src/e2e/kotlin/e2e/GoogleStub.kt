@@ -640,6 +640,15 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         return masked(req, mapOf("kind" to "admin#reports#activities", "etag" to "\"stub\"").let { if (rows.isEmpty()) it else it + ("items" to rows) }.withNext(next))
     }
 
+    /**
+     * Admin-log poll spec (2026-11-21) §2.2: the daily read asks from its base scan's start minus an hour, which a fresh scan
+     * keeps within 15 days of now (a scan stays fresh for 14). Anything older than that, or in the future, is neither read.
+     */
+    private fun isDailyCheckWindow(start: Instant): Boolean {
+        val now = clock.instant()
+        return !start.isAfter(now) && start.isAfter(now.minus(15, ChronoUnit.DAYS))
+    }
+
     /** Spec 2026-11-19 (admin log) §5: one name per request, its group's window, the field mask applied, paged, newest first as live. */
     private fun adminLog(req: Req, userKey: String, start: Instant): Reply {
         if (userKey != "all") unrecognised(req, "the admin log is read for the domain")
@@ -650,8 +659,8 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         if (req.query["endTime"] != null) unrecognised(req, "the admin log read sends no endTime")
         val window = if (name in ADMIN_SETTINGS_NAMES) 35L else 180L
         val expected = clock.instant().minus(window, ChronoUnit.DAYS)
-        if (start.isBefore(expected.minus(1, ChronoUnit.DAYS)) || start.isAfter(expected.plus(1, ChronoUnit.DAYS))) {
-            unrecognised(req, "startTime $start is not $name's $window-day window")
+        if (!isDailyCheckWindow(start) && (start.isBefore(expected.minus(1, ChronoUnit.DAYS)) || start.isAfter(expected.plus(1, ChronoUnit.DAYS)))) {
+            unrecognised(req, "startTime $start is not $name's $window-day window, nor a daily check's")
         }
         if (state.adminLogRefused) throw Refused(403, errorBody(403, "Not Authorized to access this resource/api", "forbidden"))
         if (name == state.adminLogUnknown) throw Refused(400, errorBody(400, "Invalid request: filter.event_type doesn't follow \\w+ pattern", "invalid"))
@@ -801,8 +810,8 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         if (userKey != "all") unrecognised(req, "Google's account warnings are read for the domain")
         if (req.query["endTime"] != null) unrecognised(req, "the account-warning read sends no endTime")
         val expected = clock.instant().minus(180, ChronoUnit.DAYS)
-        if (start.isBefore(expected.minus(1, ChronoUnit.DAYS)) || start.isAfter(expected.plus(1, ChronoUnit.DAYS))) {
-            unrecognised(req, "startTime $start is not $name's 180-day window")
+        if (!isDailyCheckWindow(start) && (start.isBefore(expected.minus(1, ChronoUnit.DAYS)) || start.isAfter(expected.plus(1, ChronoUnit.DAYS)))) {
+            unrecognised(req, "startTime $start is not $name's 180-day window, nor a daily check's")
         }
         if (state.forwardingRefused) throw Refused(403, errorBody(403, "Not Authorized to access this resource/api", "forbidden"))
         val now = clock.instant()
@@ -1006,6 +1015,8 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             method == "POST" && path == "/__stub/scenario/token-refused" -> { state.tokenRefused = true; state.label += ", token log refused"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/token-flood" -> { state.tokenFlood = true; state.label += ", token log grants flood"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/token-unknown-event" -> { state.tokenUnknown = true; state.label += ", one token event name refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/admin-log-accepted" -> { state.adminLogRefused = false; state.label += ", admin log accepted"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/admin-log-poll" -> { state.dailyCheckEvents(clock.instant()); mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/reset" -> { state = StubDomain.State(); mapOf("scenario" to state.label) }
             else -> null
         }

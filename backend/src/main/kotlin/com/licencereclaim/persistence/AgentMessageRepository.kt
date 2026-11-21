@@ -42,7 +42,9 @@ class AgentMessageRepository(private val jdbc: JdbcClient, private val mapper: O
     /** The new row's id, or null when this (tenant, routine, period) already has a message. */
     fun enqueue(
         tenantId: UUID, routineKind: RoutineKind, periodKey: String, scanJobId: UUID?, recipient: String,
-        messageId: String, subject: String, facts: BriefingFacts, text: String, html: String,
+        messageId: String, subject: String,
+        /** A briefing's [BriefingFacts], or a same-day alert's own facts (admin-log poll spec §4.3): stored as JSON either way. */
+        facts: Any, text: String, html: String,
         writtenBy: WrittenBy, proposalIds: List<UUID>, sample: Boolean, namesSeats: Boolean = false,
         id: UUID = UUID.randomUUID(), batchProposalIds: List<UUID> = emptyList(),
         /** When the message's facts were read; null for the database's now(). The weekly passes its DONE window's end. */

@@ -549,6 +549,18 @@ Google writes API-call events only for some Enterprise and Education editions, s
 (ruling 802). People are counted, never kept: addresses become per-read ordinals inside the client, and no scope is kept
 (`tokenSecretStored` in the harness). Each part says "Nobody …" only when its own names were read in full. Walked on the local
 harness as `docs/E2E.md` step 16; the owner's live checks (spec §8) come before the flag goes on.
+### 26. Daily admin-log read and same-day security alerts — built 2026-11-21 on `admin-poll-2026-11`, not merged, not deployed, off
+
+Behind `ADMIN_LOG_POLL_ENABLED` (default off) ([spec](superpowers/specs/2026-11-21-admin-log-poll-design.md), rulings 850 to 878 in
+`docs/decisions/2026-11-21-admin-log-poll-rulings.md`; research item #24). **No new scope, no Google write:** once a tenant-local day
+at or after 07:00, the same 52 `admin` and `login` names a scan reads, from the latest scan's start minus an hour, under the held
+`admin.reports.audit.readonly`; no Directory, Licensing or usage read. Stored insert-only under the tenant lock, never during a scan.
+Security's "Admin changes" and "Flagged by Google" open with "Since this scan" on the latest scan; Home gets a daily-check line. The
+weekly briefing is unchanged: each event is counted once, on the next scan (`AdminLogPollExactlyOnceTest`). **Same-day security
+alerts** (a routine, off until switched on in Settings, paid, the weekly's unsubscribe rules): at most one email a day, counts only,
+for a new admin, 2-step verification off for an admin, an email monitor, a mailbox export, domain-wide access for an API client, or
+Google's hijacked, password-leak and government-attack warnings. Migration V50; rollback past it needs
+`infra/lightsail/rollback-admin-log-poll.sql`. Walked on the local harness as `docs/E2E.md` step 17.
 
 ---
 

@@ -22,6 +22,21 @@ Migration V49 (expand-only; renumber with its test and E2E step 16 if another br
 local harness (`docs/E2E.md` step 16, flag on and off). **Before the flag goes on:** merge after review, deploy with the flag off,
 then spec §8's live checks on the owner's tenant in the APIs Explorer, check 1 first (does `applicationName=token` answer on
 Business Starter); then `TOKEN_LOG_ENABLED=true` in the instance's `.env`.
+**2026-11-21: daily admin-log poll built on branch `admin-poll-2026-11`, not merged, behind `ADMIN_LOG_POLL_ENABLED` (off)**
+(research item #24; spec `docs/superpowers/specs/2026-11-21-admin-log-poll-design.md`, rulings 850 to 878 in
+`docs/decisions/2026-11-21-admin-log-poll-rulings.md`, FEATURES §26). Once a tenant-local day at 07:00, the same `admin` and `login`
+names a scan reads, over a short window, under the held audit scope: no new scope, no Google write. Security's "Since this scan"
+rows, Home's daily-check line, and an opt-in "Same-day security alerts" routine (default off, at most one email a day, counts only).
+The weekly briefing still counts every event once, on the next scan. Migration V50 (V49 is a parallel branch's). Not deployed.
+Final review's fix wave done (rulings 879 to 894): the read's own time, the last stored read kept apart from today's claim,
+provisional rows the next scan repairs, its own thread and time budget, the alert unavailable without weekly rescans or the audit
+permission; privacy policy, DPA and support page name the daily read and the alert (dated 2026-11-21).
+- **Merge order:** the token-log branch (V49) merges and deploys first; this migration stays V50 (ruling 894).
+- **Before the flag goes on, the owner's:** merge after review, deploy with the flag off, then the spec §6 live checks (a short
+  `startTime` accepted; one day's read on the owner's tenant with Demo User given and removed an admin role; the alert in the inbox),
+  then `ADMIN_LOG_POLL_ENABLED=true` in the instance's `.env`.
+- **Rolling back past V50** once an alert routine was switched on: `infra/lightsail/rollback-admin-log-poll.sql` first, with the app
+  stopped (`RollbackAdminLogPollTest`). Turning the flag off is the first rollback and needs no SQL.
 
 **2026-11-21: scheduled approved actions (should-have item 14) built on branch `scheduled-actions-2026-11`, merged to master 2026-11-21 (deploy follows), not
 deployed** (spec `docs/superpowers/specs/2026-11-21-scheduled-actions-design.md`, plan `docs/superpowers/plans/2026-11-21-scheduled-actions.md`,

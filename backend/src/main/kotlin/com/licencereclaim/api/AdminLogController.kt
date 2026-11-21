@@ -9,6 +9,8 @@ import com.licencereclaim.api.dto.AdminLogDayDto
 import com.licencereclaim.api.dto.AdminLogDto
 import com.licencereclaim.api.dto.AdminLogEvidenceDto
 import com.licencereclaim.api.dto.AdminLogRowDto
+import com.licencereclaim.api.dto.AdminLogSinceDto
+import com.licencereclaim.api.dto.GoogleFlaggedSinceDto
 import com.licencereclaim.api.dto.GoogleFlaggedDto
 import com.licencereclaim.api.dto.GoogleFlaggedRowDto
 import com.licencereclaim.api.dto.HygieneViewState
@@ -60,7 +62,9 @@ class AdminLogController(
         val unreadNames = scan?.let { it.unreadEvents + it.notReadableEvents }.orEmpty()
         val unreadGroups = AdminLogGroup.entries.filter { g -> AdminLogEvents.namesIn(g).any { it in unreadNames } }
         if (state != HygieneViewState.READY || scan == null) {
-            return ResponseEntity.ok(AdminLogDto(job.id, state, scan?.unavailableReason, scan?.windowEnd, full, unreadGroups, emptyList(), false))
+            // Ruling 886: a scan whose own read failed still shows what the daily read found after it.
+            val since = if (state == HygieneViewState.UNAVAILABLE) sinceScan(tenant, id) else null
+            return ResponseEntity.ok(AdminLogDto(job.id, state, scan?.unavailableReason, scan?.windowEnd, full, unreadGroups, emptyList(), false, since))
         }
         val recent = scan.windowEnd.minus(RECENT)
         fun from(group: AdminLogGroup): Instant = scan.windowStart(group).let { if (full || it.isAfter(recent)) it else recent }
@@ -73,7 +77,48 @@ class AdminLogController(
                     r.eventNames.firstOrNull { it in kept }?.let { "/api/v1/scans/$id/admin-log/evidence/$it" })
             })
         }
-        return ResponseEntity.ok(AdminLogDto(job.id, state, null, scan.windowEnd, full, unreadGroups, days, timeline.truncated))
+        return ResponseEntity.ok(AdminLogDto(job.id, state, null, scan.windowEnd, full, unreadGroups, days, timeline.truncated, sinceScan(tenant, id)))
+    }
+
+    /** Admin-log poll spec §4.1: the daily read's rows after this scan, in the timeline's sentences, without evidence links. */
+    private fun sinceScan(tenant: com.licencereclaim.persistence.Tenant, id: UUID): AdminLogSinceDto? {
+        // Ruling 888: a stored read with nothing new is still shown ("nothing new since this scan"), so a check that ran reads apart
+        // from one that never did. Only when none of the admin names was read is there no block.
+        val since = adminLogReader.sinceScan(tenant.id, id)?.takeIf { !it.record.admin.wholeLogUnread } ?: return null
+        val labels = AdminLogLabels(seats.emails(tenant.id), AdminLogLabels.MATCHED_NEXT_SCAN)
+        val timeline = AdminLogTimeline.build(since.admin, labels, tenant.timeZone)
+        val unread = since.record.admin.let { it.unreadEvents + it.notReadableEvents }
+        val at = since.record.windowEnd.atZone(tenant.timeZone)
+        return AdminLogSinceDto(
+            since.record.windowEnd, at.toLocalDate(), at.toLocalTime().format(HH_MM),
+            AdminLogGroup.entries.filter { g -> AdminLogEvents.namesIn(g).any { it in unread } },
+            timeline.days.map { d ->
+                AdminLogDayDto(d.date, d.rows.map { r ->
+                    AdminLogRowDto(r.at, r.at.atZone(tenant.timeZone).toLocalTime().format(HH_MM), r.group, r.eventNames, r.sentence, r.settings, r.automatic, null)
+                })
+            },
+            timeline.truncated, since.latestCheckFailed,
+        )
+    }
+
+    /** Spec §4.1: Google's warnings the daily read found after this scan. */
+    private fun flaggedSinceScan(tenant: com.licencereclaim.persistence.Tenant, id: UUID): GoogleFlaggedSinceDto? {
+        val since = adminLogReader.sinceScan(tenant.id, id) ?: return null
+        val login = since.record.login
+        val incomplete = (login.unreadEvents + login.notReadableEvents).isNotEmpty()
+        if (since.flagged.isEmpty() && !incomplete) return null
+        val rows = flaggedRows(tenant, since.flagged)
+        val at = since.record.windowEnd.atZone(tenant.timeZone)
+        return GoogleFlaggedSinceDto(since.record.windowEnd, at.toLocalDate(), at.toLocalTime().format(HH_MM), incomplete, rows, since.latestCheckFailed)
+    }
+
+    private fun flaggedRows(tenant: com.licencereclaim.persistence.Tenant, events: List<com.licencereclaim.persistence.AdminLogEventRow>): List<GoogleFlaggedRowDto> {
+        val emails = seats.emails(tenant.id)
+        return events.mapNotNull { e ->
+            val seat = e.targetSeatId?.takeIf { e.targetKind == AdminLogTargetKind.SEAT }
+            val target = seat?.let(emails::get) ?: (e.details[AdminLogEvents.TARGET_EMAIL] as? String) ?: UNKNOWN_ACCOUNT
+            GoogleFlagged.sentence(e.name, target)?.let { GoogleFlaggedRowDto(e.occurredAt, e.occurredAt.atZone(tenant.timeZone).toLocalDate(), e.name, it, seat) }
+        }
     }
 
     /**
@@ -102,13 +147,8 @@ class AdminLogController(
         }
         val windowStart = scan.windowStart(AdminLogGroup.GOOGLE_FLAGGED)
         val from = scan.windowEnd.minus(Duration.ofDays(DAYS_PER_MONTH * shown)).let { if (it.isBefore(windowStart)) windowStart else it }
-        val emails = seats.emails(tenantId)
-        val rows = adminLogReader.flaggedView(tenantId, scan, from).mapNotNull { e ->
-            val seat = e.targetSeatId?.takeIf { e.targetKind == AdminLogTargetKind.SEAT }
-            val target = seat?.let(emails::get) ?: (e.details[AdminLogEvents.TARGET_EMAIL] as? String) ?: UNKNOWN_ACCOUNT
-            GoogleFlagged.sentence(e.name, target)?.let { GoogleFlaggedRowDto(e.occurredAt, e.occurredAt.atZone(tenant.timeZone).toLocalDate(), e.name, it, seat) }
-        }
-        return ResponseEntity.ok(GoogleFlaggedDto(job.id, state, null, shown, from.atZone(tenant.timeZone).toLocalDate(), incomplete, rows))
+        val rows = flaggedRows(tenant, adminLogReader.flaggedView(tenantId, scan, from))
+        return ResponseEntity.ok(GoogleFlaggedDto(job.id, state, null, shown, from.atZone(tenant.timeZone).toLocalDate(), incomplete, rows, flaggedSinceScan(tenant, id)))
     }
 
     /** Ruling 218: this scan's own recorded responses for one name, already redacted when they were recorded. */

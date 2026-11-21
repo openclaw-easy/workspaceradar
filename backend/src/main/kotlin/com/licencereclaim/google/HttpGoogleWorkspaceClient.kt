@@ -55,6 +55,11 @@ class HttpGoogleWorkspaceClient(
     private val cloudIdentityBaseUrl: String = DEFAULT_CLOUD_IDENTITY_BASE_URL,
     /** How the Policy read waits between requests (ruling 373); a parameter so tests measure the waits without serving them. */
     private val sleeper: (Long) -> Unit = Thread::sleep,
+    /**
+     * Admin-log poll spec (2026-11-21), ruling 883: how long one [getAdminLogEvents] may run before every name not yet asked is
+     * unread (`TIME_BUDGET`) without a request. Null (a scan's read): no limit beyond the retries.
+     */
+    private val adminLogBudget: java.time.Duration? = null,
 ) : GoogleWorkspaceClient {
     private val log = LoggerFactory.getLogger(HttpGoogleWorkspaceClient::class.java)
 
@@ -355,14 +360,16 @@ class HttpGoogleWorkspaceClient(
         val read = linkedMapOf<String, AdminLogRead>()
         val reasons = linkedMapOf<String, String>()
         var stop: String? = null
+        val deadline = adminLogBudget?.let { now().plus(it) }
         for (spec in AdminLogEvents.ALL) {
             val start = since[spec.group]
+            if (stop == null && deadline != null && now().isAfter(deadline)) stop = TIME_BUDGET
             val stopped = stop
             val outcome = when {
                 stopped != null -> AdminLogNameRead.Failed(AdminLogRead.UNREAD, stopped)
                 start == null -> AdminLogNameRead.Failed(AdminLogRead.UNREAD, "NO_WINDOW")
                 else -> try {
-                    listAdminLogName(spec, start)
+                    listAdminLogName(spec, start, deadline)
                 } catch (e: RetryableGoogleException) {
                     stop = "TRANSIENT_ERROR"
                     AdminLogNameRead.Failed(AdminLogRead.UNREAD, "TRANSIENT_ERROR")
@@ -376,6 +383,7 @@ class HttpGoogleWorkspaceClient(
                     read[spec.name] = outcome.read
                     reasons[spec.name] = outcome.reason
                     if (outcome.reason == "PERMISSION_DENIED") stop = "PERMISSION_DENIED"
+                    if (outcome.reason == TIME_BUDGET) stop = TIME_BUDGET
                 }
             }
         }
@@ -388,7 +396,7 @@ class HttpGoogleWorkspaceClient(
     }
 
     /** One name, every page or nothing: more than [MAX_ADMIN_LOG_PAGES] pages is `TOO_MANY_EVENTS`, since Google states no order. */
-    private fun listAdminLogName(spec: AdminLogEventSpec, start: Instant): AdminLogNameRead {
+    private fun listAdminLogName(spec: AdminLogEventSpec, start: Instant, deadline: Instant? = null): AdminLogNameRead {
         val out = mutableListOf<AdminLogEvent>()
         // Spec 2026-11-20 §4.1: the name's own log; the admin names' endpoint is unchanged ("activities.list admin {name}").
         val endpoint = "activities.list ${spec.application.path} ${spec.name}"
@@ -397,6 +405,9 @@ class HttpGoogleWorkspaceClient(
         var pageToken: String? = null
         var pages = 0
         while (true) {
+            // Ruling 895: the budget is checked before every page too, so one long name cannot run far past it. A name cut short
+            // is unread as a whole (spec 2026-11-19 §1.2), and the names after it are unread without a request.
+            if (pageToken != null && deadline != null && now().isAfter(deadline)) return AdminLogNameRead.Failed(AdminLogRead.UNREAD, TIME_BUDGET)
             val url = buildString {
                 append("$adminBaseUrl/admin/reports/v1/activity/users/all/applications/${spec.application.path}")
                 append("?eventName=${queryValue(spec.name)}&startTime=${queryValue(startTime)}&maxResults=1000")
@@ -1741,6 +1752,7 @@ class HttpGoogleWorkspaceClient(
     private fun JsonNode?.textOrNull(): String? = this?.takeIf { !it.isNull }?.asText()?.takeIf { it.isNotBlank() }
 
     companion object {
+
         /*
          * Field masks (pre-launch audit 2026-10-02, data minimisation). Every raw body is stored
          * as evidence and served back by the evidence endpoint, so what Google returns is what we

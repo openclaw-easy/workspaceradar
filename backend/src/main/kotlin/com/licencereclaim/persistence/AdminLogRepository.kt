@@ -67,6 +67,11 @@ data class AdminLogEventRow(
     val details: Map<String, Any?>,
     val firstScanJobId: UUID,
     val firstSeenAt: Instant,
+    /**
+     * Admin-log poll spec (2026-11-21), ruling 881: stored by the daily read without matching every address it names. The next
+     * scan's read of the event replaces who, whom and details with its own. Always false for a row a scan stored first.
+     */
+    val provisional: Boolean = false,
 )
 
 /** A finished earlier scan's read: what "new on S" is measured against (spec §2.1, ruling 199). */
@@ -99,10 +104,48 @@ class AdminLogRepository(private val jdbc: JdbcClient, private val jdbcTemplate:
             val details = mapper.writeValueAsString(it.details)
             arrayOf<Any?>(
                 tenantId, it.key, it.name, it.group.name, Timestamp.from(it.occurredAt), it.actorKind.name, it.actorSeatId, it.actorDomain,
-                it.targetSeatId, it.targetKind.name, details, details, it.firstScanJobId, Timestamp.from(it.firstSeenAt),
+                it.targetSeatId, it.targetKind.name, details, details, it.firstScanJobId, Timestamp.from(it.firstSeenAt), it.provisional,
             )
         })
+        // A row a scan stores first is never provisional (ruling 881): the flag above only told the conflict clause whether this
+        // scan matched (ruling 899). Same transaction, so no reader sees it set.
+        jdbc.sql("update admin_log_event set provisional = false where tenant_id = ? and first_scan_job_id = ? and provisional")
+            .params(tenantId, jobId).update()
     }
+
+    /**
+     * Admin-log poll spec (2026-11-21) §2.3, ruling 858: the daily read's events, inserted only where none is stored. A stored
+     * row is never changed by a poll, so a scan's view and matches stay its own. Call inside the poll's save transaction.
+     * Returns the keys inserted.
+     */
+    fun insertNew(tenantId: UUID, events: List<AdminLogEventRow>): Set<String> {
+        val rows = events.distinctBy { it.key }.sortedBy { it.key }
+        if (rows.isEmpty()) return emptySet()
+        val counts = jdbcTemplate.batchUpdate(INSERT_NEW, rows.map {
+            val details = mapper.writeValueAsString(it.details)
+            arrayOf<Any?>(
+                tenantId, it.key, it.name, it.group.name, Timestamp.from(it.occurredAt), it.actorKind.name, it.actorSeatId, it.actorDomain,
+                it.targetSeatId, it.targetKind.name, details, details, it.firstScanJobId, Timestamp.from(it.firstSeenAt), it.provisional,
+            )
+        })
+        return rows.zip(counts.toList()).filter { (_, n) -> n > 0 }.map { it.first.key }.toSet()
+    }
+
+    /**
+     * Ruling 873: the same-day alert's candidates, events of [names] that occurred after [after] and at or before [until] and
+     * were never in an alert, whoever stored them. Newest first.
+     */
+    fun alertCandidates(tenantId: UUID, names: Set<String>, after: Instant, until: Instant): List<AdminLogEventRow> =
+        jdbc.sql(
+            """$SELECT where tenant_id = ? and event_name = any(?::text[]) and occurred_at > ? and occurred_at <= ? and alerted_on is null
+               order by occurred_at desc, event_key""",
+        ).params(tenantId, names.sorted().toTypedArray(), Timestamp.from(after), Timestamp.from(until)).query { rs, _ -> map(rs) }.list()
+
+    /** Ruling 874: [keys] were counted by the alert of [day]; only a key never alerted is marked. Returns how many were marked. */
+    fun markAlerted(tenantId: UUID, keys: Collection<String>, day: LocalDate): Int =
+        if (keys.isEmpty()) 0
+        else jdbc.sql("update admin_log_event set alerted_on = ? where tenant_id = ? and event_key = any(?::text[]) and alerted_on is null")
+            .params(day, tenantId, keys.sorted().toTypedArray()).update()
 
     fun scan(tenantId: UUID, jobId: UUID): AdminLogScanRecord? =
         jdbc.sql(
@@ -167,6 +210,7 @@ class AdminLogRepository(private val jdbc: JdbcClient, private val jdbcTemplate:
             targetKind = AdminLogTargetKind.valueOf(rs.getString("target_kind")), targetSeatId = rs.getObject("target_seat_id", UUID::class.java),
             details = details, firstScanJobId = rs.getObject("first_scan_job_id", UUID::class.java),
             firstSeenAt = rs.getTimestamp("first_seen_at").toInstant(),
+            provisional = rs.getBoolean("provisional"),
         )
     }
 
@@ -181,16 +225,28 @@ class AdminLogRepository(private val jdbc: JdbcClient, private val jdbcTemplate:
         const val MAX_DETAILS_BYTES = 4000
         private const val OMITTED = """{"omitted":true}"""
         private const val SELECT = """select event_key, event_name, event_group, occurred_at, actor_kind, actor_seat_id, actor_domain,
-                                             target_kind, target_seat_id, details, first_scan_job_id, first_seen_at from admin_log_event"""
-        private const val UPSERT = """insert into admin_log_event (tenant_id, event_key, event_name, event_group, occurred_at, actor_kind, actor_seat_id,
-                                                       actor_domain, target_seat_id, target_kind, details, first_scan_job_id, first_seen_at)
+                                             target_kind, target_seat_id, details, first_scan_job_id, first_seen_at, provisional from admin_log_event"""
+        private const val INSERT_NEW = """insert into admin_log_event (tenant_id, event_key, event_name, event_group, occurred_at, actor_kind, actor_seat_id,
+                                                       actor_domain, target_seat_id, target_kind, details, first_scan_job_id, first_seen_at, provisional)
                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                       case when octet_length(?::jsonb::text) <= $MAX_DETAILS_BYTES then ?::jsonb else '$OMITTED'::jsonb end, ?, ?)
+                       case when octet_length(?::jsonb::text) <= $MAX_DETAILS_BYTES then ?::jsonb else '$OMITTED'::jsonb end, ?, ?, ?)
+               on conflict (tenant_id, event_key) do nothing"""
+        private const val UPSERT = """insert into admin_log_event (tenant_id, event_key, event_name, event_group, occurred_at, actor_kind, actor_seat_id,
+                                                       actor_domain, target_seat_id, target_kind, details, first_scan_job_id, first_seen_at, provisional)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                       case when octet_length(?::jsonb::text) <= $MAX_DETAILS_BYTES then ?::jsonb else '$OMITTED'::jsonb end, ?, ?, ?)
                on conflict (tenant_id, event_key) do update set
-                 target_seat_id = coalesce(admin_log_event.target_seat_id, excluded.target_seat_id),
-                 target_kind = case when admin_log_event.target_seat_id is null and excluded.target_seat_id is not null then 'SEAT' else admin_log_event.target_kind end,
-                 actor_seat_id = coalesce(admin_log_event.actor_seat_id, excluded.actor_seat_id),
-                 actor_kind = case when admin_log_event.actor_seat_id is null and excluded.actor_seat_id is not null then 'SEAT' else admin_log_event.actor_kind end,
-                 actor_domain = case when admin_log_event.actor_seat_id is null and excluded.actor_seat_id is not null then null else admin_log_event.actor_domain end"""
+                 target_seat_id = case when admin_log_event.provisional and not excluded.provisional then excluded.target_seat_id else coalesce(admin_log_event.target_seat_id, excluded.target_seat_id) end,
+                 target_kind = case when admin_log_event.provisional and not excluded.provisional then excluded.target_kind
+                                    when admin_log_event.target_seat_id is null and excluded.target_seat_id is not null then 'SEAT' else admin_log_event.target_kind end,
+                 actor_seat_id = case when admin_log_event.provisional and not excluded.provisional then excluded.actor_seat_id else coalesce(admin_log_event.actor_seat_id, excluded.actor_seat_id) end,
+                 actor_kind = case when admin_log_event.provisional and not excluded.provisional then excluded.actor_kind
+                                   when admin_log_event.actor_seat_id is null and excluded.actor_seat_id is not null then 'SEAT' else admin_log_event.actor_kind end,
+                 actor_domain = case when admin_log_event.provisional and not excluded.provisional then excluded.actor_domain
+                                     when admin_log_event.actor_seat_id is null and excluded.actor_seat_id is not null then null else admin_log_event.actor_domain end,
+                 -- Rulings 881, 899: what a scan that matched reads of a row the daily read could not match is the row, once; a scan
+                 -- that matched nobody leaves it provisional. first_seen_at never moves.
+                 details = case when admin_log_event.provisional and not excluded.provisional then excluded.details else admin_log_event.details end,
+                 provisional = admin_log_event.provisional and excluded.provisional"""
     }
 }

@@ -114,6 +114,7 @@ if [[ "$(named)" == workspaceradar:old && "$(cat "$REMOTE/running")" == workspac
 else bad "a failed up did not roll back: .env $(named), up ran $(ups) time(s)"; fi
 if grep -q 'Rolled back' "$REMOTE/out.txt"; then ok "a failed up reports the rollback"; else bad "no rollback report after a failed up"; fi
 if grep -q 'infra/lightsail/rollback-past-v47.sql' "$REMOTE/out.txt"; then ok "a rollback points at the V47 rollback file"; else bad "a rollback does not mention rollback-past-v47.sql"; fi
+if grep -q 'infra/lightsail/rollback-admin-log-poll.sql' "$REMOTE/out.txt"; then ok "a rollback points at the V50 rollback file"; else bad "a rollback does not mention rollback-admin-log-poll.sql"; fi
 
 # 4. The new image never reports healthy: back to the previous one, without touching the registry again.
 setup health

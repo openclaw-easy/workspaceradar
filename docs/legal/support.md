@@ -89,7 +89,8 @@ connected, reconnect and allow it. We keep only the domain mail is forwarded to,
 **How do I stop the weekly scan?**
 Turn it off on the History screen. After that, the app contacts Google for your domain only when
 you sign in or open the app (which starts a scan if none is recent and your plan allows one), when you
-start a scan, when a change you approved runs, and when the domain is disconnected.
+start a scan, when a change you approved runs, and when the domain is disconnected. The daily check of
+Google's admin and sign-in logs between scans stops with it.
 
 **How do I delete everything?**
 Go to **Settings → Disconnect this domain**. The app withdraws its access at Google and deletes

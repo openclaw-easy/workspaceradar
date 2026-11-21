@@ -40,6 +40,8 @@ class AgentMessageSender(
     private val tenants: TenantRepository,
     private val mailSender: ObjectProvider<MailSender>,
     private val clock: Clock = Clock.systemUTC(),
+    /** Admin-log poll spec (2026-11-21) §4.3: an alert queued while the flag was on is not sent once it is off (ruling 876). */
+    private val adminLogPoll: com.licencereclaim.adminlog.AdminLogPollProperties = com.licencereclaim.adminlog.AdminLogPollProperties(),
 ) {
     private val log = LoggerFactory.getLogger(AgentMessageSender::class.java)
 
@@ -62,6 +64,9 @@ class AgentMessageSender(
             false
         } else if (renewalPassed(row)) {
             messages.markSkipped(row.id, RENEWAL_DATE_PASSED)
+            false
+        } else if (row.routineKind == RoutineKind.ADMIN_ALERT && alertDropped(row) != null) {
+            messages.markSkipped(row.id, alertDropped(row)!!)
             false
         } else {
             val body = if (mustRenderAgain(row)) composer.renderAgain(row).also { messages.replaceBody(row.id, it.subject, it.text, it.html) } else null
@@ -89,7 +94,16 @@ class AgentMessageSender(
         false
     }
 
+    /** Ruling 876: why a same-day alert is not sent, or null to send it. */
+    private fun alertDropped(row: QueuedMessage): String? = when {
+        !adminLogPoll.enabled -> ADMIN_ALERTS_OFF
+        row.createdAt.isBefore(clock.instant().minus(ALERT_MAX_AGE)) -> ALERT_TOO_OLD
+        else -> null
+    }
+
     private fun mustRenderAgain(row: QueuedMessage): Boolean {
+        // Ruling 876: an alert's facts are not a briefing's, and its body names nobody: it stands as queued.
+        if (row.routineKind == RoutineKind.ADMIN_ALERT) return false
         if (row.periodKey == row.scanJobId?.let(BriefingComposer::pausedPeriod)) return false // fixed text, built from the domain alone
         val namesSwitchedOff = row.namesSeats && tenants.find(row.tenantId)?.namesInEmail != true
         return namesSwitchedOff || row.subject.isBlank() || TextChecks.hasLineBreak(row.subject)
@@ -114,6 +128,10 @@ class AgentMessageSender(
     companion object {
         const val SWEEP_INTERVAL_MS = 5 * 60 * 1000L
         const val RENEWAL_DATE_PASSED = "RENEWAL_DATE_PASSED"
+        const val ADMIN_ALERTS_OFF = "ADMIN_ALERTS_OFF"
+        const val ALERT_TOO_OLD = "ALERT_TOO_OLD"
+        /** A same-day alert that has not gone after this long is dropped: days late, it is worse than none. */
+        val ALERT_MAX_AGE: Duration = Duration.ofHours(24)
         const val BATCH = 20
         /** With [RETRY_AFTER] doubling after each failure, eight attempts span about two and a half days. */
         const val MAX_ATTEMPTS = 8

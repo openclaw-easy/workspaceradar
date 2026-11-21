@@ -846,6 +846,18 @@ export interface GoogleFlaggedDto {
   /** Some names were not read: the list may be missing some. */
   incomplete: boolean;
   rows: GoogleFlaggedRowDto[];
+  /** Admin-log poll spec (2026-11-21) §4.1: Google's warnings the daily read found after this scan; absent when none. */
+  sinceScan?: GoogleFlaggedSinceDto;
+}
+
+export interface GoogleFlaggedSinceDto {
+  checkedAt: string;
+  checkedOn: string;
+  checkedTime: string;
+  incomplete: boolean;
+  rows: GoogleFlaggedRowDto[];
+  /** A later day's check did not finish: these rows are from the last one that did. */
+  latestCheckFailed?: boolean;
 }
 
 /** One warning: the day in the tenant's zone, the server's sentence (naming the account as People does), Google's event name. */
@@ -964,6 +976,21 @@ export interface AdminLogDto {
   unreadGroups: AdminLogGroup[];
   days: AdminLogDayDto[];
   truncated: boolean;
+  /** Admin-log poll spec (2026-11-21) §4.1: the daily read's rows after this scan, on the latest scan only; absent when none. */
+  sinceScan?: AdminLogSinceDto;
+}
+
+/** Spec 2026-11-21 §4.1: the daily read's rows after the scan; no evidence link. `checkedOn`/`checkedTime` in the tenant's zone. */
+export interface AdminLogSinceDto {
+  checkedAt: string;
+  checkedOn: string;
+  checkedTime: string;
+  unreadGroups: AdminLogGroup[];
+  days: AdminLogDayDto[];
+  /** More rows than are shown. */
+  truncated?: boolean;
+  /** A later day's check did not finish: these rows are from the last one that did. */
+  latestCheckFailed?: boolean;
 }
 
 export interface ForwardingEventDto {
@@ -1263,7 +1290,7 @@ export type Realisable = "NOW" | "AT_RENEWAL" | "UNKNOWN_PLAN" | "NONE";
 export type CreatedVia = "RULES" | "ADMIN";
 
 /** agent/AgentModel.kt: `enum class RoutineKind` */
-export type RoutineKind = "WEEKLY_BRIEFING" | "RENEWAL_COUNTDOWN" | "CHANGES" | "MONTHLY_SAVINGS_STATEMENT";
+export type RoutineKind = "WEEKLY_BRIEFING" | "RENEWAL_COUNTDOWN" | "CHANGES" | "MONTHLY_SAVINGS_STATEMENT" | "ADMIN_ALERT";
 
 /** agent/AgentModel.kt: `enum class PreferenceKind { IGNORE_SEAT, IGNORE_OU, IGNORE_KIND }` */
 export type PreferenceKind = "IGNORE_SEAT" | "IGNORE_OU" | "IGNORE_KIND";
@@ -1497,6 +1524,10 @@ export interface HomeDto {
   flaggedLine?: string | null;
   /** Drive sharing spec §6.4: the briefing's DRIVE_SHARING lead (counts only, no names, no domains); absent or null when it has none. */
   driveLine?: string | null;
+  /** Admin-log poll spec (2026-11-21) §4.2: what the daily read found since the scan (counts only); absent when none. */
+  dailyCheckLine?: string | null;
+  /** The Security section the daily-check line links to; absent with no line. */
+  dailyCheckAnchor?: "admin-changes" | "flagged-by-google" | null;
   /** Spec 2026-11-20 §3: Ask Radar's chips. Absent reads as none, and the section is not shown. */
   ask?: AskQuestionDto[];
 }

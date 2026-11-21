@@ -82,6 +82,17 @@ export function AgentLines({ home }: { home: HomeDto }) {
   }
   // Drive sharing spec §6.4: the briefing's Drive lead (counts only, as the email: no name, no domain), with the way to the
   // section; once, as above. The server sends it only with the feature on.
+  // Admin-log poll spec (2026-11-21) §4.2: what the daily check found since the scan, with the way to the rows. The server
+  // sends it only with the daily read on, and only until the next scan reads it all.
+  const daily = home.dailyCheckLine;
+  if (daily) {
+    // Ruling 891: the server says which section the line's counts are in (`dailyCheckAnchor`), never the sentence's words.
+    const after =
+      home.dailyCheckAnchor === "flagged-by-google"
+        ? { label: "See Google's warnings", href: "/security#flagged-by-google" }
+        : { label: "See admin changes", href: "/security#admin-changes" };
+    changes.push({ key: "DAILY_CHECK", text: daily, href: null, after });
+  }
   const drive = home.driveLine;
   if (drive && !home.lead?.text.includes(drive)) {
     changes.push({ key: "DRIVE_SHARING", text: drive, href: null, after: { label: SEE_DRIVE, href: DRIVE_HREF } });

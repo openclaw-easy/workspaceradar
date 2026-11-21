@@ -46,6 +46,8 @@ class RoutineSwitch(
     private val jobs: ScanJobRepository,
     private val entitlement: Entitlement = Entitlement.EVERYONE,
     private val clock: Clock = Clock.systemUTC(),
+    /** Ruling 884: whether the audit scope the daily read needs is granted. Absent: not asked. */
+    private val credentials: com.licencereclaim.persistence.CredentialRepository? = null,
 ) {
     fun statuses(tenant: Tenant): List<RoutineStatus> {
         val stored = routines.list(tenant.id).associateBy { it.kind }
@@ -109,6 +111,10 @@ class RoutineSwitch(
 
     private fun unavailableReason(tenant: Tenant, kind: RoutineKind, now: Instant): String? = when {
         !entitlement.isPaid(tenant) -> PAID_FEATURE
+        // Ruling 884: the alert follows the daily read, which runs only with weekly rescans on and the audit scope granted.
+        kind == RoutineKind.ADMIN_ALERT && !tenant.monitoringEnabled -> WEEKLY_RESCANS_OFF
+        kind == RoutineKind.ADMIN_ALERT && credentials != null &&
+            com.licencereclaim.auth.OAuthScopes.AUDIT_READ !in credentials.grantedScopes(tenant.id) -> AUDIT_SCOPE_MISSING
         kind != RoutineKind.RENEWAL_COUNTDOWN -> null
         // Asked first: a date declared on another plan does not make a commitment to renew.
         !RoutineScheduler.hasRenewal(tenant.planType) -> NOT_ANNUAL
@@ -123,5 +129,7 @@ class RoutineSwitch(
         const val NO_RENEWAL_DATE = "NO_RENEWAL_DATE"
         const val RENEWAL_DATE_PASSED = "RENEWAL_DATE_PASSED"
         const val PAID_FEATURE = "PAID_FEATURE"
+        const val WEEKLY_RESCANS_OFF = "WEEKLY_RESCANS_OFF"
+        const val AUDIT_SCOPE_MISSING = "AUDIT_SCOPE_MISSING"
     }
 }

@@ -62,6 +62,12 @@ their employees' data on their behalf (Art. 28 GDPR), and the Impressum.
   names Amazon SES as a service of the existing AWS sub-processor, so no new sub-processor is
   announced under DPA §5. Terms §4 lists approved actions among the paid features (the code gated
   them as paid from the start, so this states existing behaviour rather than a new charge).
+- **2026-11-21: the daily admin-log read (branch `admin-poll-2026-11`, not deployed, off).** Privacy §3 (the audit permission's
+  purpose), §4 (the access-token, admin-log and raw-response rows, the agent's emails and the weekly-rescans paragraph), DPA Annex 1
+  (the admin-log and raw-response rows) and the support page's "stop the weekly scan" answer name the daily read of the same admin
+  and sign-in log events between weekly rescans, the opt-in same-day security alert email (counts only) and the day an alert
+  counted an event. No new permission, no new data category. Facts from DATA-INVENTORY V50; dated 2026-11-21 (re-date if it ships
+  later). Written within the owner's delegation; no lawyer review (owner's decision).
 - **2026-11-20: the settings check (branch `settings-audit-2026-11`, not deployed).** Privacy §3 gains a second table for
   the three read-only permissions asked only when an administrator opens the settings check on Security
   (`cloud-identity.policies.readonly`, `admin.directory.orgunit.readonly`, `admin.directory.rolemanagement.readonly`); §4 a row

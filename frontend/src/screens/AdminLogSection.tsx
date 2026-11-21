@@ -6,7 +6,7 @@
 import { Alert, Box, Button, Card, Chip, Link, Stack, Typography } from "@mui/material";
 import { useEffect, useState } from "react";
 import { fetchJson } from "../api/client";
-import type { AdminLogDto, AdminLogGroup, AdminLogRowDto } from "../api/types";
+import type { AdminLogDto, AdminLogGroup, AdminLogRowDto, AdminLogSinceDto } from "../api/types";
 import { formatLongDate } from "../format/date";
 import { useHashScroll } from "../hooks/useHashScroll";
 import { visuallyHidden } from "../styles/visuallyHidden";
@@ -27,6 +27,12 @@ import {
   SETTINGS_KEPT,
   SHOW_FULL,
   SHOW_FULL_LABEL,
+  SINCE_SCAN_ADMIN_LABEL,
+  SINCE_SCAN_HEADING,
+  SINCE_SCAN_LATEST_FAILED,
+  SINCE_SCAN_NOTHING,
+  SINCE_SCAN_PARTLY,
+  sinceScanCaption,
   TRUNCATED,
 } from "./AdminLogCopy";
 
@@ -114,9 +120,12 @@ export default function AdminLogSection({ jobId, scanStatus = null }: { jobId: s
         </Typography>
       )}
       {data.state === "UNAVAILABLE" ? (
-        <Alert severity="warning" variant="outlined">
-          {ADMIN_LOG_NOT_READ}
-        </Alert>
+        <>
+          <Alert severity="warning" variant="outlined" sx={{ mb: data.sinceScan ? 1.5 : 0 }}>
+            {ADMIN_LOG_NOT_READ}
+          </Alert>
+          {data.sinceScan && Array.isArray(data.sinceScan.days) && <SinceScan since={data.sinceScan} />}
+        </>
       ) : (
         <>
           {data.unreadGroups.length > 0 && (
@@ -124,6 +133,7 @@ export default function AdminLogSection({ jobId, scanStatus = null }: { jobId: s
               {adminLogPartlyUnread(data.unreadGroups)}
             </Alert>
           )}
+          {data.sinceScan && Array.isArray(data.sinceScan.days) && <SinceScan since={data.sinceScan} />}
           {!empty && (
             <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", mb: 1.5 }}>
               {FILTERS.map((f) => (
@@ -181,6 +191,52 @@ export default function AdminLogSection({ jobId, scanStatus = null }: { jobId: s
         {ADMIN_LOG_FOOTER}
       </Typography>
     </Card>
+  );
+}
+
+/** Spec 2026-11-21 §4.1: what the daily check found after this scan, above the scan's own list and set apart from it. */
+function SinceScan({ since }: { since: AdminLogSinceDto }) {
+  return (
+    <Box component="section" aria-label={SINCE_SCAN_ADMIN_LABEL} sx={{ mb: 2, pl: 1.5, borderLeft: 3, borderColor: "info.main" }}>
+      <Typography variant="h4" component="h3" sx={{ mb: 0.25 }}>
+        {SINCE_SCAN_HEADING}
+      </Typography>
+      <Typography component="p" variant="caption" sx={{ display: "block", color: "text.secondary", mb: 1 }}>
+        {sinceScanCaption(formatLongDate(since.checkedOn), since.checkedTime)}
+      </Typography>
+      {since.latestCheckFailed && (
+        <Typography component="p" variant="body2" sx={{ mb: 1 }}>
+          {SINCE_SCAN_LATEST_FAILED}
+        </Typography>
+      )}
+      {since.unreadGroups.length > 0 && (
+        <Typography component="p" variant="body2" sx={{ mb: 1 }}>
+          {SINCE_SCAN_PARTLY}
+        </Typography>
+      )}
+      {since.days.length === 0 && since.unreadGroups.length === 0 && (
+        <Typography component="p" variant="body2">
+          {SINCE_SCAN_NOTHING}
+        </Typography>
+      )}
+      {since.days.map((d) => (
+        <Box key={d.date} sx={{ mb: 1 }}>
+          <Typography variant="subtitle2" component="h4" sx={{ mb: 0.5 }}>
+            {formatLongDate(d.date)}
+          </Typography>
+          <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+            {d.rows.map((r, i) => (
+              <Row key={`${r.at}|${r.sentence}|${i}`} row={r} />
+            ))}
+          </Box>
+        </Box>
+      ))}
+      {since.truncated && (
+        <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
+          {TRUNCATED}
+        </Typography>
+      )}
+    </Box>
   );
 }
 

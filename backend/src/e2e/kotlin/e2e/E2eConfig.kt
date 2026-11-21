@@ -108,6 +108,7 @@ class E2eController(
     private val server: ServerProperties,
     private val routines: RoutineScheduler,
     private val sender: AgentMessageSender,
+    private val poller: com.licencereclaim.scan.AdminLogPoller,
     private val mail: CapturingMailSender,
     private val clock: Clock,
     private val jdbc: JdbcClient,
@@ -298,6 +299,22 @@ class E2eController(
         val queued = routines.runDue(clock.instant())
         val sent = sender.sendDue()
         return mapOf("clock" to clock.instant().toString(), "queued" to queued, "sent" to sent)
+    }
+
+    /**
+     * Admin-log poll spec (2026-11-21): the daily read's sweep and then the sender, now, at the harness's clock, instead of on
+     * their timers (docs/E2E.md step 17). Each tenant's result, and the poll row as stored.
+     */
+    @PostMapping("/__e2e/admin-log-poll/run")
+    fun runAdminLogPoll(): Map<String, Any?> {
+        val results = poller.runDue(clock.instant())
+        val sent = sender.sendDue()
+        val rows = jdbc.sql(
+            """select poll_date::text as "pollDate", base_scan_job_id::text as "baseScanJobId", stored_on::text as "storedOn", unavailable_reason as "unavailableReason",
+                      read_from::text as "readFrom", window_end::text as "windowEnd", cardinality(read_events) as "read",
+                      unread_events as "unread", not_readable_events as "notReadable" from admin_log_poll""",
+        ).query().listOfRows().map { r -> r.mapValues { (_, v) -> (v as? java.sql.Array)?.let { (it.array as Array<*>).toList() } ?: v } }
+        return mapOf("clock" to clock.instant().toString(), "results" to results.mapKeys { it.key.toString() }, "sent" to sent, "polls" to rows)
     }
 
     /** Moves the [Clock] bean; see [MutableClock] for what it does and does not move. The default time is past every routine's 07:00. */

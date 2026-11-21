@@ -18,6 +18,8 @@ the app and 8089 for the stub; `E2E_PORT` and `E2E_STUB_PORT` change them. Every
 for the flag-off regression walk (step 13); unset or `true` it is on, anything else refuses to start. The banner says which.
 `E2E_DRIVE_SHARING=false` does the same for the Drive sharing read (`licencereclaim.drive-sharing.enabled`, step 15).
 `E2E_TOKEN_LOG=false` does the same for the token log read (`licencereclaim.token-log.enabled`, step 16).
+`E2E_ADMIN_LOG_POLL=false` does the same for the daily admin-log read (`licencereclaim.admin-log-poll.enabled`, step 17). Its sweep
+waits a day in the harness: `POST /__e2e/admin-log-poll/run` runs it, then the sender, at the harness's clock.
 The detached form logs to `backend/build/e2e/server.log`. Restart it after changing code: it runs the classes it started with.
 
 | | |
@@ -27,10 +29,11 @@ The detached form logs to `backend/build/e2e/server.log`. Restart it after chang
 | Status, and anything refused on its way out | `GET http://localhost:8080/__e2e/status` |
 | Captured mail and the outbox | `GET http://localhost:8080/__e2e/mail`; one body to open: `/__e2e/mail/{n}.html` |
 | Run the routine sweep and the sender now | `POST http://localhost:8080/__e2e/routines/run` |
+| Run the daily admin-log read and the sender now | `POST http://localhost:8080/__e2e/admin-log-poll/run` (each tenant's result and the `admin_log_poll` row) |
 | Move the clock | `POST http://localhost:8080/__e2e/clock?date=2027-01-15[&time=09:00]` (the time is UTC); with no date, back to real time |
 | Every request Google would have seen | `GET http://localhost:8089/__stub/log[?contains=used_quota]`; `POST /__stub/log/clear` |
 | The fixture as it stands, with ids | `GET http://localhost:8089/__stub/fixture` |
-| Scenario | `POST http://localhost:8089/__stub/scenario/{next,admin-signed-in,second-super-admin,negative-total-quota,reject-mail-app-keys,accept-mail-app-keys,addon-refused,addon-accepted,admin-log-refused,admin-log-flood,admin-log-unknown-event,hygiene-empty,forwarding-refused,reject-strength-keys,recovery-refused,apps-odd-shape,bands-refused,dns-clean,dns-unknown,policies-refused,policies-disabled,policies-type-400,orgunits-refused,roles-refused,drive-refused,drive-flood,drive-silent,drive-unknown-event,token-refused,token-flood,token-unknown-event,reset}` |
+| Scenario | `POST http://localhost:8089/__stub/scenario/{next,admin-signed-in,second-super-admin,negative-total-quota,reject-mail-app-keys,accept-mail-app-keys,addon-refused,addon-accepted,admin-log-refused,admin-log-flood,admin-log-unknown-event,hygiene-empty,forwarding-refused,reject-strength-keys,recovery-refused,apps-odd-shape,bands-refused,dns-clean,dns-unknown,policies-refused,policies-disabled,policies-type-400,orgunits-refused,roles-refused,drive-refused,drive-flood,drive-silent,drive-unknown-event,token-refused,token-flood,token-unknown-event,admin-log-poll,admin-log-accepted,reset}` |
 | Google's consent screen for an incremental grant | `http://localhost:8080/__e2e/consent` (the app sends you there; `&untick=<scope>` answers at once, for curl) |
 
 A second scan needs `{"force":true}`: the app's 30-minute reuse window stands, because the frontend asks for a scan on every
@@ -692,3 +695,58 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
    - **What stays stubbed:** Google's token log itself. Every answer above is the shape Google's reference describes, not one seen
      live: whether Business editions get `request` events, who the actor of a request and a removal is, whether `authorize` lists
      Google's own clients, and `id.time`'s format are the owner's live checks (spec §8), before the flag goes on.
+
+17. **The daily admin-log read and same-day alerts (spec 2026-11-21 admin-log poll).** Walk it on a fresh start (the banner says "Daily
+   admin-log read: on"), signed in at `/__e2e/login`; the first scan runs. Sentences are those of `BriefingTemplate.dailyCheckLead`,
+   `BriefingEmail.adminAlert`, `AdminLogCopy.ts` and `lib/agent.ts` at the time of writing (rulings 850 to 878); a mismatch means read
+   the code, not the doc. `POST /__stub/log/clear` before each read, so each count below is that read's alone.
+   1. **A day with nothing new, the alert off** (real time, after 07:00 Berlin). `POST /__e2e/admin-log-poll/run`: the tenant `STORED`,
+      the row's `storedOn` today, 52 names read, `readFrom` one hour before the scan's start. Security's "Admin changes" opens with
+      "Since this scan" and "Nothing new since this scan." (ruling 888); Home has no daily-check line. `/__stub/log?contains=applications/`: 52 requests
+      (42 `admin`, 10 `login`), each one `eventName`, that `startTime`, no `endTime`; `unrecognised` empty. Run again: `NOT_DUE` and no
+      request (one call set a day). No alert in `/__e2e/mail`.
+   2. **Switch the alert on:** Settings lists "Same-day security alerts", off (`GET /api/v1/agent/routines` has `ADMIN_ALERT`,
+      `enabled: false`); switch it on (`PUT /api/v1/agent/routines/ADMIN_ALERT {"enabled":true}`): `recipient` the signed-in admin,
+      `nextRunAt` null.
+   3. **The next morning, high-risk events.** `POST /__e2e/clock?date={tomorrow}&time=07:30` (08:30 Berlin), `POST
+      /__stub/scenario/admin-log-poll` (twenty minutes before the clock: a super admin made of `bob@`, 2-step verification off for
+      `admin@`, an email monitor on `alice@` to `audit.outside.example`, `dave@` suspended, Google disabling `carol@` as hijacked), then run
+      the read: `STORED`, 52 requests, and one captured mail, to `admin@e2e.example`, subject "Same-day alert for e2e.example: 4 high-risk
+      changes", body "At Radar's daily check on {tomorrow}, Google's logs show: 1 account given admin rights, 2-step verification turned
+      off for 1 admin account, 1 email monitor set up, 1 account disabled by Google as hijacked." and "If you did not expect this, check
+      it now. Security in the app has the details." with "Open Security", the why-line
+      "… same-day security alerts are on for e2e.example. Radar sends at most one a day." and `List-Unsubscribe`. No address of a person
+      in it; `dave@`'s suspension is not in it. The four high-risk rows have `alerted_on` set; `dave@`'s has not.
+      - Home: "What changed" has "Since the scan on {today}, Radar's daily check found in Google's admin log: 1 email monitor set up, 1
+        account given admin rights, 2-step verification turned off for 1 account, 1 account suspended. Google flagged in its sign-in log:
+        1 account disabled as hijacked." with "See admin changes" (to `/security#admin-changes`). The scan's own admin-log line is
+        unchanged.
+      - Security, "Admin changes": "Since this scan", "From Radar's daily check of Google's logs on {tomorrow} at 08:30. The next scan adds
+        these to the list below.", four rows ("admin@e2e.example made bob@e2e.example a super admin", "… turned off 2-step verification
+        for admin@e2e.example", "… set up an email monitor copying alice@e2e.example's mail to an address at audit.outside.example",
+        "… suspended dave@e2e.example"), no "Google's response" link. "Flagged by Google": "Since this scan" with "Google disabled
+        carol@e2e.example as hijacked". The scan's own lists below are unchanged.
+      - Run again: `NOT_DUE`, no request, no second mail.
+   4. **A day whose read fails keeps the day before** (rulings 880, 883): move the clock a day on, `POST /__stub/scenario/admin-log-refused`,
+      run: `DISCARDED`, `unavailableReason` `NOTHING_READ`, one request (the first name's 403; every later name unread without one).
+      Security still shows the four rows, with "The latest daily check could not finish. These are from the one before."; Home's line
+      is unchanged. Then `POST /__stub/scenario/admin-log-accepted`.
+   5. **The day after, the alert off.** Switch it off, move the clock a day on, `scenario/admin-log-poll` again, run: `STORED`, 52
+      requests, no mail. Home's line now has "2 email monitors set up" (the rest the same: one account each).
+   6. **The next scan counts each event once.** Force a rescan: Home has no daily-check line, and its admin-log line reads "In Google's
+      admin log since {today}: 2 email monitors set up, 1 account given admin rights, 2-step verification turned off for 1 account, 1
+      account suspended."; the flagged line "In case you missed it, Google flagged in its sign-in log since {today}: 1 account disabled as
+      hijacked. …". Neither scan's Security answer has `sinceScan`. Force a third scan: no admin-log or flagged line (nothing new).
+   7. `/__e2e/status`: `outboundRefused` empty; `/__stub/log`: `unrecognised` empty; the server log has one `admin-log poll for tenant`
+      line per read (outcome, counts, `matched`) and no `ERROR` line; `scan_evidence` has 52 `daily check …` rows per read, none with
+      the monitor's outside local part.
+   8. **The rollback SQL** against the harness database (`docker ps`, image `postgres:16-alpine`): `docker exec -i <id> psql -U test -d
+      test -v ON_ERROR_STOP=1 -1 < infra/lightsail/rollback-admin-log-poll.sql` answers `DELETE 1` twice (the alert and its routine),
+      a second run `DELETE 0` twice; `admin_log_poll` keeps its row.
+   - **The flag off** (on its own start: `scripts/e2e-server.sh stop`, then `E2E_ADMIN_LOG_POLL=false scripts/e2e-server.sh start`; the
+     banner says "Daily admin-log read: off"): after the first scan, with the clock moved and `scenario/admin-log-poll` added, the run
+     answers `results: {}` and `polls: []`; no request reaches the stub; the routines are the three of before and `PUT
+     …/routines/ADMIN_ALERT` is a 404; Home has no `dailyCheckLine` key, and neither Security answer a `sinceScan` key; no alert in the
+     outbox; no `admin-log poll` line in the log.
+   - **What stays stubbed:** Google, and the mail (captured by `CapturingMailSender`, never sent). Whether Google accepts a short
+     `startTime` for every name, and what a live day's read and alert look like, are the spec's §6 live checks.

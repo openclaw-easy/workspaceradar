@@ -37,3 +37,16 @@ const GROUP_NAMES: Record<AdminLogGroup, string> = {
 export function adminLogPartlyUnread(groups: AdminLogGroup[]): string {
   return `Part of Google's admin log could not be read on this scan (${groups.map((g) => GROUP_NAMES[g]).join(", ")}). Changes of those kinds are not listed, which does not mean there were none.`;
 }
+
+/** Admin-log poll spec (2026-11-21) §4.1: the daily check's rows after the scan, on the latest scan only. */
+export const SINCE_SCAN_HEADING = "Since this scan";
+export const SINCE_SCAN_PARTLY = "Part of the log could not be read on the daily check, so changes of those kinds may be missing.";
+export const SINCE_SCAN_NOTHING = "Nothing new since this scan.";
+export const SINCE_SCAN_LATEST_FAILED = "The latest daily check could not finish. These are from the one before.";
+/** Accessible names of the two blocks, so Security's two "Since this scan" regions are told apart. */
+export const SINCE_SCAN_ADMIN_LABEL = "Admin changes since this scan";
+export const SINCE_SCAN_FLAGGED_LABEL = "Google's warnings since this scan";
+
+export function sinceScanCaption(day: string, time: string): string {
+  return `From Radar's daily check of Google's logs on ${day} at ${time}. The next scan adds these to the list below.`;
+}

@@ -68,4 +68,17 @@ describe("AgentLines", () => {
     renderAt("/home", <AgentLines home={homeDto({ flaggedLine: flagged, lead: { headline: "Google's account warnings", text: flagged, writtenBy: "TEMPLATE" } })} />);
     expect(screen.queryByText(/suspicious sign-ins/)).toBeNull();
   });
+
+  it("shows the daily check's line with the way to the admin changes", () => {
+    const daily = "Since the scan on 18 November 2026, Radar's daily check found in Google's admin log: 1 account given admin rights.";
+    renderAt("/home", <AgentLines home={homeDto({ dailyCheckLine: daily })} />);
+    expect(screen.getByText(daily, { exact: false })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See admin changes" })).toHaveAttribute("href", "/security#admin-changes");
+  });
+
+  it("sends a daily-check line holding only Google's warnings to the warnings", () => {
+    const daily = "Since the scan on 18 November 2026, Radar's daily check found that Google flagged in its sign-in log: 1 account disabled as hijacked.";
+    renderAt("/home", <AgentLines home={homeDto({ dailyCheckLine: daily, dailyCheckAnchor: "flagged-by-google" })} />);
+    expect(screen.getByRole("link", { name: "See Google's warnings" })).toHaveAttribute("href", "/security#flagged-by-google");
+  });
 });

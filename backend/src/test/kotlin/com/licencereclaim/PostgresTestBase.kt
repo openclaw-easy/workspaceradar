@@ -58,6 +58,8 @@ abstract class PostgresTestBase {
             // The agent hook's recovery sweep OFF for the suite too (ruling 571): it would reconcile a test's unmarked scan on its
             // own thread beside the test. HookRecoverySweepTest calls `recover` itself.
             registry.add("agent.hook-recovery-interval-ms") { "86400000" }
+            // The daily admin-log read's sweep OFF for the suite too: tests that want it call `AdminLogPoller.runDue` themselves.
+            registry.add("licencereclaim.admin-log-poll.sweep-interval-ms") { "86400000" }
             // Startup list-price seeding OFF for the suite. Two reasons, both about honesty of
             // test results rather than convenience: this base class truncates every table after
             // each test, so seeded rows would exist for some tests and not others depending on

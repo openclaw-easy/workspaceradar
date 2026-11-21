@@ -295,6 +295,9 @@ class BriefingComposer(
         )
     }
 
+    /** The footer's links for an email that is not a briefing (the same-day alert, admin-log poll spec §4.3). */
+    fun emailLinks(tenantId: UUID, recipient: String): BriefingEmail.Links = links(tenantId, recipient.trim().lowercase())
+
     /** The link in the body and in the `List-Unsubscribe` header; the token is deterministic, so both agree. */
     fun unsubscribeUrl(tenantId: UUID, recipient: String): String =
         props.appBaseUrl.trimEnd('/') + "/agent/unsubscribe?t=" +

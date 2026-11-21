@@ -10,7 +10,7 @@ This file is the **current state**. What happened each day, and why, is in
 
 ## 0. Where it stands
 
-**2026-11-21: token log merged to master and deployed 2026-11-21 (9352ac9), behind `TOKEN_LOG_ENABLED` (off)** (research
+**2026-11-21: token log merged to master and deployed 2026-11-21 (9352ac9), `TOKEN_LOG_ENABLED` ON in production since 2026-11-21** (live check 2026-11-21 in the APIs Explorer on the owner's tenant: `authorize`, `request` and `revoke` all answer 200 on Business Starter; `request` returns `{}` (no events), `id.time` is RFC 3339 with `uniqueQualifier` set, `app_name`, `client_id` and `client_type` present; Google's own clients such as APIs Explorer do appear under `authorize`, so watch the first live table for noise; checks 2 and 3 (actors of a request and a removal) still open) (research
 item #21; spec `docs/superpowers/specs/2026-11-21-token-log-design.md`, rulings 800 to 838 in
 `docs/decisions/2026-11-21-token-log-rulings.md`, 827 to 836 the review fix wave, FEATURES §25). Google's `token` audit log under the held, verified
 `admin.reports.audit.readonly` (`request`, `revoke`, `authorize`, 30 days): **no new scope, no consent-screen change, no Google
@@ -22,7 +22,7 @@ Migration V49 (expand-only). **No rollback SQL needed**
 local harness (`docs/E2E.md` step 16, flag on and off). **Before the flag goes on:**
 spec §8's live checks on the owner's tenant in the APIs Explorer, check 1 first (does `applicationName=token` answer on
 Business Starter); then `TOKEN_LOG_ENABLED=true` in the instance's `.env`.
-**2026-11-21: daily admin-log poll merged to master and deployed 2026-11-21 (9352ac9), behind `ADMIN_LOG_POLL_ENABLED` (off)**
+**2026-11-21: daily admin-log poll merged to master and deployed 2026-11-21 (9352ac9), `ADMIN_LOG_POLL_ENABLED` ON in production since 2026-11-21** (live check 2026-11-21: `applicationName=admin` with a one-day `startTime` answers 200; the same-day alert stays off until switched on in Settings; the inbox check with Demo User given and removed an admin role is still open)
 (research item #24; spec `docs/superpowers/specs/2026-11-21-admin-log-poll-design.md`, rulings 850 to 878 in
 `docs/decisions/2026-11-21-admin-log-poll-rulings.md`, FEATURES §26). Once a tenant-local day at 07:00, the same `admin` and `login`
 names a scan reads, over a short window, under the held audit scope: no new scope, no Google write. Security's "Since this scan"
@@ -77,6 +77,7 @@ checked through its endpoint and the Vitest suite, not in a browser. **What stay
 the owner's:** merge after review, deploy with the flag off, then spec §9's live checks on the owner's tenant in the APIs
 Explorer, **check 1 first and as the gate** (does `applicationName=drive` answer on Business Starter, and for a Starter user's
 own file); their answers become rulings, and only then `DRIVE_SHARING_ENABLED=true` in the instance's `.env`.
+**Live check 1, 2026-11-21 (partial):** `applicationName=drive` (no event name, 30 days) answers 200 on Business Starter, but `{}`: no event at all. Not yet known whether Starter logs Drive sharing or nobody shared anything; next, the owner shares a test file "anyone with the link" and the read is repeated. The flag stays off.
 **Rolling back past this release** after a scan with the flag on: the older build reads `agent_finding.kind` with
 `FindingKind.valueOf` (it throws on `DRIVE_FILES_PUBLIC` in `findings.open()`: Home, Activity, the scan hook) and
 `agent_briefing.text`'s `leads` as a map keyed by `BriefingPart` (it throws on `DRIVE_SHARING`). Before starting the older build,

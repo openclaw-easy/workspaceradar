@@ -4,8 +4,10 @@ import com.licencereclaim.dormancy.Confidence
 import com.licencereclaim.google.SettingCheckId
 import com.licencereclaim.money.Currency
 import com.licencereclaim.pricing.PriceProvenance
+import com.licencereclaim.savings.PlanType
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 
 enum class FindingKind {
@@ -188,7 +190,26 @@ data class Proposal(
     val doneDeclaredAt: Instant?,
     val holdReason: HoldReason? = null,
     val undoOfActionId: UUID? = null,
+    /** Set on an APPROVED row that runs on a date (scheduled actions spec §1, ruling 600); null for an immediate approval. */
+    val schedule: Schedule? = null,
 )
+
+/**
+ * An approval's date (scheduled actions spec §1.2–§1.4, §7): due at 06:00 on [scheduledFor] in [zone], the tenant's zone when it
+ * was scheduled (ruling 604), never run at or after [runBy] (ruling 606), under the [plan] and [renewal] it was approved for
+ * (ruling 609). [scheduledAt] is the latest date decision (ruling 613).
+ */
+data class Schedule(
+    val scheduledFor: LocalDate,
+    val zone: ZoneId,
+    val dueAt: Instant,
+    val runBy: Instant,
+    val plan: PlanType,
+    val renewal: LocalDate?,
+    val scheduledAt: Instant,
+) {
+    init { require(runBy.isAfter(dueAt)) { "a schedule's window ends after it is due" } }
+}
 
 enum class RoutineKind { WEEKLY_BRIEFING, RENEWAL_COUNTDOWN, CHANGES, MONTHLY_SAVINGS_STATEMENT }
 /** How a routine came on: by the admin in the app, or with the first paid subscription. */

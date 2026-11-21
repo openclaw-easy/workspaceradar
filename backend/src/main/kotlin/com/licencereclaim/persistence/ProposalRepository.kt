@@ -8,18 +8,23 @@ import com.licencereclaim.agent.HoldReason
 import com.licencereclaim.agent.Proposal
 import com.licencereclaim.agent.ProposalCandidate
 import com.licencereclaim.agent.ProposalKind
+import com.licencereclaim.agent.ProposalRules
 import com.licencereclaim.agent.ProposalState
 import com.licencereclaim.agent.Realisable
+import com.licencereclaim.agent.Schedule
 import com.licencereclaim.agent.SubjectType
 import com.licencereclaim.money.Currency
 import com.licencereclaim.pricing.PriceProvenance
+import com.licencereclaim.savings.PlanType
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.annotation.Transactional
 import java.sql.ResultSet
 import java.sql.Timestamp
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 
 /** `agent_proposal` (spec §2.2). One PROPOSED/APPROVED row per key; a decision is made once, from PROPOSED, and only [withdrawApproval] or [returnApprovalsOfReplacedAdmin] take back an approval. */
@@ -172,6 +177,10 @@ class ProposalRepository(private val jdbc: JdbcClient) {
      * undo, which has no life as an open proposal, is skipped instead, and its action stays undoable. A RUNNING claim or an
      * unknown outcome is left: that call was made on the old grant, and the scan settles it. The caller holds the tenant lock,
      * in the transaction that swaps the credential. Returns how many.
+     *
+     * A scheduled approval loses its schedule, and one returned to PROPOSED lives 14 days from [now]: the new admin never chose
+     * that date, and its expiry was counted from the end of a window that no longer exists (scheduled actions spec §4.3, ruling
+     * 614). An approval without a schedule keeps its expiry, as before.
      */
     fun returnApprovalsOfReplacedAdmin(tenantId: UUID, newAdmin: String, now: Instant): Int =
         jdbc.sql(
@@ -180,9 +189,11 @@ class ProposalRepository(private val jdbc: JdbcClient) {
                  decided_at = case when undo_of_action_id is null then null else ?::timestamptz end,
                  decided_by = case when undo_of_action_id is null then null else decided_by end,
                  decided_via = case when undo_of_action_id is null then null else decided_via end,
-                 decline_reason = null, snoozed_until = null, hold_reason = null
+                 decline_reason = null, snoozed_until = null, hold_reason = null,
+                 expires_at = case when scheduled_for is not null then ?::timestamptz else expires_at end,
+                 $NO_SCHEDULE
                where tenant_id = ? and lower(trim(coalesce(decided_by, ''))) <> lower(trim(?)) and $EXPIRABLE_APPROVED""",
-        ).params(Timestamp.from(now), tenantId, newAdmin).update()
+        ).params(Timestamp.from(now), Timestamp.from(now.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS))), tenantId, newAdmin).update()
 
     /**
      * Hides a PROPOSED row until [until]; the state stays PROPOSED. The expiry moves to at least
@@ -228,7 +239,8 @@ class ProposalRepository(private val jdbc: JdbcClient) {
      * (files transferred, mail handled) is still to do. That review runs to its expiry instead.
      * Nor one whose call is in flight (a RUNNING claim): the finding may have resolved because of
      * that very write, and the executor ends the proposal from Google's answer. Nor one held for an
-     * unknown outcome: only [settleUnknown] ends those, and it may have deferred this one to the next scan.
+     * unknown outcome: only [settleUnknown] ends those, and it may have deferred this one to the next scan. Nor a scheduled
+     * approval: it ends only through the executor, with an evidence row ([com.licencereclaim.agent.ActionExecutor.preflightScheduled], ruling 611).
      */
     fun skipWhoseFindingResolved(tenantId: UUID, resolvedFindingIds: List<UUID>, now: Instant): Int =
         if (resolvedFindingIds.isEmpty()) 0
@@ -237,6 +249,7 @@ class ProposalRepository(private val jdbc: JdbcClient) {
                where tenant_id = ? and state in ('PROPOSED', 'APPROVED') and finding_ids && ?
                  and not (kind = 'REVIEW' and proposal_key like ?)
                  and hold_reason is distinct from 'UNKNOWN_OUTCOME'
+                 and scheduled_for is null
                  and not $IN_FLIGHT""",
         ).params(Timestamp.from(now), tenantId, resolvedFindingIds.toTypedArray(), USER_GONE_REVIEW_KEYS).update()
 
@@ -253,12 +266,16 @@ class ProposalRepository(private val jdbc: JdbcClient) {
                  and not $LICENSED_IN_SCAN and not $UNMATCHED_SKU_IN_SCAN and not $ADDON_UNREAD_IN_SCAN""",
         ).params(Timestamp.from(now), tenantId, jobId, jobId, jobId).update()
 
-    /** Open releases and suspensions on [seatIds] that the newest scan rules out: skipped, not declined, so a later scan may propose them again. */
+    /**
+     * Open releases and suspensions on [seatIds] that the newest scan rules out: skipped, not declined, so a later scan may propose them again.
+     * Never a scheduled row (ruling 611): only PROPOSED rows are touched, and a PROPOSED row has no schedule, but the guard says so.
+     */
     fun skipProposedOnSeats(tenantId: UUID, seatIds: Set<UUID>, now: Instant): Int =
         if (seatIds.isEmpty()) 0
         else jdbc.sql(
             """update agent_proposal set state = 'SKIPPED_CHANGED', decided_at = ?
-               where tenant_id = ? and state = 'PROPOSED' and kind in ('RELEASE_LICENCE', 'SUSPEND_USER') and subject_id = any(?)""",
+               where tenant_id = ? and state = 'PROPOSED' and kind in ('RELEASE_LICENCE', 'SUSPEND_USER') and subject_id = any(?)
+                 and scheduled_for is null""",
         ).params(Timestamp.from(now), tenantId, seatIds.toTypedArray()).update()
 
     /**
@@ -306,18 +323,75 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         ).params(state.name, state.name, Timestamp.from(now), tenantId, id).update() > 0
     }
 
-    /** APPROVED, not expired, and not waiting on a scan to settle an unknown outcome; oldest approval first. */
+    /**
+     * APPROVED, not expired, due (a scheduled row only from its `due_at`), and not held for a scan to settle an unknown outcome or
+     * for the admin ([HoldReason.NOT_RUN_AGAIN], ruling 612); in the order they fall due, then the order approved (scheduled
+     * actions spec §3.1). An approval without a date is due when it was approved, so their order among themselves is unchanged.
+     */
     fun pendingApprovals(tenantId: UUID, now: Instant): List<Proposal> =
         jdbc.sql(
-            """$SELECT where tenant_id = ? and state = 'APPROVED' and expires_at > ?
-               and (hold_reason is null or hold_reason <> 'UNKNOWN_OUTCOME') order by decided_at, id""",
-        ).params(tenantId, Timestamp.from(now)).query { rs, _ -> map(rs) }.list()
+            """$SELECT where tenant_id = ? and $PENDING order by coalesce(due_at, decided_at), decided_at, id""",
+        ).params(tenantId, Timestamp.from(now), Timestamp.from(now)).query { rs, _ -> map(rs) }.list()
 
+    /** The tenants with a row [pendingApprovals] lists: the same condition, so the two never disagree. */
     fun tenantsWithPendingApprovals(now: Instant): List<UUID> =
+        jdbc.sql("select distinct tenant_id from agent_proposal where $PENDING")
+            .params(Timestamp.from(now), Timestamp.from(now)).query { rs, _ -> rs.getObject("tenant_id", UUID::class.java) }.list()
+
+    /**
+     * An approval with a date (scheduled actions spec §1): PROPOSED becomes APPROVED, decided at [now], with [s] and its expiry
+     * [expiresAt], in one statement. False when it is not this tenant's PROPOSED row unexpired at [now].
+     */
+    fun approveScheduled(tenantId: UUID, id: UUID, by: String?, via: DecisionChannel, now: Instant, s: Schedule, expiresAt: Instant): Boolean =
         jdbc.sql(
-            """select distinct tenant_id from agent_proposal where state = 'APPROVED' and expires_at > ?
-               and (hold_reason is null or hold_reason <> 'UNKNOWN_OUTCOME')""",
-        ).param(Timestamp.from(now)).query { rs, _ -> rs.getObject("tenant_id", UUID::class.java) }.list()
+            """update agent_proposal set state = 'APPROVED', decided_at = ?, decided_by = ?, decided_via = ?, decline_reason = null, snoozed_until = null,
+                 hold_reason = null, expires_at = ?, $SET_SCHEDULE
+               where tenant_id = ? and id = ? and state = 'PROPOSED' and expires_at > ?""",
+        ).params(
+            Timestamp.from(now), by, via.name, Timestamp.from(expiresAt), *scheduleParams(s),
+            tenantId, id, Timestamp.from(now),
+        ).update() > 0
+
+    /**
+     * A new date for a scheduled approval that is only waiting, or none ([s] null: Run now), with its new expiry (spec §4.1). Only a
+     * row that already has a schedule (ruling 618) and has not expired at [now]; never one with a call in flight or an unknown
+     * outcome. Every hold goes: the claim judges the row again when it is due (ruling 624). `decided_*` stay the first
+     * approval's (ruling 613). The caller holds the tenant lock, as the claim does, so one of the two wins whole.
+     */
+    fun reschedule(tenantId: UUID, id: UUID, s: Schedule?, expiresAt: Instant, now: Instant): Boolean =
+        jdbc.sql(
+            """update agent_proposal p set hold_reason = null, expires_at = ?, ${if (s == null) NO_SCHEDULE else SET_SCHEDULE}
+               where tenant_id = ? and id = ? and scheduled_for is not null and expires_at > ? and $EXPIRABLE_APPROVED""",
+        ).params(
+            *(listOf<Any?>(Timestamp.from(expiresAt)) + (s?.let { scheduleParams(it).toList() } ?: emptyList()) + listOf(tenantId, id, Timestamp.from(now))).toTypedArray(),
+        ).update() > 0
+
+    /** Every scheduled approval that is only waiting (held or not), soonest first: what a scan judges again before its date (spec §3.3). */
+    fun scheduledWaiting(tenantId: UUID): List<Proposal> =
+        jdbc.sql("$SELECT p where tenant_id = ? and scheduled_for is not null and $EXPIRABLE_APPROVED order by due_at, decided_at, id")
+            .param(tenantId).query { rs, _ -> map(rs) }.list()
+
+    /** APPROVED rows with a schedule, on [on] or (null) on any date: what the per-date and per-tenant caps count (spec §1.3). */
+    fun countScheduled(tenantId: UUID, on: LocalDate?): Int =
+        jdbc.sql("select count(*) from agent_proposal where tenant_id = ? and state = 'APPROVED' and scheduled_for is not null and (?::date is null or scheduled_for = ?::date)")
+            .params(tenantId, on, on).query(Int::class.java).single()
+
+    /**
+     * Holds PLAN_CHANGED every scheduled approval that is only waiting whose plan, or (on an annual plan) renewal date, is no
+     * longer [plan] / [renewal] (spec §3.4, ruling 609): the saving it was approved for would not land as approved. A row already
+     * held for the admin keeps its hold. Returns how many. The caller holds the tenant lock.
+     */
+    fun holdPlanChanged(tenantId: UUID, plan: PlanType, renewal: LocalDate?): Int =
+        jdbc.sql(
+            """update agent_proposal p set hold_reason = 'PLAN_CHANGED'
+               where tenant_id = ? and scheduled_for is not null and $EXPIRABLE_APPROVED
+                 and hold_reason is distinct from 'SCHEDULE_MISSED' and hold_reason is distinct from 'PLAN_CHANGED'
+                 and (scheduled_plan <> ? or (? = 'ANNUAL_COMMITMENT' and scheduled_renewal is distinct from ?::date))""",
+        ).params(tenantId, plan.name, plan.name, renewal).update()
+
+    private fun scheduleParams(s: Schedule): Array<Any?> = arrayOf(
+        s.scheduledFor, s.zone.id, Timestamp.from(s.dueAt), Timestamp.from(s.runBy), s.plan.name, s.renewal, Timestamp.from(s.scheduledAt),
+    )
 
     /**
      * A finished scan ([jobId], started at [scanStartedAt]) settles the approvals whose write Google never confirmed
@@ -443,6 +517,17 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         doneDeclaredAt = rs.getTimestamp("done_declared_at")?.toInstant(),
         holdReason = rs.getString("hold_reason")?.let { HoldReason.valueOf(it) },
         undoOfActionId = rs.getObject("undo_of_action_id", UUID::class.java),
+        schedule = rs.getDate("scheduled_for")?.let { date ->
+            Schedule(
+                scheduledFor = date.toLocalDate(),
+                zone = ZoneId.of(rs.getString("scheduled_zone")),
+                dueAt = rs.getTimestamp("due_at").toInstant(),
+                runBy = rs.getTimestamp("run_by").toInstant(),
+                plan = PlanType.valueOf(rs.getString("scheduled_plan")),
+                renewal = rs.getDate("scheduled_renewal")?.toLocalDate(),
+                scheduledAt = rs.getTimestamp("scheduled_at").toInstant(),
+            )
+        },
     )
 
     private companion object {
@@ -452,6 +537,16 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         const val HAS_UNKNOWN = """exists (select 1 from action_evidence a where a.tenant_id = p.tenant_id and a.proposal_id = p.id and a.outcome = 'UNKNOWN_OUTCOME')"""
         /** An APPROVED row that is only waiting: not unknown-held, no RUNNING claim, no unknown action (ruling 26). */
         const val EXPIRABLE_APPROVED = """state = 'APPROVED' and hold_reason is distinct from 'UNKNOWN_OUTCOME' and not $IN_FLIGHT and not $HAS_UNKNOWN"""
+        /**
+         * What the runner runs (the two `?` are now): APPROVED, unexpired, due, and not held for a scan or the admin
+         * ([HoldReason.NOT_RUN_AGAIN], ruling 612). One string for [pendingApprovals] and [tenantsWithPendingApprovals].
+         */
+        const val PENDING = """state = 'APPROVED' and expires_at > ? and (due_at is null or due_at <= ?)
+               and (hold_reason is null or hold_reason not in ('UNKNOWN_OUTCOME', 'SCHEDULE_MISSED', 'PLAN_CHANGED'))"""
+        /** The seven schedule columns set from [scheduleParams]'s seven `?`. */
+        const val SET_SCHEDULE = """scheduled_for = ?, scheduled_zone = ?, due_at = ?, run_by = ?, scheduled_plan = ?, scheduled_renewal = ?, scheduled_at = ?"""
+        /** The seven schedule columns cleared. */
+        const val NO_SCHEDULE = """scheduled_for = null, scheduled_zone = null, due_at = null, run_by = null, scheduled_plan = null, scheduled_renewal = null, scheduled_at = null"""
         /**
          * The proposal `p` has an unknown action that finished at or after the scan's start (the one `?`): the scan
          * may not have seen it. Without such a row (none, or all finished before the scan began) the scan can settle it.
@@ -484,7 +579,8 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         const val OWN_KEYS = """select r.finding_key from agent_finding r where r.tenant_id = p.tenant_id and r.id = any(p.finding_ids)"""
         const val SELECT = """select id, tenant_id, kind, subject_type, subject_id, sku_id, proposal_key, finding_ids, monthly_minor, currency, provenance,
                               realisable, explanation, review_url, state, created_via, created_at, expires_at, decided_at, decided_by, decided_via,
-                              decline_reason, snoozed_until, done_declared_at, hold_reason, undo_of_action_id from agent_proposal"""
+                              decline_reason, snoozed_until, done_declared_at, hold_reason, undo_of_action_id,
+                              scheduled_for, scheduled_zone, due_at, run_by, scheduled_plan, scheduled_renewal, scheduled_at from agent_proposal"""
 
         /** `REVIEW|<seat>||USER_GONE` ([com.licencereclaim.agent.ProposalKey]), as a LIKE pattern. */
         const val USER_GONE_REVIEW_KEYS = "REVIEW|%|USER_GONE"

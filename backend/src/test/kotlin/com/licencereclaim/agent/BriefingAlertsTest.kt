@@ -26,7 +26,7 @@ class BriefingAlertsTest {
     @Test
     fun `a first look and a partial read say so`() {
         assertThat(BriefingTemplate.alertsLead(BriefingAlerts(alerts = 2, types = 1, firstLook = true, partial = true))).isEqualTo(
-            "In Google's alert center in the 30 days before this scan: at least 2 new alerts. Open the alert center in the Admin console for " +
+            "In Google's alert center in the 30 days before this scan: at least 2 alerts. Open the alert center in the Admin console for " +
                 "the details. Part of the alert list could not be read on this scan, so there may be more.",
         )
     }

@@ -266,6 +266,8 @@ object StubDomain {
             StubAlert("al-06", "Apps outage", "Apps outage", at(1), "CLOSED", null),
             StubAlert("al-07", "Customer takeout initiated", "Domain wide takeout", at(4), "NOT_STARTED", "HIGH", deleted = true),
             StubAlert("al-08", "Device compromised", "Mobile device management", at(40), "NOT_STARTED", "HIGH"),
+            // Ruling 923: a User Changes type no other part reports, so it is counted in the briefing and not marked.
+            StubAlert("al-09", "Users password changed", "User Changes", at(6), "NOT_STARTED", "MEDIUM"),
         )
     }
 
@@ -538,6 +540,8 @@ object StubDomain {
         @Volatile var alertsRefused: Boolean = false
         /** `scenario/alerts-disabled`: alerts.list answers 403 `SERVICE_DISABLED` (the API is off in Radar's Cloud project). */
         @Volatile var alertsDisabled: Boolean = false
+        /** `scenario/alerts-scope-denied`: alerts.list answers 403 `insufficientPermissions` though the token carries the scope (ruling 924). */
+        @Volatile var alertsScopeDenied: Boolean = false
         /** `scenario/alerts-flood`: 600 more alerts, six pages. */
         @Volatile var alertsFlood: Boolean = false
         val alertFloodList: List<StubAlert> by lazy { alertFlood(adminLogDay) }

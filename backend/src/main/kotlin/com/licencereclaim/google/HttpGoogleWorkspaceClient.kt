@@ -1492,8 +1492,11 @@ class HttpGoogleWorkspaceClient(
                 is LogPage.Failed -> {
                     val scope = page.status == 401 || (page.status == 403 && page.reasons.any { it in SCOPE_REASONS })
                     val disabled = page.status == 403 && page.reasons.any { it == SERVICE_DISABLED || it == "accessNotConfigured" }
+                    val code = "HTTP_${page.status}" + (page.reasons.firstOrNull { it in SCOPE_REASONS }?.let { ":$it" } ?: "")
                     return when {
-                        scope -> cut(AlertCenterRead.NOT_GRANTED)
+                        // Ruling 924 (review I-2): Google's own "not allowed", as the Drive and token reads store it, with its code;
+                        // never NOT_GRANTED, which is the stage's "asked nothing" alone.
+                        scope -> cut(AlertCenterRead.PERMISSION_DENIED).copy(refused = code)
                         disabled -> cut(AlertCenterRead.API_DISABLED)
                         pages == 0 && page.status == 403 -> AlertListing(
                             AlertRead.REFUSED, AlertCenterRead.REFUSED, emptyList(), 0,

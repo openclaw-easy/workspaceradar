@@ -22,11 +22,18 @@ class AlertCenterEvidenceTest {
         assertThat(root["radarAlertsOnPage"].asInt()).isEqualTo(2)
         assertThat(root["radarHasNextPage"].asBoolean()).isTrue()
         val first = root["alerts"][0]
-        assertThat(first.fieldNames().asSequence().toList()).containsExactlyInAnyOrder(
-            "alertId", "createTime", "startTime", "type", "source", "updateTime", "metadata",
+        assertThat(first.fieldNames().asSequence().toList()).describedAs("review M-4: no start, end or update time").containsExactlyInAnyOrder(
+            "alertId", "createTime", "type", "source", "metadata",
         )
         assertThat(first["metadata"].fieldNames().asSequence().toList()).containsExactlyInAnyOrder("status", "severity")
         assertThat(root["alerts"][1]["deleted"].asBoolean()).isTrue()
+    }
+
+    @Test
+    fun `review N-4 - a create time the evidence keeps is a time, never other text`() {
+        val body = AlertCenterEvidence.rebuild("""{"alerts":[{"alertId":"a1","createTime":"$CANARY_EMAIL"},{"alertId":"a2","createTime":"2026-11-20T10:00:00Z"}]}""")
+        assertThat(body).doesNotContain(CANARY_EMAIL)
+        assertThat(json.readTree(body)["alerts"][1]["createTime"].asText()).isEqualTo("2026-11-20T10:00:00Z")
     }
 
     @Test
@@ -46,7 +53,7 @@ class AlertCenterEvidenceTest {
         assertThat(alerts.map { it.alertId }).containsExactly("a1", "a3")
         assertThat(alerts[0].status).isEqualTo("IN_PROGRESS")
         assertThat(alerts[0].severity).isEqualTo("HIGH")
-        assertThat(alerts[0].endedAt).isEqualTo(Instant.parse("2026-11-20T11:00:00Z"))
+        assertThat(alerts[0].createdAt).isEqualTo(Instant.parse("2026-11-20T10:00:00Z"))
         assertThat(alerts[1].status).describedAs("an undocumented status is unknown").isNull()
         assertThat(alerts[1].severity).describedAs("Google's empty severity is unknown").isNull()
         assertThat(alerts.toString()).doesNotContain(CANARY_EMAIL, CANARY_DATA)

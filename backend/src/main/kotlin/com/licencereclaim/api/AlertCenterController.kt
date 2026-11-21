@@ -32,6 +32,7 @@ class AlertCenterController(
     private val repo: AlertCenterRepository,
     private val credentials: CredentialRepository,
     private val gates: FeatureGates,
+    private val adminLogs: com.licencereclaim.persistence.AdminLogRepository,
 ) {
     @GetMapping("/api/v1/scans/{jobId}/alert-center")
     fun alertCenter(@PathVariable jobId: UUID, http: HttpServletRequest): ResponseEntity<AlertCenterDto> {
@@ -59,18 +60,22 @@ class AlertCenterController(
             AlertRead.PARTIAL -> AlertCenterState.PARTIAL
             AlertRead.REFUSED -> AlertCenterState.REFUSED
             AlertRead.NOT_READABLE -> AlertCenterState.NOT_READABLE
-            AlertRead.UNREAD -> AlertCenterState.UNREAD
+            // Ruling 924: Google said the token may not read alerts, though Radar holds the permission.
+            AlertRead.UNREAD -> if (scan.reason == AlertCenterRead.PERMISSION_DENIED) AlertCenterState.NOT_ALLOWED else AlertCenterState.UNREAD
         }
         if (state != AlertCenterState.READ && state != AlertCenterState.PARTIAL) {
+            val withCode = state == AlertCenterState.REFUSED || state == AlertCenterState.NOT_ALLOWED
             return ResponseEntity.ok(
                 AlertCenterDto(
-                    state, window.first, window.second, reason = scan.reason?.takeIf { state != AlertCenterState.REFUSED },
-                    refusedReason = scan.refused?.takeIf { state == AlertCenterState.REFUSED }, consoleUrl = AlertCenterRead.CONSOLE_URL,
+                    state, window.first, window.second, reason = scan.reason?.takeIf { !withCode },
+                    refusedReason = scan.refused?.takeIf { withCode }, consoleUrl = AlertCenterRead.CONSOLE_URL,
                 ),
             )
         }
         val alerts = repo.alerts(tenantId, jobId)
-        val groups = AlertCenterView.groups(alerts).map { g ->
+        // Ruling 923: a row is marked as said elsewhere only when this scan's audit-log read reported its type.
+        val readNames = adminLogs.scan(tenantId, jobId)?.takeIf { it.fetched }?.readEvents.orEmpty()
+        val groups = AlertCenterView.groups(alerts, readNames).map { g ->
             AlertGroupDto(g.type, g.source, g.count, g.latestAt.atZone(zone).toLocalDate(), g.severity, g.open, g.closed, g.statusUnknown, g.overlap)
         }
         return ResponseEntity.ok(

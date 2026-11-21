@@ -28,7 +28,18 @@ export const ALERTS_OFFER_BUTTON = "Allow Radar to read Google's alerts";
 // ---- whole-read states (spec §3) ----
 
 export const ALERTS_WAITING = "The scan is still running. Google's alerts appear when it finishes.";
-export const ALERTS_NEXT_SCAN = `Permission granted. ${NAME} reads Google's alerts on the next scan.`;
+// Review N-2: the grant's own notice already says "Permission granted.", so this does not repeat it.
+export const ALERTS_NEXT_SCAN = `${NAME} has the permission and reads Google's alerts on the next scan.`;
+
+/** Ruling 924 (review I-2): Radar holds the permission, but Google refused it when asked. */
+export function alertsNotAllowed(code: string | null): string {
+  const answer = code && code.trim() ? ` (Google's answer: ${code.trim()})` : "";
+  return (
+    `Google did not accept ${NAME}'s permission to read the alerts on this scan${answer}, though it was given. Allow it again. ` +
+    `If Google still refuses, it may not accept this permission from ${NAME}, and nothing is shown here. That does not mean there are no alerts.`
+  );
+}
+export const ALERTS_ALLOW_AGAIN = "Allow it again";
 export const ALERTS_UNREAD =
   "Google's alert center could not be read on this scan, so nothing is shown here. That does not mean there are no alerts.";
 export const ALERTS_NOT_READABLE =
@@ -38,7 +49,8 @@ export const ALERTS_LOAD_FAILED = "Could not load Google's alerts right now. Tha
 export function alertsRefused(reason: string | null): string {
   const answer = reason && reason.trim() ? ` (Google's answer: ${reason.trim()})` : "";
   return (
-    `Google did not let ${NAME} read the alert center${answer}. The connected admin may not have the alert center privilege. ` +
+    `Google did not let ${NAME} read the alert center${answer}. The connected admin may not have the alert center privilege, ` +
+    `or Google may not accept this permission from ${NAME}. ` +
     `${NAME} cannot say whether Google raised any alerts.`
   );
 }
@@ -57,6 +69,12 @@ export function noAlerts(start: string | null, end: string | null): string {
 
 export const ALERTS_PARTIAL =
   `Google's alert center had more alerts than ${NAME} reads in one scan, so each count is at least what is shown.`;
+/** Review M-1: a read cut short for any reason but the page cap. */
+export const ALERTS_PARTIAL_OTHER = "Part of Google's alert list could not be read on this scan, so each count is at least what is shown.";
+
+export function partialText(reason: string | null): string {
+  return reason === "PAGE_CAP" ? ALERTS_PARTIAL : ALERTS_PARTIAL_OTHER;
+}
 export const ALERTS_PARTIAL_NONE_SEEN = `Part of Google's alert list could not be read on this scan, and the part read had no alerts.`;
 
 export function summaryText(total: number, high: number, open: number, partial: boolean): string {
@@ -66,7 +84,7 @@ export function summaryText(total: number, high: number, open: number, partial: 
 }
 
 export const EDITION_NOTE =
-  "Some alert types, such as data loss prevention and your own rules, exist only on Enterprise editions, so they never appear on others.";
+  "Some alert types, such as data loss prevention and your own rules, exist only on some editions, so they never appear on others.";
 export const CONSOLE_LINK = "Open the alert center in the Admin console";
 
 export const TABLE_ALERTS = "Google's alerts by type";
@@ -108,7 +126,7 @@ export function overlapText(overlap: AlertOverlap | null): string | null {
     case "ACCOUNT_WARNING":
       return "Also under Google's account warnings, with the account.";
     case "ADMIN_CHANGE":
-      return "An admin's change. Admin changes are listed with who made them.";
+      return "Also under admin changes, with who made it.";
     default:
       return null;
   }

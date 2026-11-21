@@ -26,20 +26,41 @@ object AlertCenterRead {
 
     /** Ruling 903, verbatim: the only fields asked for. */
     const val FIELDS =
-        "nextPageToken,alerts(alertId,createTime,startTime,endTime,type,source,deleted,updateTime,metadata(status,severity))"
+        "nextPageToken,alerts(alertId,createTime,type,source,deleted,metadata(status,severity))"
 
     /** What the evidence keeps of one alert, whatever Google sent. `metadata` keeps only [METADATA_FIELDS]. */
-    val ALERT_FIELDS = listOf("alertId", "createTime", "startTime", "endTime", "type", "source", "deleted", "updateTime")
+    val ALERT_FIELDS = listOf("alertId", "createTime", "type", "source", "deleted")
     val METADATA_FIELDS = listOf("status", "severity")
 
     /** Google's documented values (AlertMetadata, fetched 2026-11-21). Anything else is kept as unknown (null). */
     val STATUSES = setOf("NOT_STARTED", "IN_PROGRESS", "CLOSED")
     val SEVERITIES = setOf("HIGH", "MEDIUM", "LOW")
 
-    /** Ruling 910: Google's account verdicts, which the login log already gives Security and the weekly (should-have #13). */
-    val ACCOUNT_WARNING_SOURCES = setOf("Google identity", "State Sponsored Attack")
-    /** Ruling 910: notices of an admin's own change, which the admin log already reports where it reads that change. */
-    val ADMIN_CHANGE_SOURCES = setOf("User Changes", "App Settings Changed")
+    /**
+     * Ruling 923 (review I-1, replacing ruling 910's sources): the alert types another part of Radar demonstrably reports, by
+     * Google's exact (source, type), each with the audit-log event names that report it. An alert counts as said elsewhere only when
+     * every one of its names was read on the same scan; any other alert (an unmapped type, or a log not read) is counted here.
+     * Types from Google's alert-types page (fetched 2026-11-21); names from [AdminLogEvents] and [com.licencereclaim.adminlog.GoogleFlagged].
+     */
+    val ACCOUNT_WARNINGS: Map<Pair<String, String>, Set<String>> = mapOf(
+        ("Google identity" to "Leaked password") to setOf("account_disabled_password_leak"),
+        ("Google identity" to "Suspicious login") to setOf("suspicious_login"),
+        ("Google identity" to "Suspicious login (less secure app)") to setOf("suspicious_login_less_secure_app"),
+        ("Google identity" to "Suspicious programmatic login") to setOf("suspicious_programmatic_login"),
+        ("Google identity" to "User suspended") to setOf("account_disabled_generic"),
+        ("Google identity" to "User suspended (spam)") to setOf("account_disabled_spamming"),
+        ("Google identity" to "User suspended (spam through relay)") to setOf("account_disabled_spamming_through_relay"),
+        ("Google identity" to "User suspended (suspicious activity)") to setOf("account_disabled_hijacked"),
+        ("State Sponsored Attack" to "Government attack warning") to setOf("gov_attack_warning"),
+    )
+
+    /** Ruling 923: the admin's own changes the admin-log part counts (`BriefingAdminLog`: grants, suspended, deleted, app settings). */
+    val ADMIN_CHANGES: Map<Pair<String, String>, Set<String>> = mapOf(
+        ("User Changes" to "User granted Admin privilege") to setOf("GRANT_ADMIN_PRIVILEGE"),
+        ("User Changes" to "User suspended (Administrator email alert)") to setOf("SUSPEND_USER"),
+        ("User Changes" to "User deleted") to setOf("DELETE_USER"),
+        ("App Settings Changed" to "Email settings changed") to setOf("CHANGE_EMAIL_SETTING", "CHANGE_GMAIL_SETTING"),
+    )
 
     /** Ruling 914: the alert center's own page in the Admin console (Google's "Use the alert center", admin.google.com/ac/ac). */
     const val CONSOLE_URL = "https://admin.google.com/ac/ac"
@@ -48,6 +69,7 @@ object AlertCenterRead {
     val ALERT_ID_SHAPE = Regex("[A-Za-z0-9._-]{1,128}")
 
     // Reason codes, the only text kept about a read that did not finish.
+    /** The scan's token did not carry `apps.alerts`, so nothing was asked (ruling 919). Never Google's answer. */
     const val NOT_GRANTED = "NOT_GRANTED"
     const val PERMISSION_DENIED = "PERMISSION_DENIED"
     const val API_DISABLED = "API_DISABLED"
@@ -60,6 +82,7 @@ object AlertCenterRead {
 
     init {
         require("data" !in ALERT_FIELDS && "assignee" !in METADATA_FIELDS && "securityInvestigationToolLink" !in ALERT_FIELDS)
+        require(ACCOUNT_WARNINGS.keys.none { it in ADMIN_CHANGES })
         require(listOf("data", "assignee", "etag", "securityInvestigationToolLink", "customerId").none { Regex("[(,]$it[,)]").containsMatchIn(FIELDS) })
     }
 }
@@ -76,9 +99,6 @@ data class GoogleAlert(
     val type: String,
     val source: String,
     val createdAt: Instant,
-    val startedAt: Instant?,
-    val endedAt: Instant?,
-    val updatedAt: Instant?,
     val status: String?,
     val severity: String?,
 )
@@ -142,7 +162,8 @@ object AlertCenterEvidence {
                 f == "type" || f == "source" -> text(v.takeIf { it.isTextual }?.asText())?.let { o.put(f, it) }
                 f == "alertId" -> v.takeIf { it.isTextual && it.asText().matches(AlertCenterRead.ALERT_ID_SHAPE) }?.let { o.put(f, it.asText()) }
                 f == "deleted" -> v.takeIf { it.isBoolean }?.let { o.put(f, it.booleanValue()) }
-                else -> v.takeIf { it.isTextual }?.asText()?.takeIf { it.length <= 40 }?.let { o.put(f, it) }
+                // Review N-4: a time only when it is one.
+                else -> v.takeIf { it.isTextual }?.asText()?.takeIf { t -> runCatching { Instant.parse(t) }.isSuccess }?.let { o.put(f, it) }
             }
         }
         val m = a["metadata"]
@@ -174,9 +195,6 @@ object AlertCenterEvidence {
                 type = text(a["type"]?.takeIf { it.isTextual }?.asText()) ?: UNKNOWN_TYPE,
                 source = text(a["source"]?.takeIf { it.isTextual }?.asText()) ?: UNKNOWN_SOURCE,
                 createdAt = created,
-                startedAt = time(a["startTime"]),
-                endedAt = time(a["endTime"]),
-                updatedAt = time(a["updateTime"]),
                 status = m?.get("status")?.takeIf { it.isTextual }?.asText()?.takeIf { it in AlertCenterRead.STATUSES },
                 severity = m?.get("severity")?.takeIf { it.isTextual }?.asText()?.takeIf { it in AlertCenterRead.SEVERITIES },
             )

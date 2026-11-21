@@ -257,7 +257,8 @@ object BriefingTemplate {
     fun alertsLead(a: BriefingAlerts): String {
         val head = a.since?.takeUnless { a.firstLook }?.let { "In Google's alert center since ${it.format(SavingsLabels.longDate)}" }
             ?: "In Google's alert center in the 30 days before this scan"
-        val count = (if (a.partial) "at least " else "") + "${a.alerts} new ${if (a.alerts == 1) "alert" else "alerts"}" +
+        // Review N-7: a first look counts the window, so it says "alerts", not "new alerts".
+        val count = (if (a.partial) "at least " else "") + "${a.alerts} ${if (a.firstLook) "" else "new "}${if (a.alerts == 1) "alert" else "alerts"}" +
             (if (a.types > 1) " of ${a.types} types" else "")
         val high = a.high.takeIf { it > 0 }?.let { ", $it of high severity" }.orEmpty()
         return "$head: $count$high. Open the alert center in the Admin console for the details." + (if (a.partial) " $ALERTS_PARTIAL" else "")

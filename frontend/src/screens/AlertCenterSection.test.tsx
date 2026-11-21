@@ -63,7 +63,7 @@ describe("AlertCenterSection", () => {
     await show();
     expect(screen.getByText("From 22 October 2026 to 21 November 2026, the day of this scan.")).toBeVisible();
     expect(screen.getByText("Google's alert center has no alerts for your domain from 22 October 2026 to 21 November 2026.")).toBeVisible();
-    expect(screen.getByText(/exist only on Enterprise editions/)).toBeVisible();
+    expect(screen.getByText(/exist only on some editions/)).toBeVisible();
     expect(screen.getByRole("link", { name: "Open the alert center in the Admin console" })).toHaveAttribute("href", "https://admin.google.com/ac/ac");
   });
 
@@ -87,16 +87,32 @@ describe("AlertCenterSection", () => {
     expect(within(row).getAllByText("High").length).toBeGreaterThan(0);
     expect(table.getAllByText("1 open, 1 closed").length).toBeGreaterThan(0);
     expect(table.getAllByText("Not given").length).toBeGreaterThan(0);
-    expect(table.getByRole("rowheader", { name: /^User granted Admin privilege/ })).toHaveTextContent("An admin's change.");
+    expect(table.getByRole("rowheader", { name: /^User granted Admin privilege/ })).toHaveTextContent("Also under admin changes, with who made it.");
     expect(table.getAllByText("11 November 2026").length).toBeGreaterThan(0);
   });
 
-  it("PARTIAL says at least, never no alerts", async () => {
-    route(() => json(200, dto({ state: "PARTIAL", partial: true, total: 2, groups: [group()] })));
+  it("PARTIAL at the page cap says at least, never no alerts", async () => {
+    route(() => json(200, dto({ state: "PARTIAL", partial: true, reason: "PAGE_CAP", total: 2, groups: [group()] })));
     await show();
     expect(screen.getByText(/had more alerts than Radar reads in one scan/)).toBeVisible();
     expect(screen.getByText("At least 2 alerts.")).toBeVisible();
     expect(screen.getAllByText("at least 2").length).toBeGreaterThan(0);
+  });
+
+  it("PARTIAL for any other reason does not claim there were too many (review M-1)", async () => {
+    route(() => json(200, dto({ state: "PARTIAL", partial: true, reason: "TIME_BUDGET", total: 2, groups: [group()] })));
+    await show();
+    expect(screen.getByText("Part of Google's alert list could not be read on this scan, so each count is at least what is shown.")).toBeVisible();
+    expect(screen.queryByText(/had more alerts than/)).toBeNull();
+  });
+
+  it("NOT_ALLOWED says Google refused the permission, with its code, and offers it again (ruling 924)", async () => {
+    route(() => json(200, dto({ state: "NOT_ALLOWED", refusedReason: "HTTP_403:insufficientPermissions" })));
+    await show();
+    expect(screen.getByText(/Google did not accept Radar's permission to read the alerts on this scan \(Google's answer: HTTP_403:insufficientPermissions\)/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Allow it again" })).toHaveAttribute("href", "/oauth2/grant?feature=ALERT_CENTER&return=%2Fsecurity%3Fgrant%3DALERT_CENTER%23google-alerts");
+    expect(screen.queryByText(/has no alerts/)).toBeNull();
+    expect(screen.queryByText(/next scan/)).toBeNull();
   });
 
   it.each([
@@ -104,7 +120,7 @@ describe("AlertCenterSection", () => {
     ["UNREAD", { reason: "API_DISABLED" }, /could not be read on this scan.*does not mean there are no alerts/],
     ["NOT_READABLE", {}, /did not offer its alert list.*does not mean there are no alerts/],
     ["WAITING", {}, /still running/],
-    ["NEXT_SCAN", {}, /Permission granted\. Radar reads Google's alerts on the next scan\./],
+    ["NEXT_SCAN", {}, /Radar has the permission and reads Google's alerts on the next scan\./],
     ["SOMETHING_NEW", {}, /could not be read on this scan/],
   ] as const)("%s says what it is, never no alerts", async (state, extra, words) => {
     route(() => json(200, dto({ state: state as AlertCenterDto["state"], ...extra })));

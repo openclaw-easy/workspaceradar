@@ -137,18 +137,20 @@ class HttpGoogleWorkspaceClientAlertTest {
     }
 
     @Test
-    fun `a token without the scope is not granted, not a refusal`() {
+    fun `Google saying the token may not read alerts is permission denied with its code, never the stage's not granted (ruling 924)`() {
         answer(error(403, "insufficientPermissions"))
         val listing = read()
         assertThat(listing.read).isEqualTo(AlertRead.UNREAD)
-        assertThat(listing.reason).isEqualTo(AlertCenterRead.NOT_GRANTED)
-        assertThat(listing.refused).isNull()
+        assertThat(listing.reason).isEqualTo(AlertCenterRead.PERMISSION_DENIED)
+        assertThat(listing.refused).isEqualTo("HTTP_403:insufficientPermissions")
     }
 
     @Test
-    fun `a 401 is not granted`() {
+    fun `a 401 is permission denied, with its status`() {
         answer(json(401, """{"error":{"code":401,"status":"UNAUTHENTICATED"}}"""))
-        assertThat(read().reason).isEqualTo(AlertCenterRead.NOT_GRANTED)
+        val listing = read()
+        assertThat(listing.reason to listing.refused).isEqualTo(AlertCenterRead.PERMISSION_DENIED to "HTTP_401")
+        assertThat(listing.reason).isNotEqualTo(AlertCenterRead.NOT_GRANTED)
     }
 
     @Test

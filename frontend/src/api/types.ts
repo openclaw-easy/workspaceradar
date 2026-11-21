@@ -1865,9 +1865,10 @@ export interface AgentSettingsUpdateDto {
 
 /**
  * alertcenter/AlertCenterView.kt: `enum class AlertCenterState` (alert center spec §3). OFF: the flag is off; OFFER: the permission
- * is not held; NEXT_SCAN: held, but this scan began without it.
+ * is not held; NEXT_SCAN: held, but this scan began without it; NOT_ALLOWED: held, and Google refused it on this scan (ruling 924).
  */
-export type AlertCenterState = "OFF" | "WAITING" | "OFFER" | "NEXT_SCAN" | "READ" | "PARTIAL" | "REFUSED" | "NOT_READABLE" | "UNREAD";
+export type AlertCenterState =
+  | "OFF" | "WAITING" | "OFFER" | "NEXT_SCAN" | "NOT_ALLOWED" | "READ" | "PARTIAL" | "REFUSED" | "NOT_READABLE" | "UNREAD";
 
 /** Ruling 910: the alert type is said elsewhere too. */
 export type AlertOverlap = "ACCOUNT_WARNING" | "ADMIN_CHANGE";

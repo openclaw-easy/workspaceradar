@@ -785,6 +785,8 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         val oldest = minOf(now, real).minus(30, ChronoUnit.DAYS).minus(1, ChronoUnit.MINUTES)
         val newest = maxOf(now, real).minus(29, ChronoUnit.DAYS)
         if (start.isBefore(oldest) || start.isAfter(newest)) unrecognised(req, "createTime $start is not the alert read's 30-day window")
+        if (state.alertsScopeDenied) throw Refused(403, mapOf("error" to mapOf("code" to 403, "message" to "Request had insufficient authentication scopes.", "status" to "PERMISSION_DENIED",
+            "errors" to listOf(mapOf("message" to "Insufficient Permission", "domain" to "global", "reason" to "insufficientPermissions")))))
         if (state.alertsRefused) throw Refused(403, mapOf("error" to mapOf("code" to 403, "message" to "The caller does not have permission", "status" to "PERMISSION_DENIED",
             "errors" to listOf(mapOf("message" to "Not Authorized to access this resource/api", "domain" to "global", "reason" to "forbidden")))))
         if (state.alertsDisabled) throw Refused(403, mapOf("error" to mapOf("code" to 403, "message" to "Google Workspace Alert Center API has not been used in project 1 before or it is disabled.", "status" to "PERMISSION_DENIED",
@@ -1073,6 +1075,7 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             method == "POST" && path == "/__stub/scenario/drive-unknown-event" -> { state.driveUnknown = true; state.label += ", one Drive event name refused"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/alerts-refused" -> { state.alertsRefused = true; state.label += ", alert center refused"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/alerts-disabled" -> { state.alertsDisabled = true; state.label += ", Alert Center API disabled"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/alerts-scope-denied" -> { state.alertsScopeDenied = true; state.label += ", alerts scope refused by Google"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/alerts-flood" -> { state.alertsFlood = true; state.label += ", alert flood"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/token-refused" -> { state.tokenRefused = true; state.label += ", token log refused"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/token-flood" -> { state.tokenFlood = true; state.label += ", token log grants flood"; mapOf("scenario" to state.label) }
@@ -1119,7 +1122,7 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         const val ALERT_CENTER = "alertcenter.googleapis.com"
         const val ALERTS_SCOPE = "https://www.googleapis.com/auth/apps.alerts"
         /** Alert center spec §2, verbatim: what the alert read must ask for, and nothing beyond. */
-        const val ALERT_FIELDS = "nextPageToken,alerts(alertId,createTime,startTime,endTime,type,source,deleted,updateTime,metadata(status,severity))"
+        const val ALERT_FIELDS = "nextPageToken,alerts(alertId,createTime,type,source,deleted,metadata(status,severity))"
         const val GEMINI_ACTIVE = "alice"
         const val GEMINI_IDLE = "bob"
         const val FORWARDER = "bob"

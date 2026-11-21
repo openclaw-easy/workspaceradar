@@ -19,7 +19,7 @@ class AlertCenterOffTest : ApiTestBase() {
         assertThat(dto["groups"]).isEmpty()
         assertThat(dto["consoleUrl"].isNull).isTrue()
         val session = objectMapper.readTree(mockMvc.get("/api/v1/session") { signedIn(t) }.andReturn().response.contentAsString)
-        assertThat(session["alertCenterEnabled"].asBoolean()).isFalse()
+        assertThat(session.has("alertCenterEnabled")).describedAs("no new key with the flag off (review M-5)").isFalse()
         mockMvc.get("/oauth2/grant?feature=ALERT_CENTER&return=/security") { signedIn(t) }.andExpect { status { isNotFound() } }
         listOf("alert_center_scan", "alert_center_alert").forEach { table ->
             assertThat(jdbc.sql("select count(*) from $table where tenant_id = ?").param(t).query(Int::class.java).single()).describedAs(table).isZero()

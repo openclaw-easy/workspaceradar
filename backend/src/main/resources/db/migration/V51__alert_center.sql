@@ -1,6 +1,6 @@
 -- Alert center spec (2026-11-21) §4. Expand-only: two new tables. Disconnect removes them with the tenant; each follows its scan
 -- (retention prunes scan_job, a failed scan's rows are cleared). No alert's data, no address and no Google message is ever stored
--- here (ruling 908): per alert, Google's id, its type and source, three dates, its status and severity; per scan, the read's state.
+-- here (ruling 908): per alert, Google's id, its type and source, when it was created, its status and severity; per scan, the read's state.
 
 -- One row per scan whose alert read ran. read_state: READ, PARTIAL (cut short: every count "at least"), UNREAD (not granted, a
 -- failure, or the stage threw), NOT_READABLE (400/404 on the first page), REFUSED (403 on the first page).
@@ -26,8 +26,8 @@ create table alert_center_scan (
 create index alert_center_scan_tenant_idx on alert_center_scan (tenant_id);
 
 -- One row per alert the read saw, at most 500 a scan (5 pages of 100). alert_id: Google's opaque id (ruling 909), kept to tell a
--- new alert from one already seen. type, source: Google's names, at most 100 characters, any address masked. status, severity:
--- only Google's documented values, else null ("not given").
+-- new alert from one an earlier read already saw (ruling 925). type, source: Google's names, at most 100 characters, any address
+-- masked. created_at: Google's createTime. status, severity: only Google's documented values, else null ("not given").
 create table alert_center_alert (
     tenant_id    uuid        not null references tenant(id) on delete cascade,
     scan_job_id  uuid        not null,
@@ -35,8 +35,6 @@ create table alert_center_alert (
     type         text        not null,
     source       text        not null,
     created_at   timestamptz not null,
-    started_at   timestamptz,
-    ended_at     timestamptz,
     status       text,
     severity     text,
     constraint alert_center_alert_key unique (tenant_id, scan_job_id, alert_id),

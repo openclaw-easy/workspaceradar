@@ -14,6 +14,8 @@ enum class AlertCenterState {
     OFFER,
     /** Held now, but this scan's token did not carry it: the next scan reads it (ruling 919). */
     NEXT_SCAN,
+    /** Held, asked, and Google answered that the token may not read alerts (ruling 924): the section offers the grant again. */
+    NOT_ALLOWED,
     READ,
     PARTIAL,
     REFUSED,
@@ -21,7 +23,7 @@ enum class AlertCenterState {
     UNREAD,
 }
 
-/** Ruling 910: why an alert type is said elsewhere too. */
+/** Rulings 910, 923: why an alert type is said elsewhere too, on this scan. */
 enum class AlertOverlap {
     /** Google's account verdicts, also under "Google's account warnings" from the login log (should-have #13). */
     ACCOUNT_WARNING,
@@ -49,14 +51,19 @@ data class AlertGroup(
 object AlertCenterView {
     private val SEVERITY_RANK = mapOf("HIGH" to 3, "MEDIUM" to 2, "LOW" to 1)
 
-    fun overlap(source: String): AlertOverlap? = when (source) {
-        in AlertCenterRead.ACCOUNT_WARNING_SOURCES -> AlertOverlap.ACCOUNT_WARNING
-        in AlertCenterRead.ADMIN_CHANGE_SOURCES -> AlertOverlap.ADMIN_CHANGE
-        else -> null
+    /**
+     * Ruling 923: where else this scan says [type] of [source]: only a mapped type, and only when every audit-log name that reports it
+     * is among [readNames] (what this scan's admin and login reads read). Otherwise null: the alert is counted here.
+     */
+    fun overlap(source: String, type: String, readNames: Set<String>): AlertOverlap? {
+        val key = source to type
+        AlertCenterRead.ACCOUNT_WARNINGS[key]?.let { if (readNames.containsAll(it)) return AlertOverlap.ACCOUNT_WARNING }
+        AlertCenterRead.ADMIN_CHANGES[key]?.let { if (readNames.containsAll(it)) return AlertOverlap.ADMIN_CHANGE }
+        return null
     }
 
     /** Spec §5.1: one row per type and source, the highest severity first, then the most alerts, then the most recent. */
-    fun groups(alerts: List<AlertRow>): List<AlertGroup> =
+    fun groups(alerts: List<AlertRow>, readNames: Set<String>): List<AlertGroup> =
         alerts.groupBy { it.type to it.source }.map { (key, rows) ->
             AlertGroup(
                 type = key.first, source = key.second, count = rows.size, latestAt = rows.maxOf { it.createdAt },
@@ -64,14 +71,16 @@ object AlertCenterView {
                 open = rows.count { it.status == "NOT_STARTED" || it.status == "IN_PROGRESS" },
                 closed = rows.count { it.status == "CLOSED" },
                 statusUnknown = rows.count { it.status == null },
-                overlap = overlap(key.second),
+                overlap = overlap(key.second, key.first, readNames),
             )
         }.sortedWith(
             compareByDescending<AlertGroup> { SEVERITY_RANK[it.severity] ?: 0 }.thenByDescending { it.count }
                 .thenByDescending { it.latestAt }.thenBy { it.type.lowercase() },
         )
 
-    /** Ruling 910: the alerts the briefing and Home count, those no other part already says. */
-    fun ownNews(alerts: List<AlertRow>, since: Instant?): List<AlertRow> =
-        alerts.filter { overlap(it.source) == null && (since == null || it.createdAt.isAfter(since)) }
+    /**
+     * Rulings 923, 925: the alerts the briefing and Home count: new ([isNew]) and not said by another part on this scan.
+     */
+    fun ownNews(alerts: List<AlertRow>, readNames: Set<String>, isNew: (AlertRow) -> Boolean): List<AlertRow> =
+        alerts.filter { overlap(it.source, it.type, readNames) == null && isNew(it) }
 }

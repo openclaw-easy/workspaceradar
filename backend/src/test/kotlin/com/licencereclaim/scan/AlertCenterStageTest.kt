@@ -53,7 +53,7 @@ class AlertCenterStageTest : ApiTestBase() {
     private fun stage(on: Boolean = true, preview: String = "") = AlertCenterStage(repo, gates(on, preview), credentials, Clock.fixed(now, ZoneOffset.UTC))
 
     private fun alert(id: String, daysAgo: Long, type: String = "Suspicious device activity", source: String = "Mobile device management", severity: String? = "MEDIUM") =
-        GoogleAlert(id, type, source, now.minus(daysAgo, ChronoUnit.DAYS), null, null, null, "NOT_STARTED", severity)
+        GoogleAlert(id, type, source, now.minus(daysAgo, ChronoUnit.DAYS), "NOT_STARTED", severity)
 
     private class AlertsOnly(private val listing: AlertListing) : GoogleWorkspaceClient by FixtureDomain.client {
         val calls = AtomicInteger()

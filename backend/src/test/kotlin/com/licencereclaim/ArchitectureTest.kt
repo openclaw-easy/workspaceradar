@@ -401,18 +401,18 @@ class ArchitectureTest {
         assertThat(flagRead.containsMatchIn(gates.single().readText())).describedAs("the rule matches the gate's own read").isTrue()
         val offenders = mainSources.filter { it.name != "FeatureGates.kt" }.filter { f ->
             val text = f.readText()
-            flagRead.containsMatchIn(text) || "security-reads." in text || "drive-sharing." in text
+            flagRead.containsMatchIn(text) || "security-reads." in text || "drive-sharing." in text || "alert-center." in text
         }
         assertThat(offenders.map { it.path }).describedAs("a gated flag read outside FeatureGates").isEmpty()
     }
 
     private companion object {
+        /** Ruling 902: any Alert Center path but the list: one alert by id, a `:verb`, `settings` or `feedback`. */
+        val ALERT_MUTATION = Regex("""v1beta1/alerts/|v1beta1/alerts:|v1beta1/settings|:(undelete|batchDelete|batchUndelete)\b|alerts/[^"]*/feedback""")
         /**
          * Ruling 677: a Drive API host, or a Drive scope (`drive`, `drive.readonly`, `drive.metadata`, `drive.metadata.readonly`, ...);
          * final review 7: the Drive Activity and Drive Labels hosts too.
          */
-        /** Ruling 902: any Alert Center path but the list: one alert by id, a `:verb`, `settings` or `feedback`. */
-        val ALERT_MUTATION = Regex("""v1beta1/alerts/|v1beta1/alerts:|v1beta1/settings|:(undelete|batchDelete|batchUndelete)\b|alerts/[^"]*/feedback""")
         val DRIVE_API = Regex("""googleapis\.com/drive\b|(drive|driveactivity|drivelabels)\.googleapis\.com|/auth/drive\b""")
         /** The clock type itself, not a name that merely contains it (`RoutineClock` is a pure class). */
         val CLOCK_TYPE = Regex("""\bClock\b|java\.time\.Clock""")

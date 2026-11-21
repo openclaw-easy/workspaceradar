@@ -39,6 +39,13 @@ class AlertCenterControllerTest : ApiTestBase() {
         }
     }
 
+    /** This scan's audit-log read, as the admin log stage leaves it: [names] read in full (ruling 923). */
+    private fun adminLogRead(t: UUID, j: UUID, names: Set<String>) {
+        jdbc.sql("delete from admin_log_scan where scan_job_id = ?").param(j).update()
+        jdbc.sql("insert into admin_log_scan (scan_job_id, tenant_id, fetched, window_end, read_events) values (?, ?, true, now(), ?::text[])")
+            .params(j, t, names.toTypedArray()).update()
+    }
+
     @Test
     fun `without the permission the section offers it, whatever the scan stored`() {
         val (t, j) = runFixtureScan("ac-offer")
@@ -61,6 +68,7 @@ class AlertCenterControllerTest : ApiTestBase() {
         val (t, j) = runFixtureScan("ac-read")
         grant(t)
         tenants.setTimeZone(t, java.time.ZoneId.of("Europe/Berlin"))
+        adminLogRead(t, j, setOf("account_disabled_password_leak", "GRANT_ADMIN_PRIVILEGE"))
         seed(t, j, alerts = listOf(
             Seed("a1", "Suspicious device activity", "Mobile device management", "2026-11-10T23:30:00Z", "NOT_STARTED", "MEDIUM"),
             Seed("a2", "Suspicious device activity", "Mobile device management", "2026-11-05T10:00:00Z", "CLOSED", "LOW"),
@@ -86,6 +94,40 @@ class AlertCenterControllerTest : ApiTestBase() {
         assertThat(groups[1]["latestOn"].asText()).describedAs("23:30 UTC is the next day in Berlin").isEqualTo("2026-11-11")
         assertThat(groups[2]["severity"].isNull).isTrue()
         assertThat(groups[2]["statusUnknown"].asInt()).isOne()
+    }
+
+    @Test
+    fun `ruling 923 - a type no other part reports, or one whose log was not read on this scan, is not marked as said elsewhere`() {
+        val (t, j) = runFixtureScan("ac-overlap")
+        grant(t)
+        seed(t, j, alerts = listOf(
+            Seed("a1", "Leaked password", "Google identity", "2026-11-12T10:00:00Z"),
+            Seed("a2", "Users password changed", "User Changes", "2026-11-12T10:00:00Z"),
+            Seed("a3", "Account suspension warning", "Google identity", "2026-11-12T10:00:00Z"),
+            Seed("a4", "Email settings changed", "App Settings Changed", "2026-11-12T10:00:00Z"),
+        ))
+        adminLogRead(t, j, setOf("GRANT_ADMIN_PRIVILEGE", "CHANGE_EMAIL_SETTING"))
+        val overlaps = get(t, j)["groups"].associate { it["type"].asText() to it["overlap"].takeUnless { o -> o.isNull }?.asText() }
+        assertThat(overlaps).describedAs("login log not read; password changes and suspension warnings are no other part's; email needs both names")
+            .isEqualTo(mapOf("Leaked password" to null, "Users password changed" to null, "Account suspension warning" to null, "Email settings changed" to null))
+        adminLogRead(t, j, setOf("account_disabled_password_leak", "CHANGE_EMAIL_SETTING", "CHANGE_GMAIL_SETTING"))
+        val again = get(t, j)["groups"].associate { it["type"].asText() to it["overlap"].takeUnless { o -> o.isNull }?.asText() }
+        assertThat(again["Leaked password"]).isEqualTo("ACCOUNT_WARNING")
+        assertThat(again["Email settings changed"]).isEqualTo("ADMIN_CHANGE")
+        assertThat(again["Users password changed"]).isNull()
+        assertThat(again["Account suspension warning"]).isNull()
+    }
+
+    @Test
+    fun `ruling 924 - Google refusing the token's permission says so with its code and offers the grant again`() {
+        val (t, j) = runFixtureScan("ac-denied")
+        grant(t)
+        seed(t, j, read = "UNREAD", reason = "PERMISSION_DENIED", refused = "HTTP_403:insufficientPermissions")
+        get(t, j).let {
+            assertThat(it["state"].asText()).isEqualTo("NOT_ALLOWED")
+            assertThat(it["refusedReason"].asText()).isEqualTo("HTTP_403:insufficientPermissions")
+            assertThat(it["reason"].isNull).isTrue()
+        }
     }
 
     @Test

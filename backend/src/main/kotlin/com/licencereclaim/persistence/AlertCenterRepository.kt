@@ -36,13 +36,11 @@ data class AlertRow(
     val type: String,
     val source: String,
     val createdAt: Instant,
-    val startedAt: Instant?,
-    val endedAt: Instant?,
     val status: String?,
     val severity: String?,
 ) {
     companion object {
-        fun of(a: GoogleAlert) = AlertRow(a.alertId, a.type, a.source, a.createdAt, a.startedAt, a.endedAt, a.status, a.severity)
+        fun of(a: GoogleAlert) = AlertRow(a.alertId, a.type, a.source, a.createdAt, a.status, a.severity)
     }
 }
 
@@ -70,12 +68,11 @@ class AlertCenterRepository(private val jdbc: JdbcClient, private val jdbcTempla
         val kept = alerts.mapNotNull(::clean).distinctBy { it.alertId }.take(MAX_ALERTS)
         if (kept.isEmpty()) return
         jdbcTemplate.batchUpdate(
-            """insert into alert_center_alert (tenant_id, scan_job_id, alert_id, type, source, created_at, started_at, ended_at, status, severity)
-               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            """insert into alert_center_alert (tenant_id, scan_job_id, alert_id, type, source, created_at, status, severity)
+               values (?, ?, ?, ?, ?, ?, ?, ?)""",
             kept.map { r ->
                 arrayOf<Any?>(
-                    tenantId, jobId, r.alertId, r.type, r.source, Timestamp.from(r.createdAt),
-                    r.startedAt?.let(Timestamp::from), r.endedAt?.let(Timestamp::from), r.status, r.severity,
+                    tenantId, jobId, r.alertId, r.type, r.source, Timestamp.from(r.createdAt), r.status, r.severity,
                 )
             },
         )
@@ -97,25 +94,31 @@ class AlertCenterRepository(private val jdbc: JdbcClient, private val jdbcTempla
     /** The scan's alerts, newest first, then by id (stable). */
     fun alerts(tenantId: UUID, jobId: UUID): List<AlertRow> =
         jdbc.sql(
-            """select alert_id, type, source, created_at, started_at, ended_at, status, severity
+            """select alert_id, type, source, created_at, status, severity
                from alert_center_alert where tenant_id = ? and scan_job_id = ? order by created_at desc, alert_id""",
         ).params(tenantId, jobId).query { rs, _ ->
             AlertRow(
                 rs.getString("alert_id"), rs.getString("type"), rs.getString("source"), rs.getTimestamp("created_at").toInstant(),
-                rs.getTimestamp("started_at")?.toInstant(), rs.getTimestamp("ended_at")?.toInstant(), rs.getString("status"), rs.getString("severity"),
+                rs.getString("status"), rs.getString("severity"),
             )
         }.list()
 
     /**
-     * Spec §5.2: the latest finished scan before [before] (started earlier) whose alert read was READ or PARTIAL, with its window's
-     * end: where "new since the last scan" starts. Null: Radar has not read the alerts before (a first look).
+     * Spec §5.2: the latest finished scan before [before] (started earlier) whose alert read was READ or PARTIAL: what "new since the
+     * last scan" is judged against (ruling 925). Null: Radar has not read the alerts before (a first look).
      */
-    fun previousRead(tenantId: UUID, jobId: UUID, before: Instant): Instant? =
+    fun previousRead(tenantId: UUID, jobId: UUID, before: Instant): Pair<UUID, AlertCenterScanRecord>? =
         jdbc.sql(
-            """select s.window_end from alert_center_scan s join scan_job j on j.tenant_id = s.tenant_id and j.id = s.scan_job_id
+            """select s.scan_job_id from alert_center_scan s join scan_job j on j.tenant_id = s.tenant_id and j.id = s.scan_job_id
                where s.tenant_id = ? and s.scan_job_id <> ? and s.read_state in ('READ', 'PARTIAL') and j.status in ('COMPLETE', 'PARTIAL')
                  and j.started_at < ? order by j.started_at desc limit 1""",
-        ).params(tenantId, jobId, Timestamp.from(before)).query(Timestamp::class.java).optional().map { it.toInstant() }.orElse(null)
+        ).params(tenantId, jobId, Timestamp.from(before)).query(UUID::class.java).optional().orElse(null)
+            ?.let { id -> scan(tenantId, id)?.let { id to it } }
+
+    /** Ruling 925: the ids a scan's read saw. */
+    fun alertIds(tenantId: UUID, jobId: UUID): Set<String> =
+        jdbc.sql("select alert_id from alert_center_alert where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId)
+            .query(String::class.java).set()
 
     /** Whether the latest finished scan before [before] read the alerts at all (READ or PARTIAL), for "not available this time". */
     fun previousScanRead(tenantId: UUID, jobId: UUID, before: Instant): Boolean =

@@ -24,11 +24,12 @@ import {
   ALERTS_OFFER_BUTTON,
   ALERTS_OFFER_TEXT,
   ALERTS_OFFER_WORDING,
-  ALERTS_PARTIAL,
+  ALERTS_ALLOW_AGAIN,
   ALERTS_PARTIAL_NONE_SEEN,
   ALERTS_SECTION_ID,
   ALERTS_UNREAD,
   ALERTS_WAITING,
+  alertsNotAllowed,
   alertsRefused,
   COL_COUNT,
   COL_LATEST,
@@ -41,6 +42,7 @@ import {
   latestText,
   noAlerts,
   overlapText,
+  partialText,
   severityText,
   statusText,
   summaryText,
@@ -175,6 +177,20 @@ function Body({ data }: { data: AlertCenterDto }) {
           {ALERTS_NEXT_SCAN}
         </Typography>
       );
+    case "NOT_ALLOWED":
+      return (
+        <Alert
+          severity="warning"
+          variant="outlined"
+          action={
+            <Button color="inherit" size="small" href={ALERT_CENTER_GRANT_URL}>
+              {ALERTS_ALLOW_AGAIN}
+            </Button>
+          }
+        >
+          {alertsNotAllowed(data.refusedReason)}
+        </Alert>
+      );
     case "REFUSED":
       return (
         <Alert severity="warning" variant="outlined">
@@ -216,7 +232,7 @@ function Read({ data }: { data: AlertCenterDto }) {
       )}
       {partial && data.groups.length > 0 && (
         <Alert severity="info" variant="outlined" sx={{ mb: 1.5 }}>
-          {ALERTS_PARTIAL}
+          {partialText(data.reason)}
         </Alert>
       )}
       {data.groups.length === 0 ? (

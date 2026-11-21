@@ -8,6 +8,7 @@ import {
   filterFor,
   FINDING_ORDER,
   SETTINGS_FINDING_KINDS,
+  DRIVE_FINDING_KINDS,
   findingHref,
   findingCountLabel,
   findingLabel,
@@ -57,6 +58,7 @@ const FINDING_KINDS: FindingKind[] = [
   "ADMIN_NO_PASSKEY",
   "SUPER_ADMIN_NO_RECOVERY",
   "MAIL_DNS_GAP",
+  "DRIVE_FILES_PUBLIC",
 ];
 const CHANGE_KINDS: ChangeLineKind[] = [
   "BECAME_DORMANT",
@@ -146,6 +148,16 @@ describe("agent labels", () => {
     for (const k of settings.filter((k) => k !== "ADMIN_ROLE_VIA_GROUP")) expect(findingHref(k)).toBe("/security#settings-audit");
     expect(findingHref("ADMIN_ROLE_VIA_GROUP")).toBe("/security#admin-roles");
     for (const k of settings) expect(findingLabel(k)).not.toMatch(/risk|danger|threat|alert|warning|breach|urgent/i);
+  });
+
+  it("names the Drive sharing kind in spec §6.4's words and opens Security's section (Drive sharing spec)", () => {
+    expect(findingCountLabel("DRIVE_FILES_PUBLIC", 1)).toBe("1 person with files open to anyone");
+    expect(findingCountLabel("DRIVE_FILES_PUBLIC", 3)).toBe("3 people with files open to anyone");
+    expect(findingHref("DRIVE_FILES_PUBLIC")).toBe("/security#drive-sharing");
+    expect(DRIVE_FINDING_KINDS).toEqual(["DRIVE_FILES_PUBLIC"]);
+    expect(FINDING_ORDER).toContain("DRIVE_FILES_PUBLIC");
+    expect(preferenceValueText({ kind: "IGNORE_KIND", value: "DRIVE_FILES_PUBLIC", label: "x" })).toBe("People with files open to anyone");
+    expect(findingLabel("DRIVE_FILES_PUBLIC")).not.toMatch(/risk|danger|threat|alert|warning|breach|urgent/i);
   });
 
   it("counts in the singular and the plural", () => {

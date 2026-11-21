@@ -9,6 +9,7 @@ import { Link as RouterLink } from "react-router";
 import type { ChangeLineDto, HomeDto, PlanType, WatchLineDto } from "../api/types";
 import { formatMoney } from "../format/money";
 import { changeHref, changeLabel, FINDING_ORDER, findingCountLabel, findingHref, unpricedAddOnNote, watchHref, watchLabel } from "../lib/agent";
+import { DRIVE_HREF, SEE_DRIVE } from "../lib/driveSharing";
 
 type Item = { key: string; text: string; href: string | null; after?: { label: string; href: string } };
 
@@ -78,6 +79,12 @@ export function AgentLines({ home }: { home: HomeDto }) {
   const flagged = home.flaggedLine;
   if (flagged && !home.lead?.text.includes(flagged)) {
     changes.push({ key: "FLAGGED", text: flagged, href: null, after: { label: "See Google's warnings", href: "/security" } });
+  }
+  // Drive sharing spec §6.4: the briefing's Drive lead (counts only, as the email: no name, no domain), with the way to the
+  // section; once, as above. The server sends it only with the feature on.
+  const drive = home.driveLine;
+  if (drive && !home.lead?.text.includes(drive)) {
+    changes.push({ key: "DRIVE_SHARING", text: drive, href: null, after: { label: SEE_DRIVE, href: DRIVE_HREF } });
   }
   const watch = home.watch.map((w) => ({
     key: w.kind,

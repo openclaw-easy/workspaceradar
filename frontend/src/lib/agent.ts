@@ -25,6 +25,7 @@ import type {
   RoutineKind,
 } from "../api/types";
 import { formatMoney } from "../format/money";
+import { CHIP_MANY, CHIP_ONE, DRIVE_HREF } from "./driveSharing";
 import { PAID_PLAN_NAME } from "./billing";
 import { LOCALE } from "./locale";
 import type { SeatsFilterValue } from "../screens/Seats";
@@ -55,6 +56,7 @@ export const FINDING_ORDER: FindingKind[] = [
   "SETTING_DRIVE_PUBLIC_LINKS",
   "SETTING_MARKETPLACE_ANY_APP",
   "ADMIN_ROLE_VIA_GROUP",
+  "DRIVE_FILES_PUBLIC",
   "NEW_USER",
   "USER_GONE",
 ];
@@ -71,6 +73,12 @@ export const SETTINGS_FINDING_KINDS: readonly FindingKind[] = [
   "SETTING_MARKETPLACE_ANY_APP",
   "ADMIN_ROLE_VIA_GROUP",
 ];
+
+/**
+ * Drive sharing spec §7.2: the server sends `DRIVE_FILES_PUBLIC` only with `DRIVE_SHARING_ENABLED` on (backend
+ * `FindingKind.DRIVE_KINDS`), and Settings offers it to mute only then.
+ */
+export const DRIVE_FINDING_KINDS: readonly FindingKind[] = ["DRIVE_FILES_PUBLIC"];
 
 /** What the admin is told once the server took their answer. */
 export const DECIDED_TEXT: Record<ProposalDecision, string> = {
@@ -135,6 +143,7 @@ const FINDING_LABEL: Record<FindingKind, string> = {
   SETTING_DRIVE_PUBLIC_LINKS: "settings allowing public Drive links",
   SETTING_MARKETPLACE_ANY_APP: "settings allowing any Marketplace app",
   ADMIN_ROLE_VIA_GROUP: "findings of admin roles held by groups",
+  DRIVE_FILES_PUBLIC: CHIP_MANY,
 };
 
 /** What a finding-count chip says after its count: "4 inactive seats". */
@@ -164,6 +173,7 @@ const FINDING_LABEL_ONE: Partial<Record<FindingKind, string>> = {
   SETTING_MARKETPLACE_ANY_APP: "setting allowing any Marketplace app",
   // One finding for the domain, however many groups (ruling 567): never "1 group".
   ADMIN_ROLE_VIA_GROUP: "finding of admin roles held by groups",
+  DRIVE_FILES_PUBLIC: CHIP_ONE,
 };
 
 /** A finding-count chip: "4 inactive seats", "1 inactive seat". */
@@ -299,6 +309,8 @@ export function findingHref(kind: FindingKind): string | null {
       return "/security#settings-audit";
     case "ADMIN_ROLE_VIA_GROUP":
       return "/security#admin-roles";
+    case "DRIVE_FILES_PUBLIC":
+      return DRIVE_HREF;
     default:
       return null;
   }

@@ -11,6 +11,7 @@ import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
 import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.Tenant
+import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.pricing.PriceProvenance
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
@@ -62,6 +63,8 @@ class ProposalDecisionService(
     private val credentials: CredentialRepository,
     private val clock: Clock = Clock.systemUTC(),
     private val gates: FeatureGates = FeatureGates(props),
+    /** Reads the tenant again under the lock, so a schedule snapshots the plan as it is at that moment. Absent: the caller's copy. */
+    private val tenants: TenantRepository? = null,
 ) {
     /** [snoozeDays] and [reason] are already validated by the caller. */
     fun decide(tenant: Tenant, id: UUID, decision: ProposalDecision, reason: String?, snoozeDays: Int, never: Boolean, by: String?, channel: DecisionChannel = DecisionChannel.APP): ProposalOutcome {
@@ -191,64 +194,146 @@ class ProposalDecisionService(
      * approval is stored and committed under the tenant lock first, because the run happens on
      * another thread and must find it. The gate order matters: a review or a closed proposal is
      * refused before the paid check, so a free admin sees the real reason.
+     *
+     * With [scheduledFor] it is an approval with a date (scheduled actions spec §1, §4.1): a review or an undo is refused
+     * [NOT_SCHEDULABLE] where a review is refused today (ruling 627), the date is judged after the paid check
+     * ([DATE_OUT_OF_RANGE], [SCHEDULE_FULL]), and the runner is not woken: nothing is due before the date. Without one,
+     * nothing differs from before.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    fun approve(tenant: Tenant, id: UUID, by: String?, channel: DecisionChannel = DecisionChannel.APP): ApproveOutcome {
+    fun approve(tenant: Tenant, id: UUID, by: String?, channel: DecisionChannel = DecisionChannel.APP, scheduledFor: LocalDate? = null): ApproveOutcome {
         val stored: ApproveOutcome = jobs.inTenantLock(tenant.id) {
             val p = visible(tenant, proposals.find(tenant.id, id)) ?: return@inTenantLock ApproveOutcome.NotFound
-            if (p.kind == ProposalKind.REVIEW) return@inTenantLock ApproveOutcome.Refused(NOT_APPROVABLE)
+            if (p.kind == ProposalKind.REVIEW) return@inTenantLock ApproveOutcome.Refused(if (scheduledFor != null) NOT_SCHEDULABLE else NOT_APPROVABLE)
+            if (scheduledFor != null && !ScheduleRules.schedulable(p)) return@inTenantLock ApproveOutcome.Refused(NOT_SCHEDULABLE)
             if (!props.actionsEnabled || suspensionOff(tenant, p.kind)) return@inTenantLock ApproveOutcome.Refused(ACTIONS_UNAVAILABLE)
             if (isReplaced(tenant, by)) return@inTenantLock ApproveOutcome.Refused(SIGN_IN_AGAIN)
             val now = clock.instant()
             if (p.state != ProposalState.PROPOSED) return@inTenantLock ApproveOutcome.Refused(ALREADY_DECIDED)
             if (!p.expiresAt.isAfter(now)) return@inTenantLock ApproveOutcome.Refused(EXPIRED)
             if (!entitlement.isPaid(tenant)) return@inTenantLock ApproveOutcome.PaidFeature
-            if (!proposals.decide(tenant.id, id, ProposalState.APPROVED, by, channel, null, null, now)) {
+            if (scheduledFor != null) {
+                val locked = current(tenant)
+                dateRefusal(locked, scheduledFor, now, movingFrom = null)?.let { return@inTenantLock ApproveOutcome.Refused(it) }
+                val s = ScheduleRules.schedule(scheduledFor, locked, now)
+                if (!proposals.approveScheduled(tenant.id, id, by, channel, now, s, ScheduleRules.expiresAt(s))) {
+                    return@inTenantLock ApproveOutcome.Refused(ALREADY_DECIDED)
+                }
+            } else if (!proposals.decide(tenant.id, id, ProposalState.APPROVED, by, channel, null, null, now)) {
                 return@inTenantLock ApproveOutcome.Refused(ALREADY_DECIDED)
             }
             ApproveOutcome.Approved(id, needsGrant = needsGrant(tenant, p.kind))
         }
-        if (stored is ApproveOutcome.Approved) runner.runSoon(tenant.id)
+        if (stored is ApproveOutcome.Approved && scheduledFor == null) runner.runSoon(tenant.id)
         return stored
     }
+
+    /**
+     * Spec §4.1: a new date for a scheduled approval that is only waiting, or none ([scheduledFor] null: Run now, which clears
+     * the schedule and runs it). Approve's gates (actions on, the suspension gate, not a replaced admin, paid: ruling 613), then
+     * the date against today and the plan now; a date already the row's own does not count against its own date's cap. Only a
+     * row with a schedule ([NOT_SCHEDULED], ruling 618); one with a call in flight or an unknown outcome is refused
+     * [ALREADY_DECIDED], under the lock the claim also takes.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    fun reschedule(tenant: Tenant, id: UUID, scheduledFor: LocalDate?, by: String?): ApproveOutcome {
+        val stored: ApproveOutcome = jobs.inTenantLock(tenant.id) {
+            val p = visible(tenant, proposals.find(tenant.id, id)) ?: return@inTenantLock ApproveOutcome.NotFound
+            if (!ScheduleRules.schedulable(p)) return@inTenantLock ApproveOutcome.Refused(NOT_SCHEDULABLE)
+            if (!props.actionsEnabled || suspensionOff(tenant, p.kind)) return@inTenantLock ApproveOutcome.Refused(ACTIONS_UNAVAILABLE)
+            if (isReplaced(tenant, by)) return@inTenantLock ApproveOutcome.Refused(SIGN_IN_AGAIN)
+            val now = clock.instant()
+            if (p.state != ProposalState.APPROVED) return@inTenantLock ApproveOutcome.Refused(ALREADY_DECIDED)
+            val was = p.schedule ?: return@inTenantLock ApproveOutcome.Refused(NOT_SCHEDULED)
+            if (!p.expiresAt.isAfter(now)) return@inTenantLock ApproveOutcome.Refused(EXPIRED)
+            if (!entitlement.isPaid(tenant)) return@inTenantLock ApproveOutcome.PaidFeature
+            val s = scheduledFor?.let { date ->
+                val locked = current(tenant)
+                dateRefusal(locked, date, now, movingFrom = was.scheduledFor)?.let { return@inTenantLock ApproveOutcome.Refused(it) }
+                ScheduleRules.schedule(date, locked, now)
+            }
+            val expiresAt = s?.let(ScheduleRules::expiresAt) ?: now.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS))
+            if (!proposals.reschedule(tenant.id, id, s, expiresAt, now)) return@inTenantLock ApproveOutcome.Refused(ALREADY_DECIDED)
+            ApproveOutcome.Approved(id, needsGrant = needsGrant(tenant, p.kind))
+        }
+        if (stored is ApproveOutcome.Approved && scheduledFor == null) runner.runSoon(tenant.id)
+        return stored
+    }
+
+    /**
+     * Why [date] cannot be scheduled for now (spec §1.3), or null: outside the window, or its date full, or (for a new schedule,
+     * [movingFrom] null) the tenant's waiting schedules full. A row moving from [movingFrom] already counts on that date and in
+     * the waiting total, so it is left out of both.
+     */
+    private fun dateRefusal(tenant: Tenant, date: LocalDate, now: Instant, movingFrom: LocalDate?): String? {
+        if (!ScheduleRules.window(tenant, ScheduleRules.today(tenant, now)).contains(date)) return DATE_OUT_OF_RANGE
+        val onDate = proposals.countScheduled(tenant.id, date) - (if (movingFrom == date) 1 else 0)
+        if (onDate >= ScheduleRules.MAX_PER_DATE) return SCHEDULE_FULL
+        if (movingFrom == null && proposals.countScheduled(tenant.id, null) >= ScheduleRules.MAX_WAITING) return SCHEDULE_FULL
+        return null
+    }
+
+    /** The tenant as stored now; the caller holds the tenant lock, which a plan change also takes. */
+    private fun current(tenant: Tenant): Tenant = tenants?.find(tenant.id) ?: tenant
 
     /** Ruling 542: a settings review hidden with the security reads off is not there to see, decide or approve. */
     private fun visible(tenant: Tenant, p: Proposal?): Proposal? = p?.takeUnless { SettingsVisibility.hidden(it, gates.securityReads(tenant)) }
 
-    data class ApproveAllOutcome(val approved: List<UUID>, val refused: List<Pair<UUID, String>>, val needsGrant: Boolean)
+    /** [callRefused]: the whole call was refused (a date outside the window, [DATE_OUT_OF_RANGE]) and nothing was approved. */
+    data class ApproveAllOutcome(val approved: List<UUID>, val refused: List<Pair<UUID, String>>, val needsGrant: Boolean, val callRefused: String? = null)
 
     /**
      * Spec §5.2 "Approve all releases": each id judged on its own, one paid check for all (null:
      * not paid, nothing changed). The approvals are dated a microsecond apart in the order given,
      * so the executor, which runs oldest approval first, runs them as the admin listed them.
+     *
+     * With [scheduledFor] (scheduled actions spec §6): one date for the list. Outside the window, the call is refused and nothing
+     * is approved; otherwise each id is judged as without a date, plus [NOT_SCHEDULABLE] for a review or an undo and
+     * [SCHEDULE_FULL] once the date's or the tenant's cap is reached, in list order. The runner is not woken.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    fun approveAll(tenant: Tenant, ids: List<UUID>, by: String?, channel: DecisionChannel = DecisionChannel.APP): ApproveAllOutcome? {
+    fun approveAll(tenant: Tenant, ids: List<UUID>, by: String?, channel: DecisionChannel = DecisionChannel.APP, scheduledFor: LocalDate? = null): ApproveAllOutcome? {
         if (!entitlement.isPaid(tenant)) return null
         val approved = mutableListOf<UUID>()
         val refused = mutableListOf<Pair<UUID, String>>()
         var grant = false
-        jobs.inTenantLock(tenant.id) {
+        val callRefused: String? = jobs.inTenantLock(tenant.id) inLock@{
             val now = clock.instant()
             val stale = isReplaced(tenant, by)
+            val locked = if (scheduledFor != null) current(tenant) else tenant
+            if (scheduledFor != null && !ScheduleRules.window(locked, ScheduleRules.today(locked, now)).contains(scheduledFor)) return@inLock DATE_OUT_OF_RANGE
+            val s = scheduledFor?.let { ScheduleRules.schedule(it, locked, now) }
+            var onDate = scheduledFor?.let { proposals.countScheduled(tenant.id, it) } ?: 0
+            var waiting = if (scheduledFor != null) proposals.countScheduled(tenant.id, null) else 0
             ids.distinct().forEachIndexed { i, id ->
                 val p = visible(tenant, proposals.find(tenant.id, id))
+                val at = now.plus(i.toLong(), ChronoUnit.MICROS)
                 when {
                     p == null -> refused += id to NOT_FOUND
-                    p.kind == ProposalKind.REVIEW -> refused += id to NOT_APPROVABLE
+                    p.kind == ProposalKind.REVIEW -> refused += id to (if (s != null) NOT_SCHEDULABLE else NOT_APPROVABLE)
+                    s != null && !ScheduleRules.schedulable(p) -> refused += id to NOT_SCHEDULABLE
                     !props.actionsEnabled || suspensionOff(tenant, p.kind) -> refused += id to ACTIONS_UNAVAILABLE
                     stale -> refused += id to SIGN_IN_AGAIN
                     p.state != ProposalState.PROPOSED -> refused += id to ALREADY_DECIDED
                     !p.expiresAt.isAfter(now) -> refused += id to EXPIRED
-                    proposals.decide(tenant.id, id, ProposalState.APPROVED, by, channel, null, null, now.plus(i.toLong(), ChronoUnit.MICROS)) -> {
+                    s != null && (onDate >= ScheduleRules.MAX_PER_DATE || waiting >= ScheduleRules.MAX_WAITING) -> refused += id to SCHEDULE_FULL
+                    s != null && proposals.approveScheduled(tenant.id, id, by, channel, at, s, ScheduleRules.expiresAt(s)) -> {
+                        approved += id
+                        onDate++
+                        waiting++
+                        grant = grant || needsGrant(tenant, p.kind)
+                    }
+                    s == null && proposals.decide(tenant.id, id, ProposalState.APPROVED, by, channel, null, null, at) -> {
                         approved += id
                         grant = grant || needsGrant(tenant, p.kind)
                     }
                     else -> refused += id to ALREADY_DECIDED
                 }
             }
+            null
         }
-        if (approved.isNotEmpty()) runner.runSoon(tenant.id)
+        if (callRefused != null) return ApproveAllOutcome(emptyList(), emptyList(), needsGrant = false, callRefused = callRefused)
+        if (approved.isNotEmpty() && scheduledFor == null) runner.runSoon(tenant.id)
         return ApproveAllOutcome(approved, refused, grant)
     }
 
@@ -313,5 +398,13 @@ class ProposalDecisionService(
         const val NOT_UNDOABLE = "NOT_UNDOABLE"
         const val NOT_FOUND = "NOT_FOUND"
         const val SIGN_IN_AGAIN = "SIGN_IN_AGAIN"
+        /** Scheduled actions spec §8: a date outside the window (400). */
+        const val DATE_OUT_OF_RANGE = "DATE_OUT_OF_RANGE"
+        /** The date's 50, or the tenant's 200 waiting, are taken (409). */
+        const val SCHEDULE_FULL = "SCHEDULE_FULL"
+        /** A review or an undo: only a release or a suspension runs on a date (409). */
+        const val NOT_SCHEDULABLE = "NOT_SCHEDULABLE"
+        /** A date change on an approval that has none (409, ruling 618). */
+        const val NOT_SCHEDULED = "NOT_SCHEDULED"
     }
 }

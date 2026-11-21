@@ -186,6 +186,8 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             req.method == "POST" && req.rawPath == "/token" -> { requireHost(req, OAUTH); token(req) }
             req.method == "POST" && req.rawPath == "/revoke" -> { requireHost(req, OAUTH); revoke(req) }
             req.rawPath.startsWith("/admin/directory/v1/users") -> { requireHost(req, ADMIN); directory(req, parts) }
+            req.rawPath == "/admin/directory/v1/groups" || req.rawPath.startsWith("/admin/directory/v1/groups/") -> { requireHost(req, ADMIN); groupsDirectory(req, parts) }
+            req.rawPath.startsWith("/groups/v1/groups/") -> { requireHost(req, WWW); groupSettings(req, parts) }
             req.rawPath.startsWith("/admin/directory/v1/customer/") -> { requireHost(req, ADMIN); customerDirectory(req, parts) }
             req.rawPath == "/v1/policies" -> { requireHost(req, CLOUD_IDENTITY); policies(req) }
             req.rawPath.startsWith("/admin/reports/v1/usage/") -> { requireHost(req, ADMIN); usage(req, parts) }
@@ -301,6 +303,60 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         // recovery one drops them, and `/__e2e/status`'s `recoveryValueStored` says whether either value was ever kept.
         u.recoveryEmail?.let { put("recoveryEmail", it) }
         u.recoveryPhone?.let { put("recoveryPhone", it) }
+    }
+
+    // ---- the groups audit (groups audit spec 2026-11-21 §7) ----
+
+    /** `groups.list` and `members.list`, read only: any other verb, a filter, a domain or a user key is unrecognised. */
+    private fun groupsDirectory(req: Req, parts: List<String>): Reply {
+        if (req.method != "GET") unrecognised(req, "the app reads groups and their members, it never writes them")
+        requireScope(req, com.licencereclaim.auth.OAuthScopes.GROUPS_DIRECTORY_READ)
+        if (state.groupsRefused) refusedRead()
+        val groups = state.allGroups()
+        return when {
+            parts.size == 4 -> {
+                requireQuery(req, setOf("customer", "maxResults", "fields", "pageToken"), "customer")
+                if (req.query["customer"] != "my_customer") unrecognised(req, "the app lists the whole customer's groups (customer=my_customer)")
+                val rows = groups.map { g ->
+                    mapOf("kind" to "admin#directory#group", "id" to g.id, "email" to g.email, "name" to g.name,
+                        "directMembersCount" to g.members.size.toString(), "description" to "Typed by an admin", "adminCreated" to true,
+                        "aliases" to listOf("alias-${g.email}"))
+                }
+                val (page, next) = page(req, rows, 1..200)
+                masked(req, mapOf("kind" to "admin#directory#groups", "etag" to "\"stub\"", "groups" to page).withNext(next))
+            }
+            parts.size == 6 && parts[5] == "members" -> {
+                requireQuery(req, setOf("maxResults", "fields", "pageToken"))
+                val g = groups.firstOrNull { it.id == decode(parts[4]) } ?: throw Refused(404, errorBody(404, "Resource Not Found: groupKey", "notFound"))
+                val rows = g.members.map { m ->
+                    buildMap {
+                        put("kind", "admin#directory#member"); put("etag", "\"stub-${m.id}\""); put("id", m.id); put("role", m.role)
+                        put("type", m.type); put("status", "ACTIVE"); put("delivery_settings", "ALL_MAIL")
+                        m.email?.let { put("email", it) }
+                    }
+                }
+                val (page, next) = page(req, rows, 1..200)
+                masked(req, mapOf("kind" to "admin#directory#members", "etag" to "\"stub\"", "members" to page).withNext(next))
+            }
+            else -> unrecognised(req, "no such groups route")
+        }
+    }
+
+    /** The Groups Settings API's `groups.get`, JSON only (`alt=json`), read only. */
+    private fun groupSettings(req: Req, parts: List<String>): Reply {
+        if (req.method != "GET") unrecognised(req, "the app reads group settings, it never updates or patches them")
+        if (parts.size != 4) unrecognised(req, "no such Groups Settings route")
+        requireScope(req, com.licencereclaim.auth.OAuthScopes.GROUPS_SETTINGS)
+        requireQuery(req, setOf("alt", "fields"), "alt")
+        if (req.query["alt"] != "json") unrecognised(req, "the app asks for JSON (alt=json); the API's default is Atom")
+        if (state.groupsSettingsDisabled) throw Refused(403, mapOf("error" to mapOf(
+            "code" to 403, "message" to "Groups Settings API has not been used in project 1 before or it is disabled.", "status" to "PERMISSION_DENIED",
+            "errors" to listOf(mapOf("message" to "disabled", "domain" to "usageLimits", "reason" to "accessNotConfigured")),
+        )))
+        val email = decode(parts[3])
+        val g = state.allGroups().firstOrNull { it.email == email } ?: throw Refused(404, errorBody(404, "Not Found", "notFound"))
+        val settings = g.settings ?: throw Refused(404, errorBody(404, "Not Found", "notFound"))
+        return masked(req, settings + mapOf("email" to g.email, "name" to g.name))
     }
 
     // ---- the security reads (settings audit spec §1.2, §2, §6.2) ----
@@ -1017,6 +1073,10 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             method == "POST" && path == "/__stub/scenario/token-unknown-event" -> { state.tokenUnknown = true; state.label += ", one token event name refused"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/admin-log-accepted" -> { state.adminLogRefused = false; state.label += ", admin log accepted"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/admin-log-poll" -> { state.dailyCheckEvents(clock.instant()); mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/groups-refused" -> { state.groupsRefused = true; state.label += ", groups refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/groups-settings-disabled" -> { state.groupsSettingsDisabled = true; state.label += ", Groups Settings API disabled"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/groups-flood" -> { state.groupsFlood = true; state.label += ", 260 more groups"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/groups-closed" -> { state.groupsClosed = true; state.label += ", public forum closed"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/reset" -> { state = StubDomain.State(); mapOf("scenario" to state.label) }
             else -> null
         }
@@ -1054,6 +1114,8 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         const val LICENSING = "licensing.googleapis.com"
         const val OAUTH = "oauth2.googleapis.com"
         const val CLOUD_IDENTITY = "cloudidentity.googleapis.com"
+        /** Groups audit spec §2.3: the Groups Settings API's host. */
+        const val WWW = "www.googleapis.com"
         const val GEMINI_ACTIVE = "alice"
         const val GEMINI_IDLE = "bob"
         const val FORWARDER = "bob"

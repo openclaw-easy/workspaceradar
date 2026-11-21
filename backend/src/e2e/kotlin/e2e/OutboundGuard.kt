@@ -72,6 +72,7 @@ class GoogleHostRouter(private val stubBase: String) : ClientHttpRequestIntercep
 
     companion object {
         const val HOST_HEADER = "X-E2E-Google-Host"
-        val GOOGLE_HOSTS = setOf("admin.googleapis.com", "licensing.googleapis.com", "oauth2.googleapis.com", "cloudidentity.googleapis.com")
+        // www.googleapis.com: the Groups Settings API (groups audit spec §2.3); the stub answers only its `/groups/v1/groups/` route.
+        val GOOGLE_HOSTS = setOf("admin.googleapis.com", "licensing.googleapis.com", "oauth2.googleapis.com", "cloudidentity.googleapis.com", "www.googleapis.com")
     }
 }

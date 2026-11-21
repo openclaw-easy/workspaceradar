@@ -210,6 +210,9 @@ class E2eController(
         "driveSecretStored" to driveSecretStored(),
         // Token log spec §7: must be false. The canary scope anywhere, or any address in the token tables or the token evidence.
         "tokenSecretStored" to tokenSecretStored(),
+        // Groups audit spec §7: must be false. An outside member's address or id anywhere, or any member address in the groups
+        // tables or the members evidence (only the domain's own leavers are matched, and kept as seat ids).
+        "groupsSecretStored" to groupsSecretStored(),
         "dnsQueries" to dns.queries.size,
         "dnsUnrecognised" to dns.unrecognised,
     )
@@ -268,6 +271,23 @@ class E2eController(
             "select exists (select 1 from scan_evidence where endpoint like 'activities.list token%' and (response_body::text like '%@%' or request_params::text like '%@%'))",
         ).query(Boolean::class.java).single()
         return scopeStored || addressInTables || addressInEvidence
+    }
+
+    private fun groupsSecretStored(): Boolean {
+        val tables = jdbc.sql(
+            "select table_name from information_schema.tables where table_schema = current_schema() and table_type = 'BASE TABLE'",
+        ).query(String::class.java).list()
+        val needles = (StubDomain.GROUPS_OUTSIDE_PEOPLE + StubDomain.GROUPS_OUTSIDE_IDS).map { "%$it%" }
+        val clause = needles.joinToString(" or ") { "r::text ilike ?" }
+        val outsideStored = tables.any { table ->
+            jdbc.sql("""select exists (select 1 from "${table.replace("\"", "\"\"")}" r where $clause)""").params(needles).query(Boolean::class.java).single()
+        }
+        val memberAddressInEvidence = jdbc.sql(
+            "select exists (select 1 from scan_evidence where endpoint = 'members.list' and response_body::text like '%@%')",
+        ).query(Boolean::class.java).single()
+        val memberAddressInScanRow = "groups_audit_scan" in tables &&
+            jdbc.sql("select exists (select 1 from groups_audit_scan r where r::text like '%@%')").query(Boolean::class.java).single()
+        return outsideStored || memberAddressInEvidence || memberAddressInScanRow
     }
 
     /** What reached the sender's hand, and the outbox behind it: a dropped message shows here with its reason. */

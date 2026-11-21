@@ -20,6 +20,8 @@ for the flag-off regression walk (step 13); unset or `true` it is on, anything e
 `E2E_TOKEN_LOG=false` does the same for the token log read (`licencereclaim.token-log.enabled`, step 16).
 `E2E_ADMIN_LOG_POLL=false` does the same for the daily admin-log read (`licencereclaim.admin-log-poll.enabled`, step 17). Its sweep
 waits a day in the harness: `POST /__e2e/admin-log-poll/run` runs it, then the sender, at the harness's clock.
+`E2E_DATA_TRANSFER=false` does the same for data transfers (`licencereclaim.data-transfer.enabled`, step 21). Its poll waits a day in
+the harness: `POST /__e2e/transfers/run` runs it at the harness's clock and lists every transfer row.
 The detached form logs to `backend/build/e2e/server.log`. Restart it after changing code: it runs the classes it started with.
 
 | | |
@@ -750,3 +752,46 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      outbox; no `admin-log poll` line in the log.
    - **What stays stubbed:** Google, and the mail (captured by `CapturingMailSender`, never sent). Whether Google accepts a short
      `startTime` for every name, and what a live day's read and alert look like, are the spec's §6 live checks.
+21. **Data transfers (spec 2026-11-21 data transfer).** Walk it on a fresh start (the banner says "Data transfers: on"), signed in at
+   `/__e2e/login`, after the first scan. Words are `transferCopy.ts`'s and `ProposalText.transfer`'s at the time of writing (rulings
+   1050 to 1085); a mismatch means read the code, not the doc. `POST /__stub/log/clear` before each part. Walked 2026-11-21.
+   1. **The offer.** `GET /api/v1/scans/{job}/seats`: `leaver@` and `small@` (both suspended) carry `dataTransfer: {"offer": true}`.
+      `GET /api/v1/agent/transfers/options?seatId={leaver}`: `unavailable` null, `needsGrant` true, `paid` true, 11 recipients
+      (admin, alice, bob, carol, dave, dormant1, dormant2, erin, ghost, info, newhire), no suspended or archived account, not the
+      leaver. People → Leavers → `leaver@` → Data transfer shows "Transfer files…"; the dialog's button stays disabled until a
+      colleague is chosen and "I understand this cannot be undone." is ticked.
+   2. **Refusals.** `POST /api/v1/agent/transfers` without `confirmed`: 400 `CONFIRMATION_REQUIRED`; to `small@` (suspended): 409
+      `RECIPIENT_NOT_ELIGIBLE`. Nothing reaches the stub.
+   3. **Approve without the scope.** To `alice@`, calendar ticked: 200, `transfer.status` `WAITING`, `grantUrl`
+      `/oauth2/grant?feature=DATA_TRANSFER&return=%2Fpeople%23leaver-{leaver}`; the checklist then says `holdReason`
+      `SCOPE_REQUIRED`, `offer` false; no Data Transfer request in the stub log.
+   4. **The grant runs it.** Follow the grant URL: the consent stand-in asks the connect set plus `admin.datatransfer`; allow it; back at
+      `/people?granted=1#leaver-{leaver}`. The stub log then shows, in order, the two `users.get` with
+      `fields=id,primaryEmail,suspended,archived` (the leaver `…09`, alice `…02`), `applications?maxResults=100`,
+      `transfers?oldOwnerUserId=…09&maxResults=100`, and one `POST /admin/datatransfer/v1/transfers` whose body is exactly the two ids,
+      Drive with `PRIVACY_LEVEL` `["PRIVATE","SHARED"]` and Calendar with `RELEASE_RESOURCES` `["TRUE"]`. The checklist: `REQUESTED`,
+      `googleStatus` `new`. Activity → Actions: "Asked Google to transfer the files", chip "Requested", no Undo (`undoable` false;
+      `POST …/actions/{id}/undo` 409 `NOT_UNDOABLE`); `GET /actions/{id}`: identity the leaver's read, precheck the transfer list, write
+      the insert, `moreCalls` alice's read and the applications list.
+   5. **Where it stands.** `POST /__e2e/transfers/run` at once: `tenantsRead` 0 (not due). `POST /__e2e/clock?date={today}&time={now+7
+      min}`, run: `IN_PROGRESS`, `inProgress`; clock 45 minutes on, run: `COMPLETED`, `finishedAt` set, `nextCheckAt` null; a day on,
+      run: `tenantsRead` 0, no request (a final status is not read again). Two `transfers/stub-transfer-1` reads in all. The checklist
+      offers the transfer again; `leaver@`'s release has no `transferUnfinished`.
+   6. **A lost answer** (`POST /__e2e/clock` to reset, `scenario/transfer-lost-answer`): approve `small@` to `alice@`: the insert is
+      503, the row `UNCONFIRMED`, `small@`'s release proposal has `transferUnfinished: true`, a second approval for `small@` is 409
+      `IN_PROGRESS`. Run the poll at once: nothing settles (too soon). Clock 30 minutes on, run: the transfer list is read once, the action
+      DONE `SETTLED_BY_TRANSFER_LIST`, the row `REQUESTED` with `stub-transfer-2`; no second insert.
+   7. **Refused and failed.** `scenario/transfer-refused`, approve `leaver@` to `bob@`: the action FAILED `HTTP_400`, the row `NOT_SENT`,
+      the checklist offers it again. `scenario/reset`, `scenario/transfer-fails`, approve `leaver@` to `alice@`, poll twice with the clock
+      moved: `IN_PROGRESS`, then `FAILED` with `finishedAt` set, never "Completed".
+   8. `/__e2e/status`: `outboundRefused` empty; `/__stub/log`: `unrecognised` empty; no `ERROR` line in the server log.
+   9. **The rollback SQL** against the harness database (the container whose `data_transfer` table exists): `docker exec -i <id> psql
+      -U test -d test -v ON_ERROR_STOP=1 -1 < infra/lightsail/rollback-data-transfer.sql` answers `INSERT 0 4` three times and `DELETE 4`
+      twice (four approvals walked); a second run `INSERT 0 0` and `DELETE 0`; `rollback_data_transfer_evidence` keeps 4 rows of each
+      source.
+   - **The flag off** (on its own start, `E2E_DATA_TRANSFER=false`; the banner says "Data transfers: off"): after the first scan the
+     seats page has no `dataTransfer` key; `options` and `POST /transfers` 404; `/oauth2/grant?feature=DATA_TRANSFER` 404; no
+     `transferUnfinished`; `/__e2e/transfers/run` reads nothing and lists no row; no Data Transfer request in the stub log.
+   - **What stays stubbed:** Google. Google's real status words (the stub uses `new`, `inProgress`, `completed`, `failed`, ruling 1062),
+     whether a transfer works without the licence, and the calendar's private-event cancelling are the spec's §11 live checks. The
+     dialog was checked through its endpoints and the Vitest suite, not in a browser.

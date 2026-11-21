@@ -38,6 +38,7 @@ fun main() {
     val driveSharing = driveSharingFlag()
     val tokenLog = tokenLogFlag()
     val adminLogPoll = adminLogPollFlag()
+    val dataTransfer = dataTransferFlag()
 
     requireRealBundle()
     requireGuardIsTheJvmResolver()
@@ -81,6 +82,10 @@ fun main() {
         // docs/E2E.md step 17). Off in production until the owner's live checks. Its sweep waits a day: the walk runs it by hand.
         "licencereclaim.admin-log-poll.enabled=$adminLogPoll",
         "licencereclaim.admin-log-poll.sweep-interval-ms=86400000",
+        // Data transfers (spec 2026-11-21 data transfer §9): on here unless E2E_DATA_TRANSFER=false (the flag-off walk, docs/E2E.md
+        // step 21). Off in production until the owner's live checks. Its poll waits a day: the walk runs it by hand.
+        "licencereclaim.data-transfer.enabled=$dataTransfer",
+        "agent.transfer-poll-interval-ms=86400000",
         "agent.name=Radar",
         "agent.from=radar@${StubDomain.DOMAIN}",
         // AgentProperties insists on https; links in captured mail are served with http by /__e2e/mail/{n}.html.
@@ -130,7 +135,7 @@ fun main() {
         postgres.stop()
     })
     writePid()
-    printBanner(baseUrl, stubUrl, securityReads, driveSharing, tokenLog, adminLogPoll)
+    printBanner(baseUrl, stubUrl, securityReads, driveSharing, tokenLog, adminLogPoll, dataTransfer)
     check(context.isRunning) { "the application did not start" }
 }
 
@@ -206,6 +211,13 @@ private fun driveSharingFlag(): Boolean = when (val raw = System.getenv("E2E_DRI
     else -> error("E2E_DRIVE_SHARING must be true or false, not '$raw'")
 }
 
+/** `E2E_DATA_TRANSFER`: unset or `true` turns data transfers on, `false` off; anything else refuses to start. */
+private fun dataTransferFlag(): Boolean = when (val raw = System.getenv("E2E_DATA_TRANSFER")?.trim()?.lowercase()) {
+    null, "", "true" -> true
+    "false" -> false
+    else -> error("E2E_DATA_TRANSFER must be true or false, not '$raw'")
+}
+
 /** `E2E_TOKEN_LOG`: unset or `true` turns the token log read on, `false` off; anything else refuses to start. */
 private fun tokenLogFlag(): Boolean = when (val raw = System.getenv("E2E_TOKEN_LOG")?.trim()?.lowercase()) {
     null, "", "true" -> true
@@ -220,6 +232,7 @@ private fun printBanner(
     driveSharing: Boolean,
     tokenLog: Boolean,
     adminLogPoll: Boolean,
+    dataTransfer: Boolean,
 ) {
     println(
         """
@@ -239,6 +252,7 @@ private fun printBanner(
           Drive sharing: ${if (driveSharing) "on" else "off (E2E_DRIVE_SHARING=false)"}
           Token log:     ${if (tokenLog) "on" else "off (E2E_TOKEN_LOG=false)"}
           Daily admin-log read: ${if (adminLogPoll) "on (run it: curl -X POST $baseUrl/__e2e/admin-log-poll/run)" else "off (E2E_ADMIN_LOG_POLL=false)"}
+          Data transfers: ${if (dataTransfer) "on (poll it: curl -X POST $baseUrl/__e2e/transfers/run)" else "off (E2E_DATA_TRANSFER=false)"}
           HTTP client:   ${ClientHttpRequestFactories.get(ClientHttpRequestFactorySettings.DEFAULTS).javaClass.name}
           Stop:          Ctrl-C, or scripts/e2e-server.sh stop
         ========================================================================================

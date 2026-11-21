@@ -499,6 +499,10 @@ object StubDomain {
         val tokenFloodEvents: List<StubTokenEvent> by lazy { tokenFlood(adminLogDay) }
         /** `scenario/token-unknown-event`: Google answers 400 for [TOKEN_UNKNOWN_NAME]. */
         @Volatile var tokenUnknown: Boolean = false
+        /** Data transfer spec §9: `scenario/transfer-refused` (insert 400), `transfer-lost-answer` (stored, then 503), `transfer-fails`. */
+        @Volatile var transferRefused: Boolean = false
+        @Volatile var transferLostAnswer: Boolean = false
+        @Volatile var transferFails: Boolean = false
         /** `POST /__stub/scenario/admin-log-refused`: every admin log request answers 403. */
         @Volatile var adminLogRefused: Boolean = false
         /** `POST /__stub/scenario/admin-log-flood`: `CHANGE_APPLICATION_SETTING` has six pages. */

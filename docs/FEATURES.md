@@ -564,6 +564,25 @@ Google's hijacked, password-leak and government-attack warnings. Migration V50; 
 
 ---
 
+### 27. Transfer a leaver's files — built 2026-11-21 on `data-transfer-2026-11`, not merged, off
+
+Research item #19, extending the leaver checklist (#6 of the gap analysis; admin-log spec §3). Spec
+`docs/superpowers/specs/2026-11-21-data-transfer-design.md`, rulings 1050 to 1085 in `docs/decisions/2026-11-21-data-transfer-rulings.md`.
+
+- **What:** on People → Leavers, a suspended leaver's Data transfer step offers **Transfer files…**. The dialog says what moves
+  (every file the person owns in My Drive, private and shared) and that it cannot be undone; the admin chooses an active colleague
+  (no suggestion), may add future calendar events (Google cancels private ones, said), ticks "I understand this cannot be undone."
+  and approves. The step then shows Google's own status: Waiting to start, Requested, In progress, Completed or Failed, or Unknown
+  for an answer Radar does not know; green only on Google's "completed".
+- **How:** the fourth Google write. `ActionExecutor` reads both people by Google id, the applications the domain can transfer and
+  the leaver's transfer list, then makes one `transfers.insert`; every call verbatim in `action_evidence` (V54 `more_calls`). A light
+  poll (`DataTransferPoller`, every 2 minutes) reads each transfer's status; an unknown outcome is settled from Google's transfer
+  list, never resent. No undo, no scheduling, no email approval, not a proposal card. A release of the same seat warns while the
+  transfer is not over.
+- **Flags:** `DATA_TRANSFER_ENABLED` (default off) and `DATA_TRANSFER_PREVIEW_CUSTOMER_IDS`, only with `AGENT_ACTIONS_ENABLED`. Scope
+  `admin.datatransfer`, incremental (`/oauth2/grant?feature=DATA_TRANSFER`), not yet verified by Google.
+- **E2E:** `docs/E2E.md` step 21 (`E2E_DATA_TRANSFER`).
+
 ## Around the product (not numbered features)
 
 - **Last-login comparison** (`604147a`): one dashboard line counting seats judged active on real

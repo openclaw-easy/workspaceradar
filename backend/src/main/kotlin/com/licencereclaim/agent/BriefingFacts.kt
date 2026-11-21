@@ -117,10 +117,18 @@ data class BriefingFlagged(
 }
 
 /**
- * One scheduled approval the SCHEDULED part can name: the proposal's id, its SKU's name and its date. Never an address: with
- * names in email on, the address travels beside the facts in the labels by [id], as the PROPOSE lines' do (ruling 648).
+ * One scheduled approval the SCHEDULED part can name: the proposal's id, its SKU's name, its date, its [kind] (a suspension is
+ * named as one, never as "a licence") and whether it is [held] for the admin (`SCHEDULE_MISSED`, `PLAN_CHANGED`, `NOT_PAID`), so
+ * its line says it waits for them. Never an address: with names in email on, the address travels beside the facts in the labels
+ * by [id], as the PROPOSE lines' do (ruling 648). The two later fields have defaults, so a briefing frozen before them still reads.
  */
-data class BriefingScheduledRow(val id: UUID, val skuName: String?, val on: LocalDate)
+data class BriefingScheduledRow(
+    val id: UUID,
+    val skuName: String?,
+    val on: LocalDate,
+    val kind: ProposalKind = ProposalKind.RELEASE_LICENCE,
+    val held: Boolean = false,
+)
 
 /**
  * Scheduled actions spec §5.6: what the weekly says about scheduled approvals, by the template only (never the model's,
@@ -428,7 +436,9 @@ object BriefingFactsBuilder {
             planChanged = held.count { it.holdReason == HoldReason.PLAN_CHANGED },
             notPaid = held.count { it.holdReason == HoldReason.NOT_PAID },
             allReleases = named.all { it.kind == ProposalKind.RELEASE_LICENCE },
-            rows = named.map { BriefingScheduledRow(it.id, it.skuId?.let(skuNames::get), it.schedule!!.scheduledFor) },
+            rows = named.map {
+                BriefingScheduledRow(it.id, it.skuId?.let(skuNames::get), it.schedule!!.scheduledFor, it.kind, it.holdReason in HELD_FOR_ADMIN)
+            },
         )
     }
 

@@ -380,11 +380,13 @@ object BriefingEmail {
                 if (links.namesHint) lines += Line("To approve straight from this email, turn on names in email in Settings.", links.settings, "Settings")
             }
             // Spec §5.6: one line per row only with names in email on (labels by proposal id, never in the facts); counts only otherwise.
+            // A held row says it waits for the admin; a suspension is named as one (Batch B review).
             if (part == BriefingPart.SCHEDULED && f.scheduled.rows.any { it.id in labels }) {
                 val rows = f.scheduled.rows
                 rows.take(BriefingTemplate.MAX_SCHEDULED_LINES).forEach { r ->
-                    val what = r.skuName ?: "a licence"
-                    lines += Line("${labels[r.id] ?: "an account no longer in the directory"}: $what on ${r.on.format(BriefingTemplate.SCHEDULED_DAY)}")
+                    val what = if (r.kind == ProposalKind.SUSPEND_USER) "suspension" else r.skuName ?: "a licence"
+                    val waits = if (r.held) " (waiting for you)" else ""
+                    lines += Line("${labels[r.id] ?: "an account no longer in the directory"}: $what on ${r.on.format(BriefingTemplate.SCHEDULED_DAY)}$waits")
                 }
                 if (rows.size > BriefingTemplate.MAX_SCHEDULED_LINES) lines += Line("and ${rows.size - BriefingTemplate.MAX_SCHEDULED_LINES} more", links.home, "Open the app")
             }

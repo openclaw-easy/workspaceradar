@@ -311,7 +311,8 @@ class BriefingTemplateTest {
     // ---- Scheduled actions spec §5.6: the SCHEDULED part, the template's only ----
 
     private val dec15 = LocalDate.of(2026, 12, 15)
-    private fun row(sku: String? = "Business Standard", on: LocalDate = dec15) = BriefingScheduledRow(java.util.UUID.randomUUID(), sku, on)
+    private fun row(sku: String? = "Business Standard", on: LocalDate = dec15, kind: ProposalKind = ProposalKind.RELEASE_LICENCE, held: Boolean = false) =
+        BriefingScheduledRow(java.util.UUID.randomUUID(), sku, on, kind, held)
     private fun scheduled(s: BriefingScheduled, base: BriefingFacts = BriefingFixtures.priced(PlanType.FLEXIBLE)) = base.copy(scheduled = s)
     private val emailLinks = BriefingEmail.Links("https://app.test/home", { "https://app.test/p/$it" }, "https://app.test/u", "https://app.test/s")
 
@@ -355,15 +356,53 @@ class BriefingTemplateTest {
         assertThat(BriefingTemplate.write(only).headline).isEqualTo("Scheduled releases on ${only.primaryDomain}").isNotEqualTo(BriefingTemplate.CLEAN_HEADLINE)
     }
 
+    /**
+     * Batch B review: the fixtures carry no schedule, so comparing a fixture with itself proved nothing. These literals are the
+     * pre-scheduling template's words (its diff in this branch only adds lines), so a schedule-free briefing is pinned as it was.
+     */
     @Test
-    fun `every briefing without a schedule is word for word what it was`() {
+    fun `every briefing without a schedule reads as it did before scheduling, pinned to its rendered words`() {
         for ((name, f) in cases()) {
-            val with = f.copy(scheduled = BriefingScheduled.NONE)
-            assertThat(with.parts()).describedAs(name).doesNotContain(BriefingPart.SCHEDULED)
-            assertThat(BriefingTemplate.write(with)).describedAs(name).isEqualTo(BriefingTemplate.write(f))
-            assertThat(BriefingEmail.render(with, BriefingTemplate.write(with), emptyMap(), emailLinks, "Radar", "a@example.test").text)
-                .describedAs(name).isEqualTo(BriefingEmail.render(f, BriefingTemplate.write(f), emptyMap(), emailLinks, "Radar", "a@example.test").text)
+            assertThat(f.scheduled).describedAs(name).isEqualTo(BriefingScheduled.NONE)
+            assertThat(f.parts()).describedAs(name).doesNotContain(BriefingPart.SCHEDULED)
+            val text = BriefingEmail.render(f, BriefingTemplate.write(f), emptyMap(), emailLinks, "Radar", "a@example.test").text
+            assertThat(text).describedAs(name).doesNotContain("Coming up").doesNotContain("waiting for you:").doesNotContain("(waiting for you)").doesNotContain("Scheduled releases")
         }
+        val propose = BriefingFixtures.proposeOnly()
+        assertThat(BriefingEmail.render(propose, BriefingTemplate.write(propose), emptyMap(), emailLinks, "Radar", "a@example.test").text).isEqualTo(
+            """
+            1 thing to decide
+
+            From the scan of 21 October 2026.
+
+            1 proposal is waiting for your decision. Nothing happens until you approve one in the app.
+
+            1. Release a Business Standard licence on a seat with no activity for 94 days (13.80 EUR a month, at renewal if you renew for fewer licences)
+              Review in the app: https://app.test/p/00000000-0000-0000-0000-000000000042
+
+            Open the app: https://app.test/home
+
+            — Radar
+
+            You're getting this because the weekly briefing is on for example.test.
+            I change nothing without your approval, and I log every change.
+            Settings: https://app.test/s
+            Stop these emails: https://app.test/u
+            """.trimIndent() + "\n",
+        )
+        val everything = BriefingTemplate.write(BriefingFixtures.everything(PlanType.FLEXIBLE, renewal))
+        assertThat(everything.headline).isEqualTo("916.90 EUR a month on 60 seats nobody has used in 90 days")
+        assertThat(everything.leads).containsExactlyEntriesOf(
+            linkedMapOf(
+                BriefingPart.NUMBER to "You're paying 916.90 EUR a month for 60 seats with no activity in 90 days, 1 of them you've asked me to ignore. " +
+                    "2 of them hold a licence we could not price. On the Flexible plan that saving starts the cycle after the licences are released.",
+                BriefingPart.CHANGES to "Since the scan on 14 October 2026: 2 seats became inactive, 1 seat returned to activity, 1 licence released, 1 new user, " +
+                    "1 user gone, 1 new admin role, 2 accounts started forwarding mail outside the domain.",
+                BriefingPart.PROPOSE to "2 proposals are waiting for your decision. Nothing happens until you approve one in the app.",
+                BriefingPart.WATCH to "Worth watching: 4 seats likely unused by renewal, 1 licence never used, 3 accounts without 2-step verification, " +
+                    "2 admin roles. Renewal in 40 days.",
+            ),
+        )
     }
 
     @Test
@@ -383,5 +422,21 @@ class BriefingTemplateTest {
         assertThat(BriefingEmail.render(noSku, BriefingTemplate.write(noSku), mapOf(noSku.scheduled.rows.single().id to "x@example.test"), emailLinks, "Radar", "a@example.test").text)
             .contains("x@example.test: a licence on Tuesday 15 December")
         assertThat(named.lines().filter { it.contains(": Business Standard on ") }).describedAs("never a figure in this part").hasSize(5).noneMatch { it.contains("EUR") }
+    }
+
+    @Test
+    fun `a named suspension says suspension, not a licence, and a held row says it waits for the admin`() {
+        val suspension = row(sku = null, kind = ProposalKind.SUSPEND_USER, on = dec15.plusDays(1))
+        val missed = row(held = true)
+        val due = row(on = dec15.plusDays(2))
+        val s = BriefingScheduled(dueThisWeek = 2, firstDue = dec15.plusDays(1), missed = 1, allReleases = false, rows = listOf(missed, suspension, due))
+        val f = scheduled(s, BriefingFixtures.empty())
+        val labels = mapOf(missed.id to "m@example.test", suspension.id to "s@example.test", due.id to "d@example.test")
+        val text = BriefingEmail.render(f, BriefingTemplate.write(f), labels, emailLinks, "Radar", "a@example.test").text
+        assertThat(text).contains("m@example.test: Business Standard on Tuesday 15 December (waiting for you)")
+            .contains("s@example.test: suspension on Wednesday 16 December")
+            .contains("d@example.test: Business Standard on Thursday 17 December")
+            .doesNotContain("s@example.test: a licence")
+        assertThat(text.lines().filter { it.contains("(waiting for you)") }).describedAs("only the held row").hasSize(1)
     }
 }

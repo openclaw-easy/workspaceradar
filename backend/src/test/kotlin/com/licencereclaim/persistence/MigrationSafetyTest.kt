@@ -251,7 +251,7 @@ class MigrationSafetyTest {
         return s.substring(from)
     }
 
-        private fun matchingParen(s: String, open: Int): Int? {
+    private fun matchingParen(s: String, open: Int): Int? {
         var depth = 0
         for (i in open until s.length) {
             if (s[i] == '(') depth++ else if (s[i] == ')') { depth--; if (depth == 0) return i }

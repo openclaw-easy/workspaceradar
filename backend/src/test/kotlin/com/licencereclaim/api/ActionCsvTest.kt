@@ -1,9 +1,11 @@
 package com.licencereclaim.api
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.licencereclaim.agent.ActionOutcome
 import com.licencereclaim.money.Currency
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.io.File
 import java.time.Instant
 import java.util.UUID
 
@@ -69,5 +71,12 @@ class ActionCsvTest {
         assertThat(ActionCsv.render("example.com", exported, List(3) { row() }, total = 3)).doesNotContain("truncated")
         assertThat(ActionCsv.render("example.com", exported, emptyList(), total = 0).removePrefix("\uFEFF").split("\r\n").filter { it.isNotEmpty() })
             .describedAs("no actions: the header line and the column row only").hasSize(2)
+    }
+
+    @Test
+    fun `the columns are the ones the frontend pins in its fixture, in order`() {
+        // Scheduled actions spec §5.4: "The frontend shares the column list through the existing fixture." Read, never written here.
+        val fixture = ObjectMapper().readTree(File("../frontend/src/lib/action-titles.fixture.json"))
+        assertThat(ActionCsv.COLUMNS).isEqualTo(fixture["csvColumns"].map { it.asText() })
     }
 }

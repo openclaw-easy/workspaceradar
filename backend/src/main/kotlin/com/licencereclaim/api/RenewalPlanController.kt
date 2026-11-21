@@ -179,7 +179,9 @@ class RenewalPlanController(
 
     /**
      * Spec §5.5: the date of each waiting scheduled release, by (seat, SKU), the soonest when there are two. Only the tenant's own
-     * rows; a held one still counts, since it is still the admin's date until they change it.
+     * rows; a held one still counts, since it is still the admin's date until they change it. This is the state **now**, read at
+     * the request, not as of [job]: a plan opened (or exported) for an older scan still shows today's schedules beside that scan's
+     * seats, and a release run or withdrawn since is no longer listed.
      */
     private fun scheduledReleases(tenant: Tenant): Map<Pair<UUID, String>, LocalDate> =
         proposals.scheduledWaiting(tenant.id)
@@ -188,7 +190,8 @@ class RenewalPlanController(
             .mapValues { (_, dates) -> dates.min() }
 
     private companion object {
-        // Scheduled actions spec §5.5: `scheduled_for` last, so a sheet built on the earlier file keeps its columns.
+        // Scheduled actions spec §5.5: `scheduled_for` last, so a sheet built on the earlier file keeps its columns. It is the
+        // schedule as it stands at the export, not as of the scan the rest of the row comes from.
         const val HEADER = "rank,primary_email,sku_ids,monthly_at_renewal_minor,currency,provenance," +
             "unpriced_licence_count,confidence,days_inactive,suspended,scheduled_for"
     }

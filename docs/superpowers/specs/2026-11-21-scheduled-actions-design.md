@@ -474,6 +474,17 @@ transaction control of its own and is safe to run again; `RollbackPastV47Test` r
 The cost: every waiting schedule is lost, and the admin approves again on the older build (with a date, once this release is
 back). Stated beside ruling 600 in ruling 641.
 
+**A weekly briefing queued but not sent** (Batch B review). The file changes proposals only, never `agent_message`. A weekly
+queued before step 1 and not yet sent keeps the body it was rendered with, and its frozen facts keep their `scheduled` part
+(an older build ignores the unknown field when it renders again). So it may still say "Coming up: … scheduled this week" or
+name a row for a schedule the file has just returned to a proposal. Nothing runs because of it: the line is text, and the row
+is now `PROPOSED`. A sweep sends a queued row within minutes, so this is rare. Before step 3, find any such row with
+`select id, tenant_id, created_at from agent_message where sent_at is null and routine_kind = 'WEEKLY_BRIEFING' and jsonb_array_length(coalesce(facts->'scheduled'->'rows', '[]'::jsonb)) > 0`
+(the part's rows are every row it counts, so an empty part has none).
+If one is listed and the owner prefers no stale line, the row can be deleted, so that week sends no weekly. Otherwise it is
+sent as it stands. The cost if left: one email says something is coming up that will not happen. The admin's Home shows the
+row as a proposal again.
+
 **`deploy.sh`'s automatic rollback.** When a new image does not become healthy, `deploy.sh` starts the image `.env` named
 before it. On **this release's first deploy** that image predates V47. It is safe there only because the new image never
 became healthy, so it served no request and nobody could schedule anything; but its action sweep may have run, so run step 2

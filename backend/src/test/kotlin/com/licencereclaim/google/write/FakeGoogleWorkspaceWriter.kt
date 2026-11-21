@@ -38,4 +38,22 @@ class FakeGoogleWorkspaceWriter : GoogleWorkspaceWriter {
         call("licensing.licenseAssignments.insert", "POST", mapOf("productId" to productId, "skuId" to skuId, "userId" to userEmail), Scripted(200, """{"skuId":"$skuId","userId":"$userEmail"}"""))
     override fun setSuspended(userId: String, suspended: Boolean) =
         call("directory.users.update", "PUT", mapOf("userId" to userId, "suspended" to suspended), Scripted(200, """{"id":"$userId","primaryEmail":"$userId@fixture.example","suspended":$suspended}"""))
+
+    /** A fixture seat id names its Google id; a `suspended` one is suspended. Scripted per call under `GET directory.users.get` like [getUser]. */
+    override fun getTransferParty(userId: String) =
+        call("directory.users.get", "GET", mapOf("userId" to userId), Scripted(200, """{"id":"$userId","primaryEmail":"$userId@fixture.example","suspended":${"suspended" in userId}}"""))
+    override fun listTransferApplications() =
+        call("datatransfer.applications.list", "GET", mapOf("maxResults" to 100), Scripted(200, TRANSFER_APPLICATIONS))
+    override fun listTransfers(oldOwnerUserId: String) =
+        call("datatransfer.transfers.list", "GET", mapOf("oldOwnerUserId" to oldOwnerUserId, "maxResults" to 100), Scripted(200, """{"kind":"admin#datatransfer#dataTransfersList"}"""))
+    override fun insertTransfer(oldOwnerUserId: String, newOwnerUserId: String, applications: List<com.licencereclaim.agent.DataTransferRules.TransferApplication>) =
+        call("datatransfer.transfers.insert", "POST", com.licencereclaim.agent.DataTransferRules.requestBody(oldOwnerUserId, newOwnerUserId, applications),
+            Scripted(200, """{"id":"T-$oldOwnerUserId","oldOwnerUserId":"$oldOwnerUserId","newOwnerUserId":"$newOwnerUserId","overallTransferStatusCode":"new","requestTime":"${java.time.Instant.now()}"}"""))
+    override fun getTransfer(transferId: String) =
+        call("datatransfer.transfers.get", "GET", mapOf("dataTransferId" to transferId), Scripted(200, """{"id":"$transferId","overallTransferStatusCode":"completed"}"""))
+
+    companion object {
+        /** Drive and Calendar, as `applications.list` lists them (the ids of Google's transfer parameters page). */
+        const val TRANSFER_APPLICATIONS = """{"applications":[{"id":"55656082996","name":"Drive and Docs","transferParams":[{"key":"PRIVACY_LEVEL","value":["PRIVATE","SHARED"]}]},{"id":"435070579839","name":"Calendar","transferParams":[{"key":"RELEASE_RESOURCES","value":["TRUE"]}]}]}"""
+    }
 }

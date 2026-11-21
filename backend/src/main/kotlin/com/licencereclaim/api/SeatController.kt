@@ -52,6 +52,8 @@ class SeatController(
     private val calendar: BusinessCalendar,
     private val addOns: AddOnRepository,
     private val leaverChecklists: LeaverChecklistService,
+    /** Data transfer spec §7.2: each suspended leaver's transfer. Absent (a test about something else): none is shown. */
+    private val dataTransfers: com.licencereclaim.agent.DataTransferService? = null,
 ) {
 
     /**
@@ -168,7 +170,21 @@ class SeatController(
     private fun leaversOf(tenant: com.licencereclaim.persistence.Tenant, job: com.licencereclaim.persistence.ScanJob): Pair<List<LeaverDto>, Boolean> {
         if (job.status != ScanStatus.COMPLETE && job.status != ScanStatus.PARTIAL) return emptyList<LeaverDto>() to false
         return try {
-            leaverChecklists.forScan(tenant, job).map { it.toDto() } to false
+            val views = leaverChecklists.forScan(tenant, job)
+            val transfers = dataTransfers?.takeIf { it.enabled(tenant) }
+            // Ruling 1050: offered for a suspended leaver only (a deleted user's files can no longer be transferred from here).
+            val latest = transfers?.latestForSeats(tenant, views.filter { it.entry.kind == com.licencereclaim.adminlog.LeaverKind.SUSPENDED }.map { it.entry.seatId }).orEmpty()
+            views.map { v ->
+                val dto = v.toDto()
+                if (transfers == null || v.entry.kind != com.licencereclaim.adminlog.LeaverKind.SUSPENDED) dto
+                else {
+                    val last = latest[v.entry.seatId]
+                    dto.copy(dataTransfer = com.licencereclaim.api.dto.LeaverTransferDto(
+                        offer = last == null || last.shown.final,
+                        latest = last?.toDto(DataTransferController.withdrawable(last)),
+                    ))
+                }
+            } to false
         } catch (e: Exception) {
             org.slf4j.LoggerFactory.getLogger(SeatController::class.java)
                 .warn("Leaver checklist could not be built for tenant {} scan {}: {}", tenant.id, job.id, e.javaClass.name)

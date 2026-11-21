@@ -15,7 +15,7 @@ const FIXTURE: { cases: Case[]; csvColumns: string[] } = JSON.parse(readFileSync
 describe("actionTitle, as the CSV export says it", () => {
   it("covers every kind", () => {
     expect(new Set(FIXTURE.cases.map((c) => c.kind))).toEqual(
-      new Set(["RELEASE_LICENCE", "SUSPEND_USER", "REASSIGN_LICENCE", "UNSUSPEND_USER", "REVIEW"]),
+      new Set(["RELEASE_LICENCE", "SUSPEND_USER", "REASSIGN_LICENCE", "UNSUSPEND_USER", "REVIEW", "TRANSFER_DATA"]),
     );
   });
 

@@ -1,6 +1,7 @@
 /**
  * Spec 2026-11-19 (admin log) §3: each leaver's offboarding steps as Google's admin log shows them. "Not seen" never reads as
- * "not done": every such line says what the log cannot see. Read-only (Rule 8): the links open Google's Admin console.
+ * "not done": every such line says what the log cannot see. The links open Google's Admin console. The one change made from here
+ * is a suspended leaver's file transfer (data transfer spec 2026-11-21), through its own dialog and the admin's approval (Rule 8).
  * An empty list renders nothing: an older scan's page lists no leavers (they come from open findings), so "none" would be false.
  */
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
@@ -9,6 +10,7 @@ import { useEffect, useState } from "react";
 import type { LeaverDto, LeaverStepStatus } from "../api/types";
 import { useHashScroll } from "../hooks/useHashScroll";
 import { leaverSummaryText } from "../lib/agent";
+import LeaverTransfer from "./LeaverTransfer";
 
 export const LEAVERS_INTRO =
   "Suspended accounts that still hold a licence, and accounts gone since the last scan, with what Google's admin log shows for each offboarding step. A step the log does not show may still have been done another way.";
@@ -100,6 +102,8 @@ export default function Leavers({ leavers }: { leavers: LeaverDto[] }) {
                       {link.label}
                     </Link>
                   ))}
+                  {/* Data transfer spec §7.2: Radar's own transfer, under the step the admin log can only see as requested. */}
+                  {s.step === "DATA_TRANSFER" && l.dataTransfer && <LeaverTransfer seatId={l.seatId} email={l.email} transfer={l.dataTransfer} />}
                 </Typography>
               ))}
             </Box>

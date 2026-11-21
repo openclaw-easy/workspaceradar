@@ -52,6 +52,8 @@ data class ActionRecord(
     val scheduled: ActionSchedule? = null,
     /** When the admin chose Run now on the approval's schedule (ruling 657), copied by the claim; null otherwise. */
     val runNowAt: Instant? = null,
+    /** A data transfer's calls beyond the three slots, in the order made (V54): the recipient's read, the applications list. */
+    val moreCalls: List<RecordedCall> = emptyList(),
 )
 
 /** What an evidence row keeps of its proposal's [Schedule] (V47): the date, the zone, when it was due, when the date was set. */

@@ -76,12 +76,13 @@ class ArchitectureTest {
     }
 
     /**
-     * Agent spec §4.6: inside `google/write/` exactly three mutating verbs exist, each on one path
-     * template, and no other mutating verb or Google path appears. The paths are pinned as literals
-     * here, not read from the code, so a fourth endpoint cannot slip in by editing a constant.
+     * Agent spec §4.6, data transfer spec (2026-11-21) §4: inside `google/write/` exactly four mutating calls exist (release,
+     * re-assign, set suspended, request a data transfer), each on one path template, and no other mutating verb or Google path
+     * appears. The paths are pinned as literals here, not read from the code, so a fifth endpoint cannot slip in by editing a
+     * constant. The verbs are chosen in one place, so each appears once; the endpoint names pin the four writes themselves.
      */
     @Test
-    fun `the write package holds exactly the three allowed mutating endpoints`() {
+    fun `the write package holds exactly the four allowed mutating endpoints`() {
         val writeSources = mainSources.filter(::inWritePackage)
         assertThat(writeSources.map { it.name }).contains("HttpGoogleWorkspaceWriter.kt", "GoogleWorkspaceWriter.kt")
         val text = writeSources.joinToString("\n") { it.readText() }
@@ -91,6 +92,13 @@ class ArchitectureTest {
         assertThat(paths).containsExactlyInAnyOrder(
             "/apps/licensing/v1/product/", "/sku/", "/user/", "/user",
             "/admin/directory/v1/users/",
+            "/admin/datatransfer/v1/applications", "/admin/datatransfer/v1/transfers", "/admin/datatransfer/v1/transfers/",
+        )
+        // Every call the writer performs, by its endpoint name and verb: the four writes and the reads that check them.
+        val performed = Regex("perform\\(\"([a-zA-Z.]+)\", \"([A-Z]+)\"").findAll(text).map { it.groupValues[1] to it.groupValues[2] }.toSet()
+        assertThat(performed.filter { it.second != "GET" }).containsExactlyInAnyOrder(
+            "licensing.licenseAssignments.delete" to "DELETE", "licensing.licenseAssignments.insert" to "POST",
+            "directory.users.update" to "PUT", "datatransfer.transfers.insert" to "POST",
         )
         assertThat(Regex("\\.delete\\(").findAll(text).count()).isEqualTo(1)
         assertThat(Regex("\\.post\\(").findAll(text).count()).isEqualTo(1)
@@ -351,7 +359,7 @@ class ArchitectureTest {
         assertThat(flagRead.containsMatchIn(gates.single().readText())).describedAs("the rule matches the gate's own read").isTrue()
         val offenders = mainSources.filter { it.name != "FeatureGates.kt" }.filter { f ->
             val text = f.readText()
-            flagRead.containsMatchIn(text) || "security-reads." in text || "drive-sharing." in text
+            flagRead.containsMatchIn(text) || "security-reads." in text || "drive-sharing." in text || "data-transfer." in text
         }
         assertThat(offenders.map { it.path }).describedAs("a gated flag read outside FeatureGates").isEmpty()
     }
@@ -367,6 +375,7 @@ class ArchitectureTest {
         val PURE_AGENT_FILES = setOf(
             "FindingProducers.kt", "ProposalRules.kt", "AgentModel.kt", "BriefingFacts.kt",
             "BriefingTemplate.kt", "BriefingValidator.kt", "BriefingWriter.kt", "RoutineClock.kt", "ActionRules.kt", "ActionModel.kt", "ScheduleRules.kt",
+            "DataTransferRules.kt",
         )
         val PURE_BILLING_FILES = setOf("BillingModel.kt", "EntitlementRules.kt")
         val PURE_ASK_FILES = setOf(

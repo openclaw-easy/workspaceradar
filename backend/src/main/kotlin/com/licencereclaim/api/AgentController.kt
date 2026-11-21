@@ -156,6 +156,8 @@ class AgentController(
     private val adminLogReader: com.licencereclaim.adminlog.AdminLogReader? = null,
     /** Ruling 850: the same-day alert is offered only with the daily read on. */
     private val adminLogPoll: com.licencereclaim.adminlog.AdminLogPollProperties = com.licencereclaim.adminlog.AdminLogPollProperties(),
+    /** Data transfer spec §7: a transfer's row on Activity and the release warning. Absent: neither. */
+    private val dataTransfers: com.licencereclaim.agent.DataTransferService? = null,
 ) {
     private val log = LoggerFactory.getLogger(AgentController::class.java)
 
@@ -707,6 +709,9 @@ class AgentController(
             // and priced from one set of reads for all its rows (ruling 664).
             val planChanged = rows.filter { p -> p.state == ProposalState.APPROVED && p.schedule != null && p.kind == ProposalKind.RELEASE_LICENCE }
             val tenantNow = if (planChanged.isEmpty() || figures == null) null else tenants.find(tenantId)
+            // Ruling 1071: an open or waiting release on a seat whose transfer is not over says so; read once for the page.
+            val releaseSeats = rows.filter { it.kind == ProposalKind.RELEASE_LICENCE && it.state in OPEN_STATES }.mapNotNull { it.subjectId }.toSet()
+            val unfinished = if (releaseSeats.isEmpty() || dataTransfers == null) emptySet() else tenants.find(tenantId)?.let { dataTransfers.unfinishedSeats(it, releaseSeats) }.orEmpty()
             val currentFigures = tenantNow?.let { t -> currentFigures(t, planChanged.filter { ScheduleRules.planChanged(it.schedule!!, t) }) }.orEmpty()
             return rows.map { p ->
                 val days = p.findingIds.firstNotNullOfOrNull { byFinding[it]?.details?.get("daysInactive") as? Number }?.toInt()
@@ -729,6 +734,7 @@ class AgentController(
                     // Spec §2: context beside the date field on a suspended leaver's release; nothing is suggested from it (ruling 607).
                     suspendedOn = p.subjectId?.takeIf { p.id in onLeaverIds && p.kind == ProposalKind.RELEASE_LICENCE }?.let(leavers::get)?.suspendedOn,
                     currentFigure = currentFigures[p.id],
+                    transferUnfinished = true.takeIf { p.kind == ProposalKind.RELEASE_LICENCE && p.state in OPEN_STATES && p.subjectId in unfinished },
                 )
             }
         }
@@ -765,6 +771,8 @@ class AgentController(
             val figures = proposals.byIds(tenantId, rows.map { it.proposalId }.distinct()).associateBy { it.id }
             val undoneBy = actions.undoneBy(tenantId, rows.map { it.id })
             val now = clock.instant()
+            val transferRows = rows.filter { it.kind == ProposalKind.TRANSFER_DATA }.map { it.proposalId }
+            val transferViews = if (transferRows.isEmpty() || dataTransfers == null) emptyMap() else tenants.find(tenantId)?.let { dataTransfers.views(it, transferRows) }.orEmpty()
             return rows.map { a ->
                 val p = figures[a.proposalId]
                 // Only a done action with an inverse can be undone; the seat query is skipped for the rest.
@@ -780,6 +788,8 @@ class AgentController(
                     identity = if (withCalls) a.identity?.let { ActionCallDto(it.endpoint, it.verb, it.requestJson, it.status, it.responseJson) } else null,
                     scheduledFor = a.scheduled?.scheduledFor, scheduledZone = a.scheduled?.zone?.id,
                     dueAt = a.scheduled?.dueAt, scheduledAt = a.scheduled?.scheduledAt, runNowAt = a.runNowAt,
+                    transfer = transferViews[a.proposalId]?.toDto(),
+                    moreCalls = if (withCalls && a.moreCalls.isNotEmpty()) a.moreCalls.map { ActionCallDto(it.endpoint, it.verb, it.requestJson, it.status, it.responseJson) } else null,
                 )
             }
         }
@@ -809,6 +819,8 @@ class AgentController(
     private fun badRequest(error: String): ResponseEntity<Any> = ResponseEntity.badRequest().body(mapOf("error" to error))
 
     companion object {
+        /** A release still open or approved and waiting: what the transfer warning is shown on (ruling 1071). */
+        private val OPEN_STATES = setOf(ProposalState.PROPOSED, ProposalState.APPROVED)
         const val BASE = "/api/v1/agent"
         const val NOTHING_TO_DO = "Nothing needs your attention."
         /**

@@ -31,6 +31,12 @@ data class ActionDto(
     val scheduledAt: Instant? = null,
     /** When the admin chose Run now on the approval's schedule (ruling 657): it ran at once, not on its date. */
     val runNowAt: Instant? = null,
+    /** Data transfer spec §7.3: a transfer's recipient and where it stands; absent on every other action. */
+    @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    val transfer: TransferDto? = null,
+    /** A transfer's calls beyond the three slots (the recipient's read, the applications list, a settling list read); absent otherwise. */
+    @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    val moreCalls: List<ActionCallDto>? = null,
 )
 
 /** An approval's answer: the proposal as it now stands, and where to send the admin to grant a missing scope (else null). */

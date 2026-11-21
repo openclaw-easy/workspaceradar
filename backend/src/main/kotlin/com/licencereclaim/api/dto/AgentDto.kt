@@ -161,6 +161,12 @@ data class ProposalDto(
      * (the dialog that confirms the date says what waiting costs on it); null otherwise. The row's own figure stays the approved one.
      */
     val currentFigure: CurrentFigureDto? = null,
+    /**
+     * Data transfer spec §7.4, ruling 1071: on a release of a seat whose file transfer is not over, true, so the approval says to
+     * wait for it. Absent otherwise, and always while the feature is off.
+     */
+    @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    val transferUnfinished: Boolean? = null,
 )
 
 /** A release's figure under the plan declared now (ruling 659): the monthly amount, its currency and provenance, and when it lands. */

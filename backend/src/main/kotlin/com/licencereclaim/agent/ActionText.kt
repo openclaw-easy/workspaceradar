@@ -15,6 +15,8 @@ object ActionText {
             ProposalKind.REASSIGN_LICENCE -> if (landed) "Re-assigned $licence (undo)" else "Re-assignment of $licence (undo)"
             ProposalKind.UNSUSPEND_USER -> if (landed) "Unsuspended the account (undo)" else "Unsuspension of the account (undo)"
             ProposalKind.REVIEW -> "Review"
+            // Data transfer spec §7.3: done means Google accepted the request, never that the files have moved.
+            ProposalKind.TRANSFER_DATA -> if (landed) "Asked Google to transfer the files" else "Transfer of the files"
         }
     }
 

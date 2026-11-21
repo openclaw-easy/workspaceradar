@@ -380,6 +380,7 @@ class AgentLinkController(
             ProposalKind.UNSUSPEND_USER -> "unsuspended"
             ProposalKind.REASSIGN_LICENCE -> "licence put back"
             ProposalKind.REVIEW -> "done"
+            ProposalKind.TRANSFER_DATA -> "transfer requested"
         }
         return when (p.state) {
             ProposalState.PROPOSED -> if (p.expiresAt.isAfter(now)) "Waiting for your decision." else "Expired."

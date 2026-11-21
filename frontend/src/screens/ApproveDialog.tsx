@@ -6,7 +6,8 @@
  * With `scheduling` (scheduled actions spec §5.1) a When group sits under the plan-effect sentences: Now, the default, is the
  * approval it always was; a date makes the approval one for that date, says what that means, and the button says "Schedule".
  */
-import { Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
+import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
+import { RELEASE_WAIT_FOR_TRANSFER } from "../lib/transferCopy";
 import { useId, useState } from "react";
 import type { PlanType, ProposalDto, ProposalKind } from "../api/types";
 import { approveEffectText } from "../lib/actions";
@@ -37,6 +38,7 @@ const CONFIRM_LABEL: Record<ProposalKind, string> = {
   UNSUSPEND_USER: "Unsuspend account",
   REASSIGN_LICENCE: "Re-assign licence",
   REVIEW: "Approve",
+  TRANSFER_DATA: "Transfer files",
 };
 
 const SCOPE_NOTE =
@@ -84,6 +86,11 @@ export default function ApproveDialog({ proposal: p, planType, renewalDate, canS
             {when?.kind === "beforeRenewal" && renewalDate && <Typography component="p">{renewalSuggestionText(renewalDate)}</Typography>}
             {waiting && <Typography component="p">{waiting}</Typography>}
           </Typography>
+        )}
+        {p.transferUnfinished === true && (
+          <Alert severity="warning" variant="outlined" sx={{ mt: 2 }}>
+            {RELEASE_WAIT_FOR_TRANSFER}
+          </Alert>
         )}
         {p.kind === "SUSPEND_USER" && !canSuspend && (
           <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 2 }}>

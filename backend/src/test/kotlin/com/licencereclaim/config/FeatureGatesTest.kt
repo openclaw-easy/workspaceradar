@@ -51,6 +51,25 @@ class FeatureGatesTest {
     }
 
     @Test
+    fun `data transfers follow their flag or the preview list, only while approvals can run, and so does their grant`() {
+        val owner = tenant("C-owner")
+        val other = tenant("C-other")
+        for (actions in listOf(false, true)) for (flag in listOf(false, true)) for (preview in listOf("", " C-owner ,C-x")) {
+            val gates = FeatureGates(agent(actions, suspensions = false), dataTransferEnabled = flag, dataTransferPreviewCustomerIds = preview)
+            val ownerOn = actions && (flag || preview.isNotEmpty())
+            val otherOn = actions && flag
+            assertThat(gates.dataTransfer(owner)).describedAs("actions=$actions flag=$flag preview=$preview owner").isEqualTo(ownerOn)
+            assertThat(gates.dataTransfer(other)).describedAs("actions=$actions flag=$flag preview=$preview other").isEqualTo(otherOn)
+            assertThat(gates.grantEnabled(owner, GrantFeature.DATA_TRANSFER)).isEqualTo(ownerOn)
+            assertThat(gates.grantEnabled(other, GrantFeature.DATA_TRANSFER)).isEqualTo(otherOn)
+        }
+        assertThat(FeatureGates(agent(true, false), dataTransferPreviewCustomerIds = " C-a ,, C-b ").dataTransferPreview).containsExactlyInAnyOrder("C-a", "C-b")
+        val off = FeatureGates(agent(true, false))
+        assertThat(off.dataTransfer(owner)).describedAs("DATA_TRANSFER_ENABLED unset").isFalse()
+        assertThat(off.grantEnabled(owner, GrantFeature.DATA_TRANSFER)).isFalse()
+    }
+
+    @Test
     fun `everything new is off by default`() {
         val gates = FeatureGates(agent(true, false))
         assertThat(gates.securityReads(tenant("C-1"))).isFalse()

@@ -128,7 +128,8 @@ data class Finding(
     val open: Boolean get() = resolvedAt == null
 }
 
-enum class ProposalKind { RELEASE_LICENCE, SUSPEND_USER, UNSUSPEND_USER, REASSIGN_LICENCE, REVIEW }
+/** [TRANSFER_DATA]: a suspended leaver's Drive (and calendar) to a colleague (data transfer spec 2026-11-21); only ever inserted APPROVED. */
+enum class ProposalKind { RELEASE_LICENCE, SUSPEND_USER, UNSUSPEND_USER, REASSIGN_LICENCE, REVIEW, TRANSFER_DATA }
 enum class ProposalState { PROPOSED, APPROVED, EXECUTED, FAILED, SKIPPED_CHANGED, DECLINED, EXPIRED }
 enum class Realisable { NOW, AT_RENEWAL, UNKNOWN_PLAN, NONE }
 enum class DecisionChannel { APP, EMAIL_REPLY, SIGNED_LINK }

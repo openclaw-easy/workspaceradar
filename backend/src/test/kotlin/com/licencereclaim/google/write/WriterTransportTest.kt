@@ -82,6 +82,20 @@ class WriterTransportTest {
         assertThat(call.transport).isEqualTo(Transport.MAY_HAVE_BEEN_SENT)
     }
 
+    /** Data transfer spec §4.3: the fourth write, on the client that cannot re-send, behaves as the other POST does. */
+    @Test
+    fun `a transfer request on a pooled connection that dies after it arrived is sent once`() {
+        server.start()
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"id":"T2"}"""))
+        val w = writer(base())
+        w.listTransfers("g1")
+        val call = w.insertTransfer("g1", "g2", com.licencereclaim.agent.DataTransferRules.applications(includeCalendar = true))
+        assertThat(methods()).containsExactly("GET", "POST")
+        assertThat(call.transport).isEqualTo(Transport.MAY_HAVE_BEEN_SENT)
+    }
+
     @Test
     fun `a PUT that dies after it arrived is sent once`() {
         server.start()

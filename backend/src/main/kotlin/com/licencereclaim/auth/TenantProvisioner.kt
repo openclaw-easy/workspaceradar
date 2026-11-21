@@ -135,7 +135,8 @@ class TenantProvisioner(
         log.info("tenant {}: credential extended to {} scope(s) for {}", tenantId, token.grantedScopes.size, feature)
         val complete = feature.scopes.all { OAuthScopes.holds(token.grantedScopes, it) }
         when (feature) {
-            GrantFeature.DIRECTORY_WRITE -> if (complete) runner.runSoon(tenantId)
+            // A transfer held for the scope (data transfer spec §6) runs as a suspension held for its scope does.
+            GrantFeature.DIRECTORY_WRITE, GrantFeature.DATA_TRANSFER -> if (complete) runner.runSoon(tenantId)
             GrantFeature.SECURITY_READ -> {
                 val added = feature.scopes.any { OAuthScopes.holds(token.grantedScopes, it) && !OAuthScopes.holds(heldBefore, it) }
                 if (added) scans.startAfterGrant(tenantId)

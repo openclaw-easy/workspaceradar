@@ -57,6 +57,13 @@ object OAuthScopes {
     val SECURITY_READ: List<String> = listOf(POLICIES_READ, ORG_UNITS_READ, ROLES_READ)
 
     /**
+     * Data transfer spec (2026-11-21) §6: Google's Data Transfer API, the scope `transfers.insert` requires (Admin SDK, sensitive,
+     * not restricted: Rule 1). Asked incrementally ([GrantFeature.DATA_TRANSFER]) the first time an admin approves a transfer,
+     * never on the Connect screen. The read-only variant cannot request a transfer, so it is not asked for as well (ruling 1072).
+     */
+    const val DATA_TRANSFER = "https://www.googleapis.com/auth/admin.datatransfer"
+
+    /**
      * Google's token response names `email` and `profile` by their long forms, so a granted
      * scope is compared after mapping those back to the names we request. Without this every
      * real connect looked partial (pre-launch audit 2026-10-02).
@@ -69,6 +76,8 @@ object OAuthScopes {
     fun normaliseGranted(granted: Collection<String>): Set<String> = granted.map { GRANTED_ALIASES[it] ?: it }.toSet()
 
     fun hasDirectoryWrite(granted: Collection<String>): Boolean = holds(granted, DIRECTORY_WRITE)
+
+    fun hasDataTransfer(granted: Collection<String>): Boolean = holds(granted, DATA_TRANSFER)
 
     /** Whether [granted] (as stored or as Google's token response names them) holds [scope]. */
     fun holds(granted: Collection<String>, scope: String): Boolean = scope in normaliseGranted(granted)
@@ -84,6 +93,9 @@ enum class GrantFeature(val scopes: List<String>) {
 
     /** Settings, org units and admin roles, read only (settings audit spec §5). */
     SECURITY_READ(OAuthScopes.SECURITY_READ),
+
+    /** Transferring a leaver's Drive and calendar (data transfer spec §6), asked at the first transfer the admin approves. */
+    DATA_TRANSFER(listOf(OAuthScopes.DATA_TRANSFER)),
     ;
 
     companion object {

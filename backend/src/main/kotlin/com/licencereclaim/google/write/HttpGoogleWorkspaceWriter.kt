@@ -2,6 +2,7 @@ package com.licencereclaim.google.write
 
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.licencereclaim.agent.DataTransferRules
 import com.licencereclaim.agent.Transport
 import com.licencereclaim.config.RestClientConfig
 import com.licencereclaim.google.GoogleRetry
@@ -37,7 +38,7 @@ import kotlin.random.Random
  * arrive, so a body that stalls after them would park the caller for ever, and the caller is the one thread every tenant's
  * approvals run on ([com.licencereclaim.agent.ActionConfig]). See [withinDeadline].
  *
- * URLs are built from the five path segments below and nothing else: [com.licencereclaim.ArchitectureTest]
+ * URLs are built from the eight path segments below and nothing else: [com.licencereclaim.ArchitectureTest]
  * reads every slash-opening string literal in this package and allows exactly those.
  */
 class HttpGoogleWorkspaceWriter(
@@ -70,6 +71,25 @@ class HttpGoogleWorkspaceWriter(
 
     override fun setSuspended(userId: String, suspended: Boolean): GoogleCall =
         perform("directory.users.update", "PUT", "$adminBaseUrl$USERS${enc(userId)}?projection=basic&fields=${enc(USER_WRITE_FIELDS)}", mapOf("userId" to userId, "suspended" to suspended), json.writeValueAsString(mapOf("suspended" to suspended)))
+
+    override fun getTransferParty(userId: String): GoogleCall =
+        perform("directory.users.get", "GET", "$adminBaseUrl$USERS${enc(userId)}?projection=basic&fields=${enc(TRANSFER_PARTY_FIELDS)}", mapOf("userId" to userId), null)
+
+    override fun listTransferApplications(): GoogleCall =
+        perform("datatransfer.applications.list", "GET", "$adminBaseUrl$TRANSFER_APPLICATIONS?maxResults=$TRANSFER_PAGE", mapOf("maxResults" to TRANSFER_PAGE), null)
+
+    override fun listTransfers(oldOwnerUserId: String): GoogleCall =
+        perform("datatransfer.transfers.list", "GET", "$adminBaseUrl$TRANSFERS?oldOwnerUserId=${enc(oldOwnerUserId)}&maxResults=$TRANSFER_PAGE",
+            mapOf("oldOwnerUserId" to oldOwnerUserId, "maxResults" to TRANSFER_PAGE), null)
+
+    override fun insertTransfer(oldOwnerUserId: String, newOwnerUserId: String, applications: List<DataTransferRules.TransferApplication>): GoogleCall {
+        val body = json.writeValueAsString(DataTransferRules.requestBody(oldOwnerUserId, newOwnerUserId, applications))
+        // The request recorded is the body sent: the two owners and the applications with their parameters, nothing else.
+        return perform("datatransfer.transfers.insert", "POST", "$adminBaseUrl$TRANSFERS", json.readValue(body, Map::class.java).mapKeys { it.key as String }, body)
+    }
+
+    override fun getTransfer(transferId: String): GoogleCall =
+        perform("datatransfer.transfers.get", "GET", "$adminBaseUrl$TRANSFER${enc(transferId)}", mapOf("dataTransferId" to transferId), null)
 
     private fun licenceUrl(productId: String, skuId: String, userEmail: String) = "$licensingBaseUrl$PRODUCT${enc(productId)}$SKU${enc(skuId)}$USER${enc(userEmail)}"
     private fun licenceParams(productId: String, skuId: String, userEmail: String) = mapOf("productId" to productId, "skuId" to skuId, "userId" to userEmail)
@@ -194,11 +214,18 @@ class HttpGoogleWorkspaceWriter(
         private const val USER_READ_FIELDS = "id,primaryEmail,suspended,isAdmin,isDelegatedAdmin"
         /** All Google's answer to the PUT keeps, verbatim, for 365 days: never the full profile (DPA Annex 1). */
         private const val USER_WRITE_FIELDS = "id,primaryEmail,suspended"
+        /** What a data transfer's reads of the two users need and keep (data transfer spec §4.3): who, suspended, archived. */
+        private const val TRANSFER_PARTY_FIELDS = "id,primaryEmail,suspended,archived"
+        /** One page of applications or transfers; Google's default and its documented maximum is not stated, 100 is its default. */
+        private const val TRANSFER_PAGE = 100
         // The only path segments in this package (ArchitectureTest reads them as the allow-list).
         private const val PRODUCT = "/apps/licensing/v1/product/"
         private const val SKU = "/sku/"
         private const val USER = "/user/"
         private const val USER_COLLECTION = "/user"
         private const val USERS = "/admin/directory/v1/users/"
+        private const val TRANSFER_APPLICATIONS = "/admin/datatransfer/v1/applications"
+        private const val TRANSFERS = "/admin/datatransfer/v1/transfers"
+        private const val TRANSFER = "/admin/datatransfer/v1/transfers/"
     }
 }

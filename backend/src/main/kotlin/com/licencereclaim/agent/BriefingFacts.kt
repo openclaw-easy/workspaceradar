@@ -526,6 +526,7 @@ object BriefingFactsBuilder {
         ProposalKind.UNSUSPEND_USER -> "Unsuspend an account"
         ProposalKind.REASSIGN_LICENCE -> "Re-assign ${aLicence(skuName)}"
         ProposalKind.REVIEW -> "Review in the Admin console"
+        ProposalKind.TRANSFER_DATA -> "Transfer a leaver's files"
     }
 
     /** "a Business Standard licence", "an AppSheet Enterprise Standard licence", "a licence" (E2E D2). */

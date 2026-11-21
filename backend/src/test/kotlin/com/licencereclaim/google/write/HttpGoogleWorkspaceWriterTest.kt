@@ -90,6 +90,44 @@ class HttpGoogleWorkspaceWriterTest {
     }
 
     @Test
+    fun `the data transfer calls use the documented paths, the request body names only the owners and the applications`() {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"id":"g1","primaryEmail":"a@x.test","suspended":true}"""))
+        val party = writer().getTransferParty("g1")
+        assertThat(server.takeRequest().let { it.method to it.path }).isEqualTo("GET" to "/admin/directory/v1/users/g1?projection=basic&fields=id%2CprimaryEmail%2Csuspended%2Carchived")
+        assertThat(party.endpoint).isEqualTo("directory.users.get")
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"applications":[]}"""))
+        val apps = writer().listTransferApplications()
+        assertThat(server.takeRequest().let { it.method to it.path }).isEqualTo("GET" to "/admin/datatransfer/v1/applications?maxResults=100")
+        assertThat(apps.endpoint).isEqualTo("datatransfer.applications.list")
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        val list = writer().listTransfers("g 1")
+        assertThat(server.takeRequest().let { it.method to it.path }).isEqualTo("GET" to "/admin/datatransfer/v1/transfers?oldOwnerUserId=g%201&maxResults=100")
+        assertThat(list.requestJson).isEqualTo("""{"oldOwnerUserId":"g 1","maxResults":100}""")
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"id":"T1","overallTransferStatusCode":"new"}"""))
+        val insert = writer().insertTransfer("g1", "g2", com.licencereclaim.agent.DataTransferRules.applications(includeCalendar = false))
+        val req = server.takeRequest()
+        assertThat(req.method).isEqualTo("POST")
+        assertThat(req.path).isEqualTo("/admin/datatransfer/v1/transfers")
+        val sent = req.body.readUtf8()
+        assertThat(sent).isEqualTo(
+            """{"oldOwnerUserId":"g1","newOwnerUserId":"g2","applicationDataTransfers":[{"applicationId":"55656082996","applicationTransferParams":[{"key":"PRIVACY_LEVEL","value":["PRIVATE","SHARED"]}]}]}""",
+        )
+        assertThat(insert.requestJson).describedAs("the evidence keeps the body sent").isEqualTo(sent)
+        assertThat(insert.endpoint).isEqualTo("datatransfer.transfers.insert")
+        assertThat(insert.verb).isEqualTo("POST")
+        assertThat(insert.responseJson).isEqualTo("""{"id":"T1","overallTransferStatusCode":"new"}""")
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"id":"T/1"}"""))
+        val get = writer().getTransfer("T/1")
+        assertThat(server.takeRequest().let { it.method to it.path }).isEqualTo("GET" to "/admin/datatransfer/v1/transfers/T%2F1")
+        assertThat(get.endpoint).isEqualTo("datatransfer.transfers.get")
+        assertThat(server.requestCount).isEqualTo(5)
+    }
+
+    @Test
     fun `a 403 is answered once, never retried`() {
         server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":{"code":403,"errors":[{"reason":"forbidden"}]}}"""))
         val call = writer().releaseLicence("p", "s", "u@x")
@@ -135,6 +173,10 @@ class HttpGoogleWorkspaceWriterTest {
         // The Directory read, the licence read, the write.
         val execution = perCall.multipliedBy(3)
         assertThat(execution).isEqualTo(Duration.ofSeconds(810))
+        // Data transfer spec §4.3: the two Directory reads, the applications list, the transfer list, the request (ruling 1068).
+        val transfer = perCall.multipliedBy(5)
+        assertThat(transfer).isEqualTo(Duration.ofSeconds(1350))
+        assertThat(ActionRules.CLAIM_TIMEOUT).isGreaterThanOrEqualTo(transfer.multipliedBy(2))
         // Not the client's timeouts alone: those stop once the headers arrive.
         assertThat(HttpGoogleWorkspaceWriter.CALL_DEADLINE).isEqualTo(RestClientConfig.CONNECT_TIMEOUT.plus(RestClientConfig.READ_TIMEOUT))
         assertThat(ActionRules.CLAIM_TIMEOUT).isGreaterThanOrEqualTo(execution.multipliedBy(2))

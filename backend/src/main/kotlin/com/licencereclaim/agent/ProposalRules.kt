@@ -790,4 +790,13 @@ object ProposalText {
     fun reassign(skuName: String) = "Undo of a release you approved: the $skuName licence goes back on this account."
 
     fun unsuspend() = "Undo of a suspension you approved: sign-in is allowed again. Nothing else changes."
+
+    /**
+     * Data transfer spec §7.1: what a transfer approval says, without an address (the recipient is shown from its own row). The
+     * words match the dialog's: what moves, what does not, and that it cannot be undone.
+     */
+    fun transfer(includeCalendar: Boolean) =
+        "Approved by you. Google moves every file this person owns in My Drive, private and shared, to the colleague you chose" +
+            (if (includeCalendar) ", and their future calendar events that have a guest or a room; their private events are cancelled" else "") +
+            ". It cannot be undone."
 }

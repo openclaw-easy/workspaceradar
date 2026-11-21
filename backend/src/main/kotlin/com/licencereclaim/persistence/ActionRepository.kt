@@ -70,21 +70,74 @@ class ActionRepository(private val jdbc: JdbcClient) {
     /** The time on the clock `scan_job.started_at` is written by. */
     fun databaseNow(): Instant = jdbc.sql("select clock_timestamp()").query(Timestamp::class.java).single().toInstant()
 
-    fun finish(tenantId: UUID, id: UUID, precheck: RecordedCall?, write: RecordedCall?, outcome: ActionOutcome, reason: String?, now: Instant, identity: RecordedCall? = null): Boolean {
+    /**
+     * Ends a claim with Google's calls verbatim. [moreCalls] are a data transfer's calls beyond the three slots (V54, data transfer
+     * spec §5.2), kept as one jsonb array of `{endpoint, verb, request, status, response}` with each body as Google sent it; empty
+     * leaves the column null, as on every other action.
+     */
+    fun finish(
+        tenantId: UUID, id: UUID, precheck: RecordedCall?, write: RecordedCall?, outcome: ActionOutcome, reason: String?, now: Instant,
+        identity: RecordedCall? = null, moreCalls: List<RecordedCall> = emptyList(),
+    ): Boolean {
         require(outcome != ActionOutcome.RUNNING) { "finish ends a claim; it cannot leave it RUNNING" }
         return jdbc.sql(
             """update action_evidence set
                  precheck_endpoint = ?, precheck_verb = ?, precheck_request = ?::jsonb, precheck_status = ?, precheck_response = ?::jsonb,
                  write_endpoint = ?, write_verb = ?, write_request = ?::jsonb, write_status = ?, write_response = ?::jsonb,
                  identity_endpoint = ?, identity_verb = ?, identity_request = ?::jsonb, identity_status = ?, identity_response = ?::jsonb,
-                 outcome = ?, reason = ?, finished_at = ?
+                 more_calls = ?::jsonb, outcome = ?, reason = ?, finished_at = ?
                where tenant_id = ? and id = ? and outcome = 'RUNNING'""",
         ).params(
             precheck?.endpoint, precheck?.verb, precheck?.requestJson, precheck?.status, precheck?.responseJson,
             write?.endpoint, write?.verb, write?.requestJson, write?.status, write?.responseJson,
             identity?.endpoint, identity?.verb, identity?.requestJson, identity?.status, identity?.responseJson,
-            outcome.name, reason?.take(200), Timestamp.from(now), tenantId, id,
+            moreCallsJson(moreCalls), outcome.name, reason?.take(200), Timestamp.from(now), tenantId, id,
         ).update() > 0
+    }
+
+    /**
+     * Data transfer spec §4.5, ruling 1066: an unknown transfer request settled by Google's transfer list. Only `outcome` and
+     * `reason` change, as a scan's settlement does (ruling 24); Google's calls stay as recorded, and the list read that settled
+     * it is added to [moreCalls]' end. False when the row is not this tenant's UNKNOWN_OUTCOME row.
+     */
+    fun settleUnknownTransfer(tenantId: UUID, id: UUID, outcome: ActionOutcome, reason: String, settledBy: RecordedCall): Boolean =
+        jdbc.sql(
+            """update action_evidence set outcome = ?, reason = ?, more_calls = coalesce(more_calls, '[]'::jsonb) || ?::jsonb
+               where tenant_id = ? and id = ? and outcome = 'UNKNOWN_OUTCOME' and kind = 'TRANSFER_DATA'""",
+        ).params(outcome.name, reason, moreCallsJson(listOf(settledBy)), tenantId, id).update() > 0
+
+    /** Every unknown transfer request finished before [before], oldest first: what the transfer list may settle (ruling 1066). */
+    fun unknownTransfers(tenantId: UUID, before: Instant): List<ActionRecord> =
+        jdbc.sql("$SELECT where tenant_id = ? and kind = 'TRANSFER_DATA' and outcome = 'UNKNOWN_OUTCOME' and finished_at < ? order by started_at, id")
+            .params(tenantId, Timestamp.from(before)).query { rs, _ -> map(rs) }.list()
+
+    /** The tenants [unknownTransfers] has something for. */
+    fun tenantsWithUnknownTransfers(before: Instant): List<UUID> =
+        jdbc.sql("select distinct tenant_id from action_evidence where kind = 'TRANSFER_DATA' and outcome = 'UNKNOWN_OUTCOME' and finished_at < ?")
+            .param(Timestamp.from(before)).query { rs, _ -> rs.getObject("tenant_id", UUID::class.java) }.list()
+
+    private fun moreCallsJson(calls: List<RecordedCall>): String? {
+        if (calls.isEmpty()) return null
+        // Each body is already valid JSON (the writer guarantees it); it is embedded as JSON, not as a string, so it reads as sent.
+        val nodes = calls.map { c ->
+            MAPPER.createObjectNode().put("endpoint", c.endpoint).put("verb", c.verb).also { n ->
+                n.set<com.fasterxml.jackson.databind.JsonNode>("request", MAPPER.readTree(c.requestJson))
+                if (c.status == null) n.putNull("status") else n.put("status", c.status)
+                n.set<com.fasterxml.jackson.databind.JsonNode>("response", c.responseJson?.let(MAPPER::readTree) ?: MAPPER.nullNode())
+            }
+        }
+        return MAPPER.writeValueAsString(nodes)
+    }
+
+    private fun moreCallsOf(raw: String?): List<RecordedCall> {
+        if (raw == null) return emptyList()
+        val arr = MAPPER.readTree(raw)?.takeIf { it.isArray } ?: return emptyList()
+        return arr.map { n ->
+            RecordedCall(
+                n.get("endpoint").asText(), n.get("verb").asText(), MAPPER.writeValueAsString(n.get("request")),
+                n.get("status")?.takeIf { it.isInt }?.intValue(), n.get("response")?.takeIf { !it.isNull }?.let(MAPPER::writeValueAsString),
+            )
+        }
     }
 
     fun find(tenantId: UUID, id: UUID): ActionRecord? =
@@ -169,7 +222,9 @@ class ActionRepository(private val jdbc: JdbcClient) {
     /** Whether any other action on [seatId] started after [after] and is running, done or of unknown outcome. */
     fun laterActionOnSeat(tenantId: UUID, seatId: UUID, after: Instant, excluding: UUID): Boolean =
         jdbc.sql(
-            """select exists (select 1 from action_evidence where tenant_id = ? and subject_id = ? and id <> ?
+            // Ruling 1069: a data transfer moves the leaver's files and changes nothing about the account, so it never stands in
+            // the way of undoing a suspension.
+            """select exists (select 1 from action_evidence where tenant_id = ? and subject_id = ? and id <> ? and kind <> 'TRANSFER_DATA'
                  and started_at > ? and outcome in ('RUNNING', 'DONE', 'UNKNOWN_OUTCOME'))""",
         ).params(tenantId, seatId, excluding, Timestamp.from(after)).query(Boolean::class.java).single()
 
@@ -267,10 +322,12 @@ class ActionRepository(private val jdbc: JdbcClient) {
             ActionSchedule(date.toLocalDate(), ZoneId.of(rs.getString("scheduled_zone")), rs.getTimestamp("due_at").toInstant(), rs.getTimestamp("scheduled_at").toInstant())
         },
         runNowAt = rs.getTimestamp("run_now_at")?.toInstant(),
+        moreCalls = moreCallsOf(rs.getString("more_calls")),
     )
 
     private companion object {
-        const val SELECT = """select id, tenant_id, proposal_id, kind, subject_id, sku_id, product_id,
+        val MAPPER = com.fasterxml.jackson.databind.ObjectMapper()
+        const val SELECT = """select id, tenant_id, proposal_id, kind, subject_id, sku_id, product_id, more_calls,
             precheck_endpoint, precheck_verb, precheck_request, precheck_status, precheck_response,
             write_endpoint, write_verb, write_request, write_status, write_response,
             identity_endpoint, identity_verb, identity_request, identity_status, identity_response,

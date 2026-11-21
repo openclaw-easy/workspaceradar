@@ -1,6 +1,7 @@
 package com.licencereclaim.google.write
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.licencereclaim.agent.DataTransferRules
 import com.licencereclaim.agent.RecordedCall
 import com.licencereclaim.agent.Transport
 import java.util.UUID
@@ -29,8 +30,8 @@ data class GoogleCall(
 }
 
 /**
- * The only Google writes this product makes (agent spec §4.1, §4.6), plus the two reads that
- * check them. Three mutating calls, each one endpoint and one verb; the build
+ * The only Google writes this product makes (agent spec §4.1, §4.6; data transfer spec 2026-11-21 §4), plus the reads that
+ * check them. Four mutating calls, each one endpoint and one verb; the build
  * ([com.licencereclaim.ArchitectureTest]) pins the endpoints and verbs inside this package and
  * allows exactly one caller, [com.licencereclaim.agent.ActionExecutor], which runs them only for
  * an APPROVED proposal (Rule 8). Nothing here retries a request that may have left, and neither does
@@ -47,6 +48,17 @@ interface GoogleWorkspaceWriter {
     fun reassignLicence(productId: String, skuId: String, userEmail: String): GoogleCall
     /** `users.update` with a suspended flag; the Directory API applies patch semantics to `update`. */
     fun setSuspended(userId: String, suspended: Boolean): GoogleCall
+
+    /** `users.get` for one side of a data transfer, by Google's immutable id: who the user is now, `suspended` and `archived`. */
+    fun getTransferParty(userId: String): GoogleCall
+    /** Data Transfer `applications.list`: the applications whose data the domain can transfer, with their parameters. */
+    fun listTransferApplications(): GoogleCall
+    /** Data Transfer `transfers.list` by the leaver's immutable id: the transfers already asked for from them. */
+    fun listTransfers(oldOwnerUserId: String): GoogleCall
+    /** Data Transfer `transfers.insert`: the fourth write. It moves ownership of the leaver's data and cannot be undone. */
+    fun insertTransfer(oldOwnerUserId: String, newOwnerUserId: String, applications: List<DataTransferRules.TransferApplication>): GoogleCall
+    /** Data Transfer `transfers.get`: where one transfer stands. */
+    fun getTransfer(transferId: String): GoogleCall
 }
 
 /** A writer whose access tokens are the tenant's; built per execution, never cached. */

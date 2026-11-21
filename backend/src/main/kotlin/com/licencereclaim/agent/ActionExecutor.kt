@@ -11,6 +11,8 @@ import com.licencereclaim.config.FeatureGates
 import com.licencereclaim.persistence.ActionRepository
 import com.licencereclaim.persistence.AddOnRepository
 import com.licencereclaim.persistence.CredentialRepository
+import com.licencereclaim.persistence.DataTransferRepository
+import com.licencereclaim.persistence.TransferStatusUpdate
 import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.ProposalRepository
 import com.licencereclaim.persistence.ScanJob
@@ -43,6 +45,11 @@ import java.util.UUID
  * A scheduled approval (scheduled actions spec §3) is claimed only from its `due_at` and never at or after its `run_by`; at
  * the claim it is also judged on the plan it was scheduled under, and every approval but an undo on the plan being paid. A
  * scan before its date judges it with the claim's own skip rule ([preflightScheduled]).
+ *
+ * A data transfer (data transfer spec 2026-11-21 §4) is claimed as any approval is, judged on the newest scan by its own rule
+ * ([judgeTransfer]), and performed by [performTransfer]: the leaver's and the recipient's fresh reads, the applications list, the
+ * transfer list, then the one request. It is never retried and has no undo; where it stands is read back later by
+ * [refreshTransfers], and an unknown outcome is settled from Google's transfer list by [settleUnknownTransfers], never by a resend.
  */
 @Component
 class ActionExecutor(
@@ -67,6 +74,8 @@ class ActionExecutor(
      * is rolled back alone. Spring injects it; a construction without one (a test about something else) runs the rows unisolated.
      */
     private val txManager: PlatformTransactionManager? = null,
+    /** Data transfer spec §5: the approved transfers' recipients and statuses. Absent (a test about something else): no transfer runs. */
+    private val transfers: DataTransferRepository? = null,
 ) {
     private val log = LoggerFactory.getLogger(ActionExecutor::class.java)
 
@@ -93,7 +102,10 @@ class ActionExecutor(
     }
 
     private sealed interface Claim {
-        data class Go(val actionId: UUID, val proposal: Proposal, val userEmail: String, val googleUserId: String, val productId: String?) : Claim
+        data class Go(
+            val actionId: UUID, val proposal: Proposal, val userEmail: String, val googleUserId: String, val productId: String?,
+            val transfer: TransferGo? = null,
+        ) : Claim
         /** Claimed, then found not to describe the world any more: already finalised as SKIPPED_CHANGED. */
         data class Skipped(val actionId: UUID) : Claim
         data object None : Claim
@@ -127,7 +139,7 @@ class ActionExecutor(
             // The database's clock, not the JVM's: a scan decides whether this write came before it by comparing this with its own
             // `started_at`, which is the database's `now()`. Two clocks read it wrong by their skew (ruling 80).
             val now = actions.databaseNow()
-            if (!actions.finish(tenant.id, claim.actionId, calls.precheck?.recorded(), calls.write?.recorded(), outcome, reason, now, calls.identity?.recorded())) {
+            if (!actions.finish(tenant.id, claim.actionId, calls.precheck?.recorded(), calls.write?.recorded(), outcome, reason, now, calls.identity?.recorded(), calls.more.map { it.recorded() })) {
                 // The sweep reaped this claim as CLAIM_TIMED_OUT while the call was still live, and held the proposal for the
                 // next scan. That row stays as it is and the proposal stays held (held again here, idempotently: the reap holds in
                 // its own statement now, but a row reaped by an older release may have lost its hold): the scan settles it. Google's answer is only
@@ -157,7 +169,7 @@ class ActionExecutor(
             // for the reaper, which calls an answered write unknown). Once more, every body as an opaque string (ruling 43).
             log.warn("tenant {}: recording action {} failed ({}); once more with the bodies wrapped", tenant.id, claim.actionId, e.javaClass.simpleName)
             try {
-                finalise(performed.copy(precheck = performed.precheck?.opaque(), write = performed.write?.opaque(), identity = performed.identity?.opaque()))
+                finalise(performed.copy(precheck = performed.precheck?.opaque(), write = performed.write?.opaque(), identity = performed.identity?.opaque(), more = performed.more.map { it.opaque() }))
             } catch (e2: Exception) {
                 // The row stays RUNNING: the sweep reaps it as unknown and holds the proposal, so nothing is ever sent twice.
                 log.error("tenant {}: action {} on proposal {} ended {} {}, write status {}, and could not be recorded: {}", tenant.id, claim.actionId, proposalId, outcome, reason, write?.status, e2.javaClass.simpleName)
@@ -165,6 +177,14 @@ class ActionExecutor(
             }
         }
         if (recorded) log.info("tenant {}: action {} on proposal {} {} {}", tenant.id, claim.actionId, proposalId, claim.proposal.kind, outcome)
+        // The transfer's own row, after the evidence is safe: a failure here never costs the record of what Google was asked (Rule 8).
+        if (recorded && claim.transfer != null) {
+            try {
+                jobs.inTenantLock(tenant.id) { recordTransfer(tenant, claim, performed, outcome, actions.databaseNow()) }
+            } catch (e: Exception) {
+                log.error("tenant {}: transfer row of action {} could not be updated: {}", tenant.id, claim.actionId, e.javaClass.simpleName)
+            }
+        }
         return actions.find(tenant.id, claim.actionId)
     }
 
@@ -217,16 +237,18 @@ class ActionExecutor(
             if (schedule != null && ScheduleRules.planChanged(schedule, tenants.find(tenant.id) ?: tenant)) return hold(HoldReason.PLAN_CHANGED)
             if (actions.countSince(tenant.id, now.minus(Duration.ofDays(1))) >= ActionRules.MAX_PER_DAY) return hold(HoldReason.RATE_LIMITED)
             if (ActionRules.needsDirectoryWrite(p.kind) && !OAuthScopes.hasDirectoryWrite(credentials.grantedScopes(tenant.id))) return hold(HoldReason.SCOPE_REQUIRED)
+            if (ActionRules.needsDataTransfer(p.kind) && !OAuthScopes.hasDataTransfer(credentials.grantedScopes(tenant.id))) return hold(HoldReason.SCOPE_REQUIRED)
             if (p.holdReason != null) proposals.setHold(tenant.id, p.id, null)
         }
         val actionId = actions.claim(tenant.id, p, judged.productId, p.decidedBy, p.decidedAt, now) ?: return Claim.None
         if (skip != null) {
             actions.finish(tenant.id, actionId, null, null, ActionOutcome.SKIPPED_CHANGED, skip, now)
             proposals.finishExecution(tenant.id, p.id, ProposalState.SKIPPED_CHANGED, now)
+            if (p.kind == ProposalKind.TRANSFER_DATA) transfers?.markOutcome(tenant.id, p.id, actionId, DataTransferRules.TransferStatus.NOT_SENT)
             return Claim.Skipped(actionId)
         }
         val seat = judged.seat!!
-        return Claim.Go(actionId, p, seat.primaryEmail, seat.googleUserId, judged.productId)
+        return Claim.Go(actionId, p, seat.primaryEmail, seat.googleUserId, judged.productId, judged.transfer)
     }
 
     /**
@@ -294,9 +316,10 @@ class ActionExecutor(
         lazy { contexts.forWriteCheck(tenant, job!!, now, now.atZone(tenant.timeZone).toLocalDate()) }
 
     /** What [judge] found: the product the claim records, the seat, and the skip reason (null: go on). */
-    private data class Judged(val productId: String?, val seat: SeatRecord?, val skip: String?)
+    private data class Judged(val productId: String?, val seat: SeatRecord?, val skip: String?, val transfer: TransferGo? = null)
 
     private fun judge(tenant: Tenant, p: Proposal, job: ScanJob?, ctx: Lazy<ProposalContext>): Judged {
+        if (p.kind == ProposalKind.TRANSFER_DATA) return judgeTransfer(tenant, p, job)
         val isUndo = p.undoOfActionId != null
         val seat = p.subjectId?.let { seats.find(tenant.id, it) }
         val open = findings.byIds(tenant.id, p.findingIds)
@@ -331,7 +354,39 @@ class ActionExecutor(
         return Judged(productId, seat, skip)
     }
 
-    private data class Performed(val precheck: GoogleCall?, val write: GoogleCall?, val outcome: ActionOutcome, val reason: String?, val identity: GoogleCall? = null)
+    /**
+     * Data transfer spec §4.2 (rulings 1053, 1055): a transfer still describes the world on [job] when its gate is on, both seats
+     * are still there, the leaver is suspended on that scan, the recipient is on it and neither suspended nor archived, and no
+     * other transfer from this leaver is under way. It rests on no finding, so a finding that resolved (the licence released,
+     * say) does not end it. No Google call.
+     */
+    private fun judgeTransfer(tenant: Tenant, p: Proposal, job: ScanJob?): Judged {
+        val seat = p.subjectId?.let { seats.find(tenant.id, it) }
+        val req = transfers?.find(tenant.id, p.id)
+        val recipient = req?.let { seats.find(tenant.id, it.recipientSeatId) }
+        val skip = when {
+            transfers == null || !gates.dataTransfer(tenant) -> "DATA_TRANSFER_OFF"
+            seat == null -> "SEAT_GONE"
+            req == null || req.sourceSeatId != seat.id -> "TRANSFER_NOT_RECORDED"
+            recipient == null -> "RECIPIENT_GONE"
+            else -> {
+                val onScan = job?.let { transfers.suspendedOnScan(tenant.id, it.id, setOf(seat.id, recipient.id)) }.orEmpty()
+                DataTransferRules.standing(onScan[seat.id], onScan[recipient.id])
+                    ?: if (transfers.unfinishedForSource(tenant.id, seat.id, excluding = p.id) != null) "TRANSFER_IN_PROGRESS" else null
+            }
+        }
+        val go = if (skip == null) TransferGo(recipient!!.primaryEmail, recipient.googleUserId, req!!.includeCalendar) else null
+        return Judged(null, seat, skip, go)
+    }
+
+    private data class Performed(
+        val precheck: GoogleCall?, val write: GoogleCall?, val outcome: ActionOutcome, val reason: String?, val identity: GoogleCall? = null,
+        /** A data transfer's calls beyond the three slots (V54): the recipient's read, the applications list. */
+        val more: List<GoogleCall> = emptyList(),
+    )
+
+    /** Who a claimed transfer is for: the recipient as the newest scan knew them, and whether the calendar goes too. */
+    private data class TransferGo(val recipientEmail: String, val recipientGoogleId: String, val includeCalendar: Boolean)
 
     /**
      * Outside the lock: the fresh reads, then the write only if they say the world is as approved. A licence call names the
@@ -340,6 +395,7 @@ class ActionExecutor(
      */
     private fun perform(w: GoogleWorkspaceWriter, c: Claim.Go): Performed {
         val p = c.proposal
+        if (p.kind == ProposalKind.TRANSFER_DATA) return performTransfer(w, c, c.transfer ?: error("a transfer is claimed with its recipient"))
         val licenceWrite = p.kind == ProposalKind.RELEASE_LICENCE || p.kind == ProposalKind.REASSIGN_LICENCE
         val identity = if (licenceWrite) w.getUser(c.googleUserId) else null
         if (identity != null) refusedBy(p.kind, identity, c.userEmail)?.let { return it.copy(identity = identity) }
@@ -347,6 +403,7 @@ class ActionExecutor(
             ProposalKind.RELEASE_LICENCE, ProposalKind.REASSIGN_LICENCE -> w.getLicenceAssignment(c.productId!!, p.skuId!!, c.userEmail)
             ProposalKind.SUSPEND_USER, ProposalKind.UNSUSPEND_USER -> w.getUser(c.googleUserId)
             ProposalKind.REVIEW -> error("a review is never executed")
+            ProposalKind.TRANSFER_DATA -> error("a transfer is performed by performTransfer")
         }
         if (identity == null) refusedBy(p.kind, pre, null)?.let { return it.copy(precheck = pre) }
         if (pre.transport == Transport.NOT_SENT) return notSent(pre).copy(precheck = pre, identity = identity)
@@ -357,7 +414,7 @@ class ActionExecutor(
                 ProposalKind.REASSIGN_LICENCE -> "LICENCE_ALREADY_ASSIGNED"
                 ProposalKind.SUSPEND_USER -> "ALREADY_SUSPENDED"
                 ProposalKind.UNSUSPEND_USER -> "NOT_SUSPENDED"
-                ProposalKind.REVIEW -> error("unreachable")
+                ProposalKind.REVIEW, ProposalKind.TRANSFER_DATA -> error("unreachable")
             }, identity)
             true -> Unit
         }
@@ -366,12 +423,180 @@ class ActionExecutor(
             ProposalKind.REASSIGN_LICENCE -> w.reassignLicence(c.productId!!, p.skuId!!, c.userEmail)
             ProposalKind.SUSPEND_USER -> w.setSuspended(c.googleUserId, true)
             ProposalKind.UNSUSPEND_USER -> w.setSuspended(c.googleUserId, false)
-            ProposalKind.REVIEW -> error("unreachable")
+            ProposalKind.REVIEW, ProposalKind.TRANSFER_DATA -> error("unreachable")
         }
         val (outcome, reason) = ActionRules.outcomeOf(write.status, write.transport)
         // A request that never left says why (a rejected credential asks the admin to reconnect), instead of the generic reason; so does a refusal the admin can do something about.
         val named = if (write.transport == Transport.NOT_SENT) ActionRules.notSentReason(write.responseJson) else ActionRules.refusalReason(write.status, write.responseJson) ?: reason
         return Performed(pre, write, outcome, named, identity)
+    }
+
+    /**
+     * Data transfer spec §4.3: the leaver read by Google id (still there, the same address, still suspended), the recipient the
+     * same way (still there, the same address, neither suspended nor archived), the applications list (Drive, and Calendar when
+     * asked for), the transfer list (nothing from this leaver under way), then the one request. Each read that does not answer
+     * the question stops it with nothing sent. The request is never retried once it may have left ([HttpGoogleWorkspaceWriter]).
+     */
+    private fun performTransfer(w: GoogleWorkspaceWriter, c: Claim.Go, t: TransferGo): Performed {
+        val source = w.getTransferParty(c.googleUserId)
+        partyRefusal(DataTransferRules.Party.SOURCE, source, c.userEmail)?.let { return it.copy(identity = source) }
+        val recipient = w.getTransferParty(t.recipientGoogleId)
+        partyRefusal(DataTransferRules.Party.RECIPIENT, recipient, t.recipientEmail)?.let { return it.copy(identity = source, more = listOf(recipient)) }
+        val apps = w.listTransferApplications()
+        val more = listOf(recipient, apps)
+        if (apps.transport == Transport.NOT_SENT) return notSent(apps).copy(identity = source, more = more)
+        when (DataTransferRules.appCheck(apps.status, apps.responseJson, t.includeCalendar)) {
+            DataTransferRules.AppCheck.OK -> Unit
+            DataTransferRules.AppCheck.DRIVE_MISSING -> return Performed(null, null, ActionOutcome.FAILED, "DRIVE_NOT_TRANSFERABLE", source, more)
+            DataTransferRules.AppCheck.CALENDAR_MISSING -> return Performed(null, null, ActionOutcome.FAILED, "CALENDAR_NOT_TRANSFERABLE", source, more)
+            DataTransferRules.AppCheck.UNREADABLE -> return Performed(null, null, ActionOutcome.FAILED, unanswered(apps), source, more)
+        }
+        val pre = w.listTransfers(c.googleUserId)
+        if (pre.transport == Transport.NOT_SENT) return notSent(pre).copy(precheck = pre, identity = source, more = more)
+        when (DataTransferRules.listCheck(pre.status, pre.responseJson)) {
+            DataTransferRules.ListCheck.CLEAR -> Unit
+            DataTransferRules.ListCheck.IN_PROGRESS -> return Performed(pre, null, ActionOutcome.SKIPPED_CHANGED, "TRANSFER_IN_PROGRESS", source, more)
+            DataTransferRules.ListCheck.TOO_MANY -> return Performed(pre, null, ActionOutcome.FAILED, "PRECHECK_TOO_MANY_TRANSFERS", source, more)
+            DataTransferRules.ListCheck.UNREADABLE -> return Performed(pre, null, ActionOutcome.FAILED, unanswered(pre), source, more)
+        }
+        val write = w.insertTransfer(c.googleUserId, t.recipientGoogleId, DataTransferRules.applications(t.includeCalendar))
+        val (outcome, reason) = ActionRules.outcomeOf(write.status, write.transport)
+        val named = if (write.transport == Transport.NOT_SENT) ActionRules.notSentReason(write.responseJson) else reason
+        return Performed(pre, write, outcome, named, source, more)
+    }
+
+    /** What one side's fresh read refuses, or null to go on; the caller fills in the calls. */
+    private fun partyRefusal(party: DataTransferRules.Party, read: GoogleCall, expectedEmail: String): Performed? {
+        if (read.transport == Transport.NOT_SENT) return notSent(read)
+        val recipient = party == DataTransferRules.Party.RECIPIENT
+        return when (DataTransferRules.party(party, read.status, read.responseJson, expectedEmail)) {
+            DataTransferRules.FreshParty.FINE -> null
+            DataTransferRules.FreshParty.GONE -> Performed(null, null, ActionOutcome.SKIPPED_CHANGED, if (recipient) "RECIPIENT_GONE" else "USER_GONE")
+            DataTransferRules.FreshParty.ADDRESS_CHANGED -> Performed(null, null, ActionOutcome.SKIPPED_CHANGED, if (recipient) "RECIPIENT_ADDRESS_CHANGED" else "USER_ADDRESS_CHANGED")
+            DataTransferRules.FreshParty.SOURCE_NOT_SUSPENDED -> Performed(null, null, ActionOutcome.SKIPPED_CHANGED, DataTransferRules.SOURCE_NOT_SUSPENDED)
+            DataTransferRules.FreshParty.RECIPIENT_NOT_ACTIVE -> Performed(null, null, ActionOutcome.SKIPPED_CHANGED, DataTransferRules.RECIPIENT_NOT_ACTIVE)
+            DataTransferRules.FreshParty.UNREADABLE -> Performed(null, null, ActionOutcome.FAILED, unanswered(read))
+        }
+    }
+
+    /**
+     * Under the lock, right after the evidence row is final: the transfer's own row (data transfer spec §5.1). Google accepted it:
+     * its id, its first status, the next read. Anything else: nothing was asked of Google ([DataTransferRules.TransferStatus.NOT_SENT]),
+     * or it may have been ([DataTransferRules.TransferStatus.UNCONFIRMED]) until the transfer list settles it.
+     */
+    private fun recordTransfer(tenant: Tenant, claim: Claim.Go, calls: Performed, outcome: ActionOutcome, now: Instant) {
+        val store = transfers ?: return
+        val p = claim.proposal.id
+        when (outcome) {
+            ActionOutcome.DONE -> {
+                val parsed = DataTransferRules.parseTransfer(calls.write?.responseJson)
+                store.markRequested(tenant.id, p, claim.actionId, parsed?.id, statusUpdate(parsed, calls.write?.responseJson, now, now), requestedAt = now)
+            }
+            ActionOutcome.UNKNOWN_OUTCOME -> store.markOutcome(tenant.id, p, claim.actionId, DataTransferRules.TransferStatus.UNCONFIRMED)
+            else -> store.markOutcome(tenant.id, p, claim.actionId, DataTransferRules.TransferStatus.NOT_SENT)
+        }
+    }
+
+    /** What a status read (or the request's own answer) stores: Google's codes verbatim, Radar's status, when to read again. */
+    private fun statusUpdate(parsed: DataTransferRules.ParsedTransfer?, response: String?, requestedAt: Instant, now: Instant): TransferStatusUpdate {
+        // Accepted with no status yet is a request not yet started; a status Radar does not know stays unknown, never done.
+        val status = if (parsed?.overall == null) DataTransferRules.TransferStatus.REQUESTED else parsed.status
+        return TransferStatusUpdate(
+            status = status, googleStatus = parsed?.overall, driveStatus = parsed?.apps?.get(DataTransferRules.DRIVE_APP_ID),
+            calendarStatus = parsed?.apps?.get(DataTransferRules.CALENDAR_APP_ID), statusResponse = response, checkedAt = now,
+            nextCheckAt = if (status.final) null else DataTransferRules.nextCheck(requestedAt, now), googleTransferId = parsed?.id,
+        )
+    }
+
+    /**
+     * Data transfer spec §4.4, ruling 1063: reads where each transfer of the tenant that is due stands (`transfers.get` by its id,
+     * or the leaver's transfer list when Google's first answer gave none) and stores it. Never sends anything. Off (actions, the
+     * gate, or the scope not held) it reads nothing. At most [limit] per call. Returns how many statuses were stored.
+     */
+    fun refreshTransfers(tenant: Tenant, limit: Int = REFRESH_LIMIT): Int {
+        val store = transfers ?: return 0
+        if (!props.actionsEnabled || !gates.dataTransfer(tenant)) return 0
+        if (!OAuthScopes.hasDataTransfer(credentials.grantedScopes(tenant.id))) return 0
+        val now = clock.instant()
+        val due = store.due(tenant.id, now, limit)
+        if (due.isEmpty()) return 0
+        val w = writers.forTenant(tenant.id)
+        var stored = 0
+        for (d in due) {
+            try {
+                val requestedAt = d.requestedAt ?: d.createdAt
+                val next = DataTransferRules.nextCheck(requestedAt, now)
+                val id = d.googleTransferId
+                val read = if (id != null) w.getTransfer(id) else seats.find(tenant.id, d.sourceSeatId)?.let { w.listTransfers(it.googleUserId) }
+                if (read == null) { store.deferCheck(tenant.id, d.proposalId, null); continue }
+                val parsed = when {
+                    read.status != 200 -> null
+                    id != null -> DataTransferRules.parseTransfer(read.responseJson)
+                    else -> {
+                        val recipient = seats.find(tenant.id, d.recipientSeatId)
+                        DataTransferRules.parseList(read.responseJson)?.let { page -> recipient?.let { DataTransferRules.settledBy(page, it.googleUserId, requestedAt) } }
+                    }
+                }
+                if (read.status == 404 && id != null) {
+                    // Google no longer knows the transfer: said as unknown, never as done (ruling 1062).
+                    store.updateStatus(tenant.id, d.proposalId, TransferStatusUpdate(DataTransferRules.TransferStatus.UNRECOGNISED, "NOT_FOUND", null, null, read.responseJson, now, next))
+                    stored++
+                } else if (parsed == null) {
+                    store.deferCheck(tenant.id, d.proposalId, next)
+                } else {
+                    store.updateStatus(tenant.id, d.proposalId, statusUpdate(parsed, read.responseJson, requestedAt, now))
+                    stored++
+                }
+            } catch (e: Exception) {
+                log.warn("tenant {}: reading transfer {} failed: {}", tenant.id, d.proposalId, e.javaClass.simpleName)
+            }
+        }
+        return stored
+    }
+
+    /**
+     * Data transfer spec §4.5, ruling 1066: a transfer request whose answer never came is settled from Google's transfer list, read
+     * at least [DataTransferRules.SETTLE_AFTER] after it ended. A transfer to the same recipient requested since the claim means it
+     * landed: the row DONE (`SETTLED_BY_TRANSFER_LIST`), the proposal EXECUTED, the transfer's id kept. None, on a list that is all
+     * there is, means it did not: FAILED (`UNKNOWN_OUTCOME_UNSETTLED`), so the admin may approve it again. A list that did not
+     * answer, or has more pages, settles nothing yet. The list read is kept on the row. Never a resend. Returns how many settled.
+     */
+    fun settleUnknownTransfers(tenant: Tenant): Int {
+        val store = transfers ?: return 0
+        if (!props.actionsEnabled || !gates.dataTransfer(tenant)) return 0
+        if (!OAuthScopes.hasDataTransfer(credentials.grantedScopes(tenant.id))) return 0
+        val now = clock.instant()
+        val rows = actions.unknownTransfers(tenant.id, now.minus(DataTransferRules.SETTLE_AFTER))
+        if (rows.isEmpty()) return 0
+        val w = writers.forTenant(tenant.id)
+        var settled = 0
+        for (a in rows) {
+            try {
+                val req = store.find(tenant.id, a.proposalId) ?: continue
+                val source = a.subjectId?.let { seats.find(tenant.id, it) } ?: continue
+                val recipient = seats.find(tenant.id, req.recipientSeatId) ?: continue
+                val read = w.listTransfers(source.googleUserId)
+                if (read.status != 200) continue
+                val page = DataTransferRules.parseList(read.responseJson) ?: continue
+                val found = DataTransferRules.settledBy(page, recipient.googleUserId, a.startedAt)
+                if (found == null && page.more) continue
+                val done = jobs.inTenantLock(tenant.id) {
+                    val outcome = if (found != null) ActionOutcome.DONE else ActionOutcome.FAILED
+                    val reason = if (found != null) DataTransferRules.SETTLED_BY_TRANSFER_LIST else "UNKNOWN_OUTCOME_UNSETTLED"
+                    if (!actions.settleUnknownTransfer(tenant.id, a.id, outcome, reason, read.recorded())) return@inTenantLock false
+                    if (proposals.find(tenant.id, a.proposalId)?.state == ProposalState.APPROVED) {
+                        proposals.finishExecution(tenant.id, a.proposalId, if (found != null) ProposalState.EXECUTED else ProposalState.FAILED, now)
+                    }
+                    if (found != null) store.markRequested(tenant.id, a.proposalId, a.id, found.id, statusUpdate(found, read.responseJson, found.requestTime ?: a.startedAt, now), found.requestTime ?: a.startedAt)
+                    else store.markOutcome(tenant.id, a.proposalId, a.id, DataTransferRules.TransferStatus.NOT_SENT)
+                    true
+                }
+                if (done) { settled++; log.info("tenant {}: unknown transfer {} settled {}", tenant.id, a.id, if (found != null) "requested" else "not requested") }
+            } catch (e: Exception) {
+                log.warn("tenant {}: settling transfer {} failed: {}", tenant.id, a.id, e.javaClass.simpleName)
+            }
+        }
+        return settled
     }
 
     /** What the Directory read refuses, or null to go on. The calls are filled in by the caller, which knows the slot this read belongs in. */
@@ -404,5 +629,7 @@ class ActionExecutor(
          * active. `SEAT_NOT_JUDGED`, `PRODUCT_UNKNOWN`, `SEAT_NOT_ELIGIBLE` and `SUSPENSIONS_OFF` are not: they are left for the claim.
          */
         val DEFINITE_SKIPS = setOf("FINDING_RESOLVED", "SEAT_GONE", "SEAT_IS_ADMIN", "SEAT_IS_CONNECTED_ADMIN", "SEAT_ACTIVE")
+        /** How many transfer statuses one [refreshTransfers] reads at most (one tenant, one poll). */
+        const val REFRESH_LIMIT = 20
     }
 }

@@ -113,6 +113,8 @@ export function proposalTitle(kind: ProposalKind, skuName: string | null): strin
       return skuName ? `Re-assign the ${skuName} licence` : "Re-assign the licence";
     case "REVIEW":
       return "Review in the Admin console";
+    case "TRANSFER_DATA":
+      return "Transfer the files";
   }
 }
 

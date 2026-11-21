@@ -409,6 +409,46 @@ describe("Security", () => {
     });
   });
 
+  describe("Token log (spec 2026-11-21 token log §5, ruling 817)", () => {
+    const TOKEN = {
+      state: "READ", windowStart: "2026-10-22", requestsRead: "READ", grantsRead: "READ", revokesRead: "READ", moreApps: 0, unattributed: 0, refusedReason: null,
+      requested: [{ name: "Miro", clientId: "miro-id", people: 2, requests: 2, lastOn: "2026-11-12" }], changed: [],
+    };
+    const withApps = () =>
+      view({ apps: { state: "READY", readState: "READ", unavailableReason: null, reportDate: "2026-11-18", truncated: false, apps: [{ name: "Slack", users: 4 }] } });
+
+    function serveAll() {
+      vi.mocked(fetch).mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === "/api/v1/scans/job-1/token-log") return jsonResponse(200, TOKEN);
+        if (url === "/api/v1/scans/job-1/hygiene") return jsonResponse(200, withApps());
+        return jsonResponse(404, {});
+      });
+    }
+
+    it("off (the default): no request for the token log, and no section, though the server would answer", async () => {
+      serveAll();
+      await act(async () => {
+        render(<Security jobId="job-1" />);
+      });
+      expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0])).filter((u) => u.includes("token"))).toEqual([]);
+      expect(document.getElementById("app-requests")).toBeNull();
+    });
+
+    it("on: the section right after the app list, with no button", async () => {
+      serveAll();
+      await act(async () => {
+        render(<Security jobId="job-1" scanStatus="COMPLETE" tokenLogEnabled />);
+      });
+      expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toContain("/api/v1/scans/job-1/token-log");
+      const order = document.getElementById("authorized-apps")!.compareDocumentPosition(document.getElementById("app-requests")!);
+      expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const requests = within(screen.getByRole("table", { name: "Apps people asked for, from Google's token log" }));
+      expect(requests.getByRole("rowheader", { name: /^Miro/ })).toBeVisible();
+      expect(screen.queryAllByRole("button")).toEqual([]);
+    });
+  });
+
   it("shows mail DNS and the app list even when Google's account report could not be read", async () => {
     routeFetch([
       jsonResponse(200, view({

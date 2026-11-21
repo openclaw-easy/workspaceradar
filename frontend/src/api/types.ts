@@ -359,6 +359,9 @@ export interface SessionDto {
   /** Drive sharing spec §7.2: whether Security shows "Files shared outside your domain" (`DRIVE_SHARING_ENABLED`).
    *  Absent from a server older than the feature, which reads as off. */
   driveSharingEnabled?: boolean;
+  /** Token log spec §5: whether Security shows "App requests and recent access changes" (`TOKEN_LOG_ENABLED`).
+   *  Absent from a server older than the feature, which reads as off. */
+  tokenLogEnabled?: boolean;
   /** The agent's persona name; null while it is switched off. */
   agentName: string | null;
 }
@@ -1822,4 +1825,47 @@ export interface PreferenceRequestDto {
 export interface AgentSettingsUpdateDto {
   timeZone?: string | null;
   namesInEmail?: boolean | null;
+}
+
+/**
+ * tokenlog/TokenLogView.kt: `enum class TokenLogState` (token log spec §3). OFF: `TOKEN_LOG_ENABLED` is off; WAITING: the scan has
+ * not finished.
+ */
+export type TokenLogState = "READ" | "PARTIAL" | "REFUSED" | "UNREAD" | "OFF" | "WAITING";
+
+/** google/TokenLogEvents.kt: `enum class TokenNameRead`, one part's own read (ruling 824). */
+export type TokenNameRead = "READ" | "PARTIAL" | "UNREAD" | "NOT_READABLE";
+
+/** One app people asked for (api/dto/TokenLogDto.kt). No field names a person. */
+export interface TokenRequestDto {
+  name: string | null;
+  clientId: string | null;
+  people: number;
+  requests: number;
+  lastOn: string;
+}
+
+/** One app whose access was given or removed. `people` counts who gave access; removals have no people count (ruling 810). */
+export interface TokenChangeDto {
+  name: string | null;
+  clientId: string | null;
+  people: number;
+  grants: number;
+  lastGivenOn: string | null;
+  removals: number;
+  lastRemovedOn: string | null;
+}
+
+/** `GET /api/v1/scans/{id}/token-log` (api/dto/TokenLogDto.kt, token log spec §5). */
+export interface TokenLogDto {
+  state: TokenLogState;
+  windowStart: string | null;
+  requestsRead: TokenNameRead | null;
+  grantsRead: TokenNameRead | null;
+  revokesRead: TokenNameRead | null;
+  requested: TokenRequestDto[];
+  changed: TokenChangeDto[];
+  moreApps: number;
+  unattributed: number;
+  refusedReason: string | null;
 }

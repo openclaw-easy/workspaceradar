@@ -147,6 +147,11 @@ licencereclaim:
   # Drive log, no row, no section, briefing part, chip or finding. Turned on by the owner after the spec §9 live checks.
   drive-sharing:
     enabled: ${DRIVE_SHARING_ENABLED:false}
+  # Daily admin-log read between weekly scans (docs/superpowers/specs/2026-11-21-admin-log-poll-design.md). Off by default: no
+  # daily request to Google, no "since this scan" rows, no same-day alert offered or sent. Turned on by the owner after the
+  # spec §6 live checks.
+  admin-log-poll:
+    enabled: ${ADMIN_LOG_POLL_ENABLED:false}
 
 # Funnel analytics: anonymous events sent from the server to Google Analytics 4 (Measurement
 # Protocol); no script, no cookie, nothing that identifies a visitor (analytics/Ga4FunnelAnalytics).

@@ -152,8 +152,16 @@ class AgentController(
     private val gates: FeatureGates = FeatureGates(props),
     /** The figure a plan-changed schedule stands at under the plan now (ruling 659). Absent: no `currentFigure` is sent. */
     private val figures: OpenProposalFigures? = null,
+    /** Admin-log poll spec (2026-11-21) §4.2: Home's daily-check line. Absent: none is sent. */
+    private val adminLogReader: com.licencereclaim.adminlog.AdminLogReader? = null,
+    /** Ruling 850: the same-day alert is offered only with the daily read on. */
+    private val adminLogPoll: com.licencereclaim.adminlog.AdminLogPollProperties = com.licencereclaim.adminlog.AdminLogPollProperties(),
 ) {
     private val log = LoggerFactory.getLogger(AgentController::class.java)
+
+    /** [SUPPORTED_ROUTINES], and the same-day alert while the daily read is on (ruling 869). */
+    private val offeredRoutines: Set<RoutineKind> get() =
+        if (adminLogPoll.enabled) SUPPORTED_ROUTINES + RoutineKind.ADMIN_ALERT else SUPPORTED_ROUTINES
 
     // ---- Profile ----
 
@@ -235,6 +243,7 @@ class AgentController(
                 flaggedLine = facts?.takeIf { BriefingPart.FLAGGED in it.parts() }?.let { BriefingTemplate.lead(BriefingPart.FLAGGED, it) },
                 // Drive sharing spec §6.4: the Drive lead beside the other parts, counts only, as the email says it.
                 driveLine = facts?.takeIf { BriefingPart.DRIVE_SHARING in it.parts() }?.let { BriefingTemplate.lead(BriefingPart.DRIVE_SHARING, it) },
+                dailyCheckLine = job?.let { dailyCheckLine(tenant, it) },
                 ask = if (job != null) {
                     AskQuestionDto.chips({ entitlement.isPaid(tenant) }, com.licencereclaim.ask.AskQuestion.hidden(gates.driveSharing(tenant))) { log.warn("home: the paid check for Ask Radar's chips failed, tenant {}: {}", tenant.id, it.javaClass.simpleName) }
                 } else emptyList(),
@@ -252,6 +261,14 @@ class AgentController(
         val text = stored.text.leads[part]
         val modelWrote = stored.writtenBy == WrittenBy.AI && text != null && part in BriefingTemplate.MODEL_PARTS
         return LeadDto(stored.text.headline, text ?: BriefingTemplate.lead(part, facts), if (modelWrote) WrittenBy.AI else WrittenBy.TEMPLATE)
+    }
+
+    /** Spec 2026-11-21 §4.2: optional as the admin log is (ruling 271); a failure reading it leaves the line out. */
+    private fun dailyCheckLine(tenant: Tenant, job: ScanJob): String? = try {
+        adminLogReader?.sinceScan(tenant.id, job.id)?.let { adminLogReader.dailyCheckLine(tenant, it) }
+    } catch (e: Exception) {
+        log.warn("home: the daily check line could not be read for tenant {}: {}", tenant.id, e.javaClass.simpleName)
+        null
     }
 
     private fun number(f: BriefingFacts) = NumberDto(
@@ -546,7 +563,7 @@ class AgentController(
 
     /** Only the routines sent with content of their own ([SUPPORTED_ROUTINES]). */
     private fun supportedRoutines(tenant: Tenant): List<RoutineDto> =
-        routineSwitch.statuses(tenant).filter { it.kind in SUPPORTED_ROUTINES }.map(::routineDto)
+        routineSwitch.statuses(tenant).filter { it.kind in offeredRoutines }.map(::routineDto)
 
     /**
      * Answers the routine as it now stands, so the app can say when the first email goes. Switching
@@ -556,7 +573,7 @@ class AgentController(
     @PutMapping("/routines/{kind}")
     fun setRoutine(@PathVariable kind: RoutineKind, @RequestBody body: RoutineUpdateRequestDto, http: HttpServletRequest): ResponseEntity<Any> {
         val tenant = tenant(http) ?: return unauthorized()
-        if (kind !in SUPPORTED_ROUTINES) return ResponseEntity.notFound().build()
+        if (kind !in offeredRoutines) return ResponseEntity.notFound().build()
         if (body.enabled && !entitlement.isPaid(tenant)) {
             return ResponseEntity.status(HttpStatus.PAYMENT_REQUIRED).body(mapOf("reason" to BillingReasons.PAID_FEATURE))
         }

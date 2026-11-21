@@ -32,8 +32,8 @@ object RoutineClock {
             // The nearest threshold not yet passed: 50 days out is the 90-day notice, 20 days out the 30-day one.
             RENEWAL_THRESHOLDS.lastOrNull { days in 0..it }?.let { "R$it|$date" }
         }
-        // Keyed by the scan that produced the changes, not by the calendar.
-        RoutineKind.CHANGES -> null
+        // Keyed by the scan that produced the changes, not by the calendar; the alert by the day its daily read ran.
+        RoutineKind.CHANGES, RoutineKind.ADMIN_ALERT -> null
     }
 
     /** The renewal a countdown's period key names; null for any other key. */
@@ -49,7 +49,7 @@ object RoutineClock {
             .let { if (it.isAfter(local)) it else it.plusWeeks(1) }
         RoutineKind.MONTHLY_SAVINGS_STATEMENT -> local.toLocalDate().withDayOfMonth(1).atTime(SEND_FROM)
             .let { if (it.isAfter(local)) it else it.plusMonths(1) }
-        RoutineKind.RENEWAL_COUNTDOWN, RoutineKind.CHANGES -> null
+        RoutineKind.RENEWAL_COUNTDOWN, RoutineKind.CHANGES, RoutineKind.ADMIN_ALERT -> null
     }
 
     fun isDue(kind: RoutineKind, local: LocalDateTime, lastPeriod: String?, renewalDate: LocalDate?): Boolean {
@@ -59,7 +59,7 @@ object RoutineClock {
             RoutineKind.WEEKLY_BRIEFING -> local.toLocalDate().with(DayOfWeek.MONDAY).atTime(SEND_FROM)
             RoutineKind.MONTHLY_SAVINGS_STATEMENT -> local.toLocalDate().withDayOfMonth(1).atTime(SEND_FROM)
             RoutineKind.RENEWAL_COUNTDOWN -> local.toLocalDate().atTime(SEND_FROM)
-            RoutineKind.CHANGES -> return false
+            RoutineKind.CHANGES, RoutineKind.ADMIN_ALERT -> return false
         }
         return !local.isBefore(opensAt)
     }
@@ -87,7 +87,7 @@ object RoutineClock {
      */
     fun nextPeriodAfter(kind: RoutineKind, local: LocalDateTime, lastPeriod: String?, renewalDate: LocalDate?): LocalDateTime? = when (kind) {
         RoutineKind.WEEKLY_BRIEFING, RoutineKind.MONTHLY_SAVINGS_STATEMENT -> nextOpens(kind, local)
-        RoutineKind.CHANGES -> null
+        RoutineKind.CHANGES, RoutineKind.ADMIN_ALERT -> null
         RoutineKind.RENEWAL_COUNTDOWN -> renewalDate?.let { date ->
             RENEWAL_THRESHOLDS.map { date.minusDays(it).atTime(SEND_FROM) }
                 .filter { it.isAfter(local) && periodKey(kind, it, date) != lastPeriod }

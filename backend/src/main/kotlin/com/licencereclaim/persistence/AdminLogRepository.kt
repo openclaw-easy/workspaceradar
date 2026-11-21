@@ -104,6 +104,40 @@ class AdminLogRepository(private val jdbc: JdbcClient, private val jdbcTemplate:
         })
     }
 
+    /**
+     * Admin-log poll spec (2026-11-21) §2.3, ruling 858: the daily read's events, inserted only where none is stored. A stored
+     * row is never changed by a poll, so a scan's view and matches stay its own. Call inside the poll's save transaction.
+     * Returns the keys inserted.
+     */
+    fun insertNew(tenantId: UUID, events: List<AdminLogEventRow>): Set<String> {
+        val rows = events.distinctBy { it.key }.sortedBy { it.key }
+        if (rows.isEmpty()) return emptySet()
+        val counts = jdbcTemplate.batchUpdate(INSERT_NEW, rows.map {
+            val details = mapper.writeValueAsString(it.details)
+            arrayOf<Any?>(
+                tenantId, it.key, it.name, it.group.name, Timestamp.from(it.occurredAt), it.actorKind.name, it.actorSeatId, it.actorDomain,
+                it.targetSeatId, it.targetKind.name, details, details, it.firstScanJobId, Timestamp.from(it.firstSeenAt),
+            )
+        })
+        return rows.zip(counts.toList()).filter { (_, n) -> n > 0 }.map { it.first.key }.toSet()
+    }
+
+    /**
+     * Ruling 873: the same-day alert's candidates, events of [names] that occurred after [after] and at or before [until] and
+     * were never in an alert, whoever stored them. Newest first.
+     */
+    fun alertCandidates(tenantId: UUID, names: Set<String>, after: Instant, until: Instant): List<AdminLogEventRow> =
+        jdbc.sql(
+            """$SELECT where tenant_id = ? and event_name = any(?::text[]) and occurred_at > ? and occurred_at <= ? and alerted_on is null
+               order by occurred_at desc, event_key""",
+        ).params(tenantId, names.sorted().toTypedArray(), Timestamp.from(after), Timestamp.from(until)).query { rs, _ -> map(rs) }.list()
+
+    /** Ruling 874: [keys] were counted by the alert of [day]; only a key never alerted is marked. Returns how many were marked. */
+    fun markAlerted(tenantId: UUID, keys: Collection<String>, day: LocalDate): Int =
+        if (keys.isEmpty()) 0
+        else jdbc.sql("update admin_log_event set alerted_on = ? where tenant_id = ? and event_key = any(?::text[]) and alerted_on is null")
+            .params(day, tenantId, keys.sorted().toTypedArray()).update()
+
     fun scan(tenantId: UUID, jobId: UUID): AdminLogScanRecord? =
         jdbc.sql(
             """select fetched, unavailable_reason, window_end, read_events, unread_events, not_readable_events, unmatched_targets
@@ -182,6 +216,11 @@ class AdminLogRepository(private val jdbc: JdbcClient, private val jdbcTemplate:
         private const val OMITTED = """{"omitted":true}"""
         private const val SELECT = """select event_key, event_name, event_group, occurred_at, actor_kind, actor_seat_id, actor_domain,
                                              target_kind, target_seat_id, details, first_scan_job_id, first_seen_at from admin_log_event"""
+        private const val INSERT_NEW = """insert into admin_log_event (tenant_id, event_key, event_name, event_group, occurred_at, actor_kind, actor_seat_id,
+                                                       actor_domain, target_seat_id, target_kind, details, first_scan_job_id, first_seen_at)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                       case when octet_length(?::jsonb::text) <= $MAX_DETAILS_BYTES then ?::jsonb else '$OMITTED'::jsonb end, ?, ?)
+               on conflict (tenant_id, event_key) do nothing"""
         private const val UPSERT = """insert into admin_log_event (tenant_id, event_key, event_name, event_group, occurred_at, actor_kind, actor_seat_id,
                                                        actor_domain, target_seat_id, target_kind, details, first_scan_job_id, first_seen_at)
                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,

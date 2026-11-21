@@ -85,6 +85,9 @@ data class HomeDto(
     val flaggedLine: String? = null,
     /** Drive sharing spec §6.4: the DRIVE_SHARING lead (counts only), or null. */
     val driveLine: String? = null,
+    /** Admin-log poll spec (2026-11-21) §4.2: what the daily read found since the scan (counts only); absent (not null) when none. */
+    @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    val dailyCheckLine: String? = null,
     /** Spec 2026-11-20 §3: Ask Radar's chips, their words from `AskText`; none before the first finished scan. */
     val ask: List<AskQuestionDto> = emptyList(),
 )

@@ -71,6 +71,15 @@ class SeatRepository(private val jdbc: JdbcClient, private val jdbcTemplate: Jdb
             .query { rs, _ -> rs.getObject("id", UUID::class.java) to rs.getString("primary_email") }
             .list().toMap()
 
+    /**
+     * Admin-log poll spec (2026-11-21) §2.4, ruling 860: the primary email of each seat a roster read listed at or after [since]
+     * (`last_seen_at`, stamped by the roster stage): the base scan's roster, not every account Radar still keeps.
+     */
+    fun emailsSeenSince(tenantId: UUID, since: Instant): Map<UUID, String> =
+        jdbc.sql("select id, primary_email from seat where tenant_id = ? and last_seen_at >= ?").params(tenantId, Timestamp.from(since))
+            .query { rs, _ -> rs.getObject("id", UUID::class.java) to rs.getString("primary_email") }
+            .list().toMap()
+
     /** When the Directory says each of [seatIds] was created; a seat of another tenant matches nothing. */
     fun creationTimes(tenantId: UUID, seatIds: Set<UUID>): Map<UUID, Instant> =
         if (seatIds.isEmpty()) emptyMap()

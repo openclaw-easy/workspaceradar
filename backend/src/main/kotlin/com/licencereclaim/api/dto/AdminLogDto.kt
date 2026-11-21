@@ -1,5 +1,6 @@
 package com.licencereclaim.api.dto
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.databind.JsonNode
 import com.licencereclaim.google.AdminLogGroup
 import java.time.Instant
@@ -18,6 +19,21 @@ data class AdminLogDto(
     val unreadGroups: List<AdminLogGroup>,
     val days: List<AdminLogDayDto>,
     val truncated: Boolean,
+    /** Admin-log poll spec (2026-11-21) §4.1: what the daily read found since this scan; absent (not null) when none. */
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val sinceScan: AdminLogSinceDto? = null,
+)
+
+/**
+ * Spec §4.1: the daily read's rows after the scan. [checkedAt] is the read's time ([checkedOn] and [checkedTime] in the tenant's
+ * zone); [unreadGroups] the groups with a name it could not read. No evidence link (ruling 861).
+ */
+data class AdminLogSinceDto(
+    val checkedAt: Instant,
+    val checkedOn: LocalDate,
+    val checkedTime: String,
+    val unreadGroups: List<AdminLogGroup>,
+    val days: List<AdminLogDayDto>,
 )
 
 data class AdminLogDayDto(val date: LocalDate, val rows: List<AdminLogRowDto>)
@@ -48,6 +64,18 @@ data class GoogleFlaggedDto(
     val unavailableReason: String?,
     val months: Int,
     val since: LocalDate?,
+    val incomplete: Boolean,
+    val rows: List<GoogleFlaggedRowDto>,
+    /** Admin-log poll spec (2026-11-21) §4.1: Google's warnings the daily read found since this scan; absent when none. */
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val sinceScan: GoogleFlaggedSinceDto? = null,
+)
+
+/** Spec §4.1: the daily read's warnings after the scan, newest first; [incomplete] when one of the ten names was unread. */
+data class GoogleFlaggedSinceDto(
+    val checkedAt: Instant,
+    val checkedOn: LocalDate,
+    val checkedTime: String,
     val incomplete: Boolean,
     val rows: List<GoogleFlaggedRowDto>,
 )

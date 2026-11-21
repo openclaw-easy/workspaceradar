@@ -218,7 +218,11 @@ data class Schedule(
     init { require(runBy.isAfter(dueAt)) { "a schedule's window ends after it is due" } }
 }
 
-enum class RoutineKind { WEEKLY_BRIEFING, RENEWAL_COUNTDOWN, CHANGES, MONTHLY_SAVINGS_STATEMENT }
+/**
+ * [ADMIN_ALERT]: admin-log poll spec (2026-11-21) §4.3, the same-day security alert. Queued by the daily read of the admin log
+ * ([AdminAlertService]), never by the calendar sweep; off unless an admin switches it on.
+ */
+enum class RoutineKind { WEEKLY_BRIEFING, RENEWAL_COUNTDOWN, CHANGES, MONTHLY_SAVINGS_STATEMENT, ADMIN_ALERT }
 /** How a routine came on: by the admin in the app, or with the first paid subscription. */
 enum class RoutineVia { APP, UPGRADE }
 enum class PreferenceKind { IGNORE_SEAT, IGNORE_OU, IGNORE_KIND }

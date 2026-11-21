@@ -347,6 +347,7 @@ Resources:
             - { Name: SECURITY_READS_ENABLED, Value: "false" }
             - { Name: SECURITY_READS_PREVIEW_CUSTOMER_IDS, Value: "" }
             - { Name: DRIVE_SHARING_ENABLED, Value: "false" }
+            - { Name: ADMIN_LOG_POLL_ENABLED, Value: "false" }
             - { Name: AGENT_FROM, Value: "" }
             - { Name: AGENT_NAME, Value: "" }
             - { Name: AGENT_LINK_KEY, Value: "" }

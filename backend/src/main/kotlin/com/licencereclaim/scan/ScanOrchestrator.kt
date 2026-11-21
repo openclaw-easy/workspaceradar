@@ -245,6 +245,21 @@ class ScanOrchestrator(
         buildHttpClient(restClient, accessToken, customerId, job.tenantId, job.id)
     }
 
+    /**
+     * Admin-log poll spec (2026-11-21) §2.3, ruling 861: the client the daily admin-log read uses. Its responses are recorded
+     * under [baseJobId], a finished scan, with [POLL_EVIDENCE_PREFIX] before each endpoint, so the scan's own evidence links
+     * never show them; and with no heartbeat, which a finished scan would refuse.
+     */
+    fun pollClientFor(restClient: RestClient, accessToken: () -> String, customerId: String, tenantId: UUID, baseJobId: UUID): GoogleWorkspaceClient =
+        HttpGoogleWorkspaceClient(
+            restClient = restClient,
+            accessToken = accessToken,
+            customerId = customerId,
+            rawRecorder = RawResponseRecorder { api, endpoint, params, body, status ->
+                evidence.record(tenantId, baseJobId, api, POLL_EVIDENCE_PREFIX + endpoint, params, body, status)
+            },
+        )
+
     /** Builds the one [HttpGoogleWorkspaceClient] a real scan uses, with its
      *  [RawResponseRecorder] writing to [evidence] under this exact job -- see the class KDoc
      *  for why this must happen after [jobs.create], not in [com.licencereclaim.api.ScanController]. */
@@ -665,5 +680,8 @@ class ScanOrchestrator(
 
         /** The stored Google grant was refused; the admin has to reconnect. See [TenantRepository.dueForMonitoring]. */
         const val AUTH_FAILED = "AUTH_FAILED"
+
+        /** Ruling 861: what the daily admin-log read's evidence endpoints start with, under its base scan. */
+        const val POLL_EVIDENCE_PREFIX = "daily check "
     }
 }

@@ -4,7 +4,10 @@ import com.licencereclaim.agent.BriefingAdminLog
 import com.licencereclaim.agent.BriefingFlagged
 import com.licencereclaim.google.AdminLogGroup
 import com.licencereclaim.google.AdminLogEvents
+import com.licencereclaim.agent.BriefingTemplate
 import com.licencereclaim.persistence.AdminLogEventRow
+import com.licencereclaim.persistence.AdminLogPollRepository
+import com.licencereclaim.persistence.EarlierAdminLogRead
 import com.licencereclaim.persistence.AdminLogRepository
 import com.licencereclaim.persistence.AdminLogScanRecord
 import com.licencereclaim.persistence.AdminLogTargetKind
@@ -22,7 +25,40 @@ import java.util.UUID
  * through here sees the `admin` names only ([AdminLogScanRecord.admin], ruling 402): Google's login warnings are not admin changes.
  */
 @Component
-class AdminLogReader(private val repo: AdminLogRepository, private val jobs: ScanJobRepository) {
+class AdminLogReader(
+    private val repo: AdminLogRepository,
+    private val jobs: ScanJobRepository,
+    private val polls: AdminLogPollRepository? = null,
+    private val pollProps: AdminLogPollProperties = AdminLogPollProperties(),
+) {
+
+    /**
+     * Admin-log poll spec (2026-11-21) §4.1, ruling 866: what the daily read found after [jobId]'s read, only while [jobId] is the
+     * latest finished scan and the latest read's base. Null otherwise, when the flag is off, and when the read saw nothing of the
+     * log (no block is drawn for it). Events of names that read covered, after the scan's read and up to the poll's, newest first.
+     */
+    fun sinceScan(tenantId: UUID, jobId: UUID): AdminLogSince? {
+        if (!pollProps.enabled) return null
+        val latest = jobs.latestFinished(tenantId)?.takeIf { it.id == jobId } ?: return null
+        val poll = polls?.find(tenantId)?.takeIf { it.baseScanJobId == jobId } ?: return null
+        val record = poll.record?.takeIf { !it.wholeLogUnread } ?: return null
+        val scanEnd = repo.scan(tenantId, jobId)?.takeIf { it.fetched }?.windowEnd ?: latest.startedAt ?: return null
+        if (!record.windowEnd.isAfter(scanEnd)) return null
+        val events = repo.view(tenantId, record, nonSettingsFrom = scanEnd, settingsFrom = scanEnd)
+        return AdminLogSince(
+            record, scanEnd, latest,
+            events.filter { it.name in AdminLogEvents.ADMIN_NAMES }, events.filter { it.name in AdminLogEvents.LOGIN_NAMES },
+        )
+    }
+
+    /** Spec §4.2, ruling 868: Home's line for [since], in the briefing's bits and counting; null when there is nothing to say. */
+    fun dailyCheckLine(tenant: Tenant, since: AdminLogSince): String? {
+        val earlier = listOf(EarlierAdminLogRead(since.scan.id, since.scanEnd, since.record.readEvents))
+        val admin = AdminLogNews.briefing(since.record.admin, since.admin, earlier, tenant.timeZone, previousRead = true)
+        val flagged = GoogleFlagged.briefing(since.record.login, since.flagged, earlier, tenant.timeZone)
+        val scanOn = (since.scan.startedAt ?: since.scanEnd).atZone(tenant.timeZone).toLocalDate()
+        return BriefingTemplate.dailyCheckLead(admin, flagged, scanOn)
+    }
 
     fun scan(tenantId: UUID, jobId: UUID): AdminLogScanRecord? = repo.scan(tenantId, jobId)?.admin
 
@@ -76,6 +112,18 @@ class AdminLogReader(private val repo: AdminLogRepository, private val jobs: Sca
         return AdminLogFindingDates(latestBySeat(newOn(tenantId, jobId), AdminLogEvents.GRANTS), latestBySeat(view(tenantId, jobId), setOf("DELETE_USER")))
     }
 }
+
+/**
+ * Admin-log poll spec (2026-11-21) §4.1: the latest daily read after [scan], whose read of the log ended at [scanEnd]: its
+ * [record], and its events after [scanEnd], split as Security shows them ([admin] names, Google's [flagged] warnings).
+ */
+data class AdminLogSince(
+    val record: AdminLogScanRecord,
+    val scanEnd: Instant,
+    val scan: ScanJob,
+    val admin: List<AdminLogEventRow>,
+    val flagged: List<AdminLogEventRow>,
+)
 
 /** What the agent's findings take from the admin log (spec §2.5, §3.3). */
 data class AdminLogFindingDates(val grantedOn: Map<UUID, LocalDate>, val deletedOn: Map<UUID, LocalDate>)

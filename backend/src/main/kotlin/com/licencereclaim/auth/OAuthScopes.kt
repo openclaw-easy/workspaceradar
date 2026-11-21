@@ -13,6 +13,9 @@ package com.licencereclaim.auth
 object OAuthScopes {
     private const val GEMINI_AUDIT = "https://www.googleapis.com/auth/admin.reports.audit.readonly"
 
+    /** The audit-log scope: what the daily admin-log read needs granted (admin-log poll spec 2026-11-21 §2.1). */
+    const val AUDIT_READ = GEMINI_AUDIT
+
     val SENSITIVE = listOf(
         "https://www.googleapis.com/auth/admin.directory.user.readonly",
         "https://www.googleapis.com/auth/admin.reports.usage.readonly",

@@ -9,7 +9,11 @@ import java.time.ZoneId
 import java.util.UUID
 
 /** Who did it and to whom, as the app names people (spec §2.3; the email never does). */
-class AdminLogLabels(private val emails: Map<UUID, String>) {
+class AdminLogLabels(
+    private val emails: Map<UUID, String>,
+    /** Ruling 867: the daily read declines to guess, so its unmatched target is one the next scan matches. */
+    private val unmatchedTarget: String = NO_RECORD,
+) {
     fun actor(e: AdminLogEventRow): String = when (e.actorKind) {
         AdminLogActorKind.SEAT -> e.actorSeatId?.let(emails::get) ?: UNNAMED
         AdminLogActorKind.OUTSIDE -> e.actorDomain?.let { "an admin at $it" } ?: UNNAMED
@@ -19,12 +23,14 @@ class AdminLogLabels(private val emails: Map<UUID, String>) {
     }
 
     fun target(e: AdminLogEventRow): String =
-        e.targetSeatId?.takeIf { e.targetKind == AdminLogTargetKind.SEAT }?.let(emails::get) ?: "an account Radar has no record of"
+        e.targetSeatId?.takeIf { e.targetKind == AdminLogTargetKind.SEAT }?.let(emails::get) ?: unmatchedTarget
 
     fun seat(id: String?): String? = id?.let { runCatching { UUID.fromString(it) }.getOrNull() }?.let(emails::get)
 
-    private companion object {
-        const val UNNAMED = "someone the log does not name"
+    companion object {
+        private const val UNNAMED = "someone the log does not name"
+        const val NO_RECORD = "an account Radar has no record of"
+        const val MATCHED_NEXT_SCAN = "an account Radar matches at the next scan"
     }
 }
 

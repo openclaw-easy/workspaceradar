@@ -163,8 +163,17 @@ object BriefingTemplate {
      * automatic-licensing warning and the partly-read note. Bits in the spec's order, each only above zero.
      */
     fun adminLogLead(a: BriefingAdminLog): String {
+        val head = a.since?.takeUnless { a.firstLook }?.let { "In Google's admin log since ${it.format(SavingsLabels.longDate)}" }
+            ?: "In Google's admin log in the 7 days before this scan"
+        val warning = if (a.autoLicensing > 0) " $AUTO_LICENSING_WARNING" else ""
+        val partial = if (a.incomplete) " $ADMIN_LOG_PARTIAL" else ""
+        return "$head: ${adminLogBits(a).joinToString(", ")}.$warning$partial"
+    }
+
+    /** The `ADMIN_LOG` lead's bits (spec 2026-11-19 §2.2), in its order, each only above zero; shared by Home's daily-check line. */
+    fun adminLogBits(a: BriefingAdminLog): List<String> {
         fun n(k: Int, one: String, many: String) = if (k == 1) one else many
-        val bits = listOfNotNull(
+        return listOfNotNull(
             a.autoLicensing.takeIf { it > 0 }?.let { "automatic licensing changed for $it ${n(it, "product", "products")}" },
             a.emailMonitors.takeIf { it > 0 }?.let { "$it email ${n(it, "monitor", "monitors")} set up" },
             a.mailboxExports.takeIf { it > 0 }?.let { "$it mailbox ${n(it, "export", "exports")} requested" },
@@ -179,11 +188,27 @@ object BriefingTemplate {
             a.transfers.takeIf { it > 0 }?.let { "$it data ${n(it, "transfer", "transfers")} requested" },
             a.appSettings.takeIf { it > 0 }?.let { "$it app ${n(it, "setting", "settings")} changed in ${a.apps} ${n(a.apps, "app", "apps")}" },
         )
-        val head = a.since?.takeUnless { a.firstLook }?.let { "In Google's admin log since ${it.format(SavingsLabels.longDate)}" }
-            ?: "In Google's admin log in the 7 days before this scan"
-        val warning = if (a.autoLicensing > 0) " $AUTO_LICENSING_WARNING" else ""
-        val partial = if (a.incomplete) " $ADMIN_LOG_PARTIAL" else ""
-        return "$head: ${bits.joinToString(", ")}.$warning$partial"
+    }
+
+    const val DAILY_CHECK_PARTIAL = "Part of the log could not be read on the daily check."
+
+    /**
+     * Admin-log poll spec (2026-11-21) §4.2, ruling 868: Home's line for what the daily read found since [scanOn], in the
+     * briefing's bits. Null when there is nothing to say.
+     */
+    fun dailyCheckLead(a: BriefingAdminLog, g: BriefingFlagged, scanOn: LocalDate): String? {
+        val admin = adminLogBits(a)
+        val flagged = flaggedBits(g)
+        if (admin.isEmpty() && flagged.isEmpty()) return null
+        val since = "Since the scan on ${scanOn.format(SavingsLabels.longDate)}, Radar's daily check found"
+        val sentences = listOfNotNull(
+            admin.takeIf { it.isNotEmpty() }?.let { "$since in Google's admin log: ${it.joinToString(", ")}." },
+            flagged.takeIf { it.isNotEmpty() }?.let {
+                if (admin.isEmpty()) "$since that Google flagged in its sign-in log: ${it.joinToString(", ")}." else "Google flagged in its sign-in log: ${it.joinToString(", ")}."
+            },
+            DAILY_CHECK_PARTIAL.takeIf { a.incomplete || g.incomplete },
+        )
+        return sentences.joinToString(" ")
     }
 
     /** Spec 2026-11-20 §4.2, verbatim: the headline when Google's warnings are the only thing to say. */
@@ -197,8 +222,16 @@ object BriefingTemplate {
      * the spec's order, each only above zero; then the partly-read note.
      */
     fun flaggedLead(g: BriefingFlagged): String {
+        val head = g.since?.takeUnless { g.firstLook }?.let { "In case you missed it, Google flagged in its sign-in log since ${it.format(SavingsLabels.longDate)}" }
+            ?: "In case you missed it, Google flagged in its sign-in log in the 7 days before this scan"
+        val partial = if (g.incomplete) " $FLAGGED_PARTIAL" else ""
+        return "$head: ${flaggedBits(g).joinToString(", ")}. The Admin console's alert center and the account's page have the details.$partial"
+    }
+
+    /** The `FLAGGED` lead's bits (spec 2026-11-20 §4.2), in its order, each only above zero; shared by Home's daily-check line. */
+    fun flaggedBits(g: BriefingFlagged): List<String> {
         fun accounts(k: Int) = "$k ${if (k == 1) "account" else "accounts"}"
-        val bits = listOfNotNull(
+        return listOfNotNull(
             g.passwordLeak.takeIf { it > 0 }?.let { "${accounts(it)} disabled after a password leak" },
             g.hijacked.takeIf { it > 0 }?.let { "${accounts(it)} disabled as hijacked" },
             g.spam.takeIf { it > 0 }?.let { "${accounts(it)} disabled for spam" },
@@ -207,10 +240,6 @@ object BriefingTemplate {
             g.suspicious.takeIf { it > 0 }?.let { "suspicious sign-ins on ${accounts(it)}" },
             g.suspiciousSession.takeIf { it > 0 }?.let { "${accounts(it)} signed out over a suspicious session" },
         )
-        val head = g.since?.takeUnless { g.firstLook }?.let { "In case you missed it, Google flagged in its sign-in log since ${it.format(SavingsLabels.longDate)}" }
-            ?: "In case you missed it, Google flagged in its sign-in log in the 7 days before this scan"
-        val partial = if (g.incomplete) " $FLAGGED_PARTIAL" else ""
-        return "$head: ${bits.joinToString(", ")}. The Admin console's alert center and the account's page have the details.$partial"
     }
 
     /** Drive sharing spec §6.3, verbatim: the headline when the Drive log is the only thing to say. */
@@ -489,7 +518,8 @@ object BriefingEmail {
                 RoutineKind.CHANGES -> "change emails"
                 RoutineKind.MONTHLY_SAVINGS_STATEMENT -> "the monthly savings statement"
                 RoutineKind.RENEWAL_COUNTDOWN -> "the renewal countdown"
-            } + " ${if (routine == RoutineKind.CHANGES) "are" else "is"} on for ${f.primaryDomain}."
+                RoutineKind.ADMIN_ALERT -> "same-day security alerts"
+            } + " ${if (routine == RoutineKind.CHANGES || routine == RoutineKind.ADMIN_ALERT) "are" else "is"} on for ${f.primaryDomain}."
         }
     }
 
@@ -521,6 +551,28 @@ object BriefingEmail {
         )
         val why = "You're getting this because the weekly briefing is on for $domain."
         return assemble(lines, why, links, agentName, recipient, pausedSubject(domain))
+    }
+
+    /** Admin-log poll spec (2026-11-21) §4.3, verbatim: the alert's subject. */
+    fun adminAlertSubject(f: com.licencereclaim.adminlog.AdminAlertFacts): String {
+        val bits = f.bits
+        val total = f.adminGrants + f.twoSvOffAdmins + f.emailMonitors + f.mailboxExports + f.apiClients + f.hijacked + f.passwordLeak + f.govAttack
+        return "Same-day alert for ${f.primaryDomain}: " + if (bits.size == 1) bits.single() else "$total high-risk changes"
+    }
+
+    /**
+     * Spec §4.3, verbatim, template only and counts only (ruling 875): the same-day security alert. [security] is the app's
+     * Security screen, where the admin sees who and when.
+     */
+    fun adminAlert(f: com.licencereclaim.adminlog.AdminAlertFacts, links: Links, security: String, agentName: String, recipient: String): OutgoingEmail {
+        val lines = listOf(
+            Line("High-risk changes on ${f.primaryDomain}"),
+            Line("Radar's daily check of Google's logs on ${f.checkedOn.format(SavingsLabels.longDate)} found: ${f.bits.joinToString(", ")}."),
+            Line("If you did not expect this, check it now. Security in the app shows who and when.", security, "Open Security"),
+            Line("The Admin console's alert center and the account's page have Google's details."),
+        )
+        val why = "You're getting this because same-day security alerts are on for ${f.primaryDomain}. Radar sends at most one a day."
+        return assemble(lines, why, links, agentName, recipient, adminAlertSubject(f))
     }
 
     fun renewalSubject(domain: String) = "Your renewal countdown for $domain"

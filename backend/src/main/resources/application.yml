@@ -156,6 +156,13 @@ licencereclaim:
   # spec §6 live checks.
   admin-log-poll:
     enabled: ${ADMIN_LOG_POLL_ENABLED:false}
+  # Data transfers (docs/superpowers/specs/2026-11-21-data-transfer-design.md §3): a suspended leaver's Drive (and calendar) to a
+  # colleague on the admin's approval, the fourth Google write. Off by default, and only ever with agent.actions-enabled: nothing
+  # offered, granted, sent or read back. The preview list turns it on for the listed Google customer ids only (comma-separated),
+  # for the owner's own domain before Google verifies admin.datatransfer.
+  data-transfer:
+    enabled: ${DATA_TRANSFER_ENABLED:false}
+    preview-customer-ids: ${DATA_TRANSFER_PREVIEW_CUSTOMER_IDS:}
 
 # Funnel analytics: anonymous events sent from the server to Google Analytics 4 (Measurement
 # Protocol); no script, no cookie, nothing that identifies a visitor (analytics/Ga4FunnelAnalytics).

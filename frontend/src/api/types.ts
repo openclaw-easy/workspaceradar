@@ -1209,7 +1209,7 @@ export type HoldReason =
   | "UNKNOWN_OUTCOME"
   /** Scheduled actions spec §3.2: the plan lapsed; re-judged every sweep, never on an undo. */
   | "NOT_PAID"
-  /** Spec §3.2 step 7, §3.4: the plan type or annual renewal date is not the one it was scheduled under; waits for the admin. */
+  /** Spec §3.2 step 8, §3.4: the plan type or annual renewal date is not the one it was scheduled under; waits for the admin. */
   | "PLAN_CHANGED"
   /** Spec §1.4: it could not run by `runBy`; waits for the admin, never runs late by itself. */
   | "SCHEDULE_MISSED";
@@ -1265,6 +1265,8 @@ export interface ActionDto {
   dueAt?: string | null;
   /** When the date was set (the latest date decision). */
   scheduledAt?: string | null;
+  /** When the admin chose Run now on the approval's schedule (ruling 657): it ran at once, not on its date. */
+  runNowAt?: string | null;
 }
 
 /** `POST /proposals/{id}/decision` with APPROVE: the proposal as it now stands, and where to grant a missing scope. */
@@ -1489,6 +1491,19 @@ export interface ProposalDto {
   schedule?: ScheduleDto | null;
   /** Spec §2: for a release of a suspended seat, the day Google's admin log shows it suspended; null or absent when not known. */
   suspendedOn?: string | null;
+  /**
+   * Ruling 659: on a waiting scheduled release whose plan changed since it was scheduled, its figure under the plan declared now;
+   * null or absent otherwise. The row's own figure stays the one approved until the date is confirmed again.
+   */
+  currentFigure?: CurrentFigureDto | null;
+}
+
+/** A release's figure under the plan declared now (ruling 659). */
+export interface CurrentFigureDto {
+  monthlyMinor: number | null;
+  currency: Currency | null;
+  provenance: PriceProvenance | null;
+  realisable: Realisable;
 }
 
 /**

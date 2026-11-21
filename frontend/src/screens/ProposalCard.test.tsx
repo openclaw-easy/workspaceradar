@@ -855,6 +855,26 @@ describe("ProposalCard and a date", () => {
     expect(screen.getByRole("button", { name: /^Change date/ })).toBeEnabled();
   });
 
+  // Final review item 2 (ruling 654): the future-tense line is a promise only while the row can still keep it.
+  it.each(["SCHEDULE_MISSED", "PLAN_CHANGED", "NOT_PAID"] as const)("leaves out the future-tense line while it waits for you (%s)", (hold) => {
+    renderCard(scheduled({ holdReason: hold }), { actionsEnabled: true });
+    expect(screen.getByText("Scheduled · 15 Dec 2026")).toBeVisible();
+    expect(screen.queryByText(/^I'll release this on/)).toBeNull();
+  });
+
+  it("leaves out the future-tense line while actions are off", () => {
+    renderCard(scheduled(), { actionsEnabled: false });
+    expect(screen.getByText("Scheduled · 15 Dec 2026")).toBeVisible();
+    expect(screen.queryByText(/^I'll release this on/)).toBeNull();
+  });
+
+  it.each([null, "SCAN_STALE", "RATE_LIMITED"] as const)("says it was due, not that it will run, once its time has passed (hold %s)", (hold) => {
+    const past = { ...SCHEDULE, scheduledFor: "2026-11-02", dueAt: "2026-11-02T05:00:00Z", runBy: "2099-11-05T05:00:00Z" };
+    renderCard(scheduled({ schedule: past, holdReason: hold }), { actionsEnabled: true });
+    expect(screen.queryByText(/^I'll release this on/)).toBeNull();
+    expect(screen.getByText("This was due on Monday 2 November 2026 at 06:00 (Europe/Berlin).")).toBeVisible();
+  });
+
   it("shows a suspended leaver's suspension date on its scheduled card", () => {
     renderCard(scheduled({ suspendedOn: "2026-10-02" }), { actionsEnabled: true });
     expect(screen.getByText("Suspended on 2 October 2026 (Google's admin log).")).toBeVisible();
@@ -1036,6 +1056,20 @@ describe("ProposalCard, a scheduled row that has started, and the date dialog", 
     expect(await within(dialog).findByText("Until then the licence stays assigned and is billed as now (about 14.40 EUR a month).")).toBeVisible();
     expect(dialog).toHaveAccessibleDescription(/I'll release this licence on Tuesday 15 December 2026/);
     expect(within(dialog).getByRole("button", { name: "Change date" })).toBeEnabled();
+  });
+
+  // Ruling 659: confirming a plan-changed row is a decision on the plan now, so waiting is priced on it.
+  it("prices the cost of waiting on a plan-changed row at the current plan's figure", async () => {
+    renderCard(
+      proposalDto({
+        state: "APPROVED", schedule: SCHEDULE, holdReason: "PLAN_CHANGED", realisable: "AT_RENEWAL",
+        currentFigure: { monthlyMinor: 1620, currency: "EUR", provenance: "LIST_PRICE_ESTIMATE", realisable: "NOW" },
+      }),
+      { actionsEnabled: true, planType: "FLEXIBLE" },
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^Change date/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Change the date" });
+    expect(await within(dialog).findByText("Until then the licence stays assigned and is billed as now (about 16.20 EUR a month).")).toBeVisible();
   });
 
   it("asks to confirm the date on a plan-changed row opened on its own date, and to change it once another is picked", async () => {

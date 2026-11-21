@@ -107,6 +107,21 @@ export function scheduledLine(kind: ProposalKind, s: ScheduleDto): string {
   return `I'll ${verb} on ${formatWeekdayDate(s.scheduledFor)} at ${formatTimeIn(s.dueAt, s.zone)}.`;
 }
 
+/** The holds a scheduled row waits on the admin for (spec §5.2): the card's hold text says what to do instead. */
+const WAITS_FOR_YOU: ReadonlySet<HoldReason> = new Set(["SCHEDULE_MISSED", "PLAN_CHANGED", "NOT_PAID"]);
+
+/**
+ * The line under a scheduled card's chip (ruling 654), or null. "I'll release this on …" is a promise, so it is said only while
+ * the row can keep it: not while it waits for the admin (missed, plan changed, not paid: the hold says what to do), not while
+ * actions are off (nothing runs), and not once its time has passed, when it says when it was due instead (a hold for a scan or
+ * the rate says why it has not run).
+ */
+export function scheduledCardLine(kind: ProposalKind, s: ScheduleDto, hold: HoldReason | null, actionsEnabled: boolean, now: number = Date.now()): string | null {
+  if (!actionsEnabled || (hold !== null && WAITS_FOR_YOU.has(hold))) return null;
+  if (now >= Date.parse(s.dueAt)) return `This was due on ${formatWeekdayDate(s.scheduledFor)} at ${formatTimeIn(s.dueAt, s.zone)}.`;
+  return scheduledLine(kind, s);
+}
+
 /** After the figure's qualifier on a scheduled card (spec §3.3): the figure is the approved one, not re-priced. */
 export const AS_PRICED = "as priced when you scheduled it";
 
@@ -187,14 +202,29 @@ export const SCHEDULED_INTRO = "You approved these for a later date. Nothing cha
 /** Done recently, after the title of a scheduled run or preflight skip. */
 export const scheduledForSuffix = (date: string) => `scheduled for ${formatMediumDate(date)}`;
 
+/** The day of an instant in the browser's own zone: a Run now keeps no zone of its own. */
+function localDay(isoInstant: string): string {
+  return formatMediumDate(isoDateIn(isoInstant, Intl.DateTimeFormat().resolvedOptions().timeZone));
+}
+
+/** Done recently, after the title of an action whose schedule the admin overrode with Run now (ruling 657). */
+export const runNowSuffix = (runNowAt: string) => `run now on ${localDay(runNowAt)}`;
+
 // ---- Activity (spec §5.4) ----
 
 /**
  * "Scheduled for 15 Dec 2026, 06:00 (Europe/Berlin); date set 21 Nov 2026". The time and the day the date was set are read in
  * the zone the date was set in; a part the row does not carry is left out, never guessed.
  */
-export function actionScheduleLine(a: { scheduledFor?: string | null; scheduledZone?: string | null; dueAt?: string | null; scheduledAt?: string | null }): string | null {
-  if (!a.scheduledFor) return null;
+export function actionScheduleLine(a: {
+  scheduledFor?: string | null;
+  scheduledZone?: string | null;
+  dueAt?: string | null;
+  scheduledAt?: string | null;
+  runNowAt?: string | null;
+}): string | null {
+  // Ruling 657: a schedule the admin overrode ran as an immediate approval; its evidence keeps the moment of the Run now.
+  if (!a.scheduledFor) return a.runNowAt ? `Run now on ${localDay(a.runNowAt)}` : null;
   const zone = a.scheduledZone ?? null;
   const time = a.dueAt && zone ? `, ${formatTimeIn(a.dueAt, zone)}` : "";
   const set = a.scheduledAt && zone ? `; date set ${formatMediumDate(isoDateIn(a.scheduledAt, zone))}` : "";

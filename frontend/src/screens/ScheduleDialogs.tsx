@@ -57,7 +57,8 @@ export function ChangeDateDialog({ proposal: p, schedule, planType, renewalDate,
   const when = picked ?? initialChoice(schedule, options, offerBeforeRenewal);
   const date = chosenDate(when, options, offerBeforeRenewal);
   const o = options.kind === "ok" ? options.options : null;
-  const waiting = p.kind === "RELEASE_LICENCE" ? costOfWaitingText(planType, p.addOn === true, monthlyFigure(p)) : null;
+  // Ruling 659: a plan-changed row is confirmed on the plan now, so waiting is priced on its figure under it.
+  const waiting = p.kind === "RELEASE_LICENCE" ? costOfWaitingText(planType, p.addOn === true, monthlyFigure(p.currentFigure ?? p)) : null;
   // Spec §4.1: saving a plan-changed row's own date again is confirming it, and the button says so.
   const confirming = p.holdReason === "PLAN_CHANGED" && date === schedule.scheduledFor;
 
@@ -124,7 +125,7 @@ export function RunNowDialog({ proposal: p, schedule, planType, renewalDate, bus
           {runNowWasScheduled(schedule.scheduledFor)}
         </Typography>
         <Typography component="ul" sx={{ pl: 2.5, m: 0, "& li + li": { mt: 1 } }}>
-          {approveEffectText(p, planType, renewalDate).map((sentence) => (
+          {approveEffectText(p.currentFigure ? { ...p, ...p.currentFigure } : p, planType, renewalDate).map((sentence) => (
             <li key={sentence}>{sentence}</li>
           ))}
         </Typography>

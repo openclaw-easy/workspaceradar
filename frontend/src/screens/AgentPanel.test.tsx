@@ -1336,6 +1336,22 @@ describe("AgentPanel", () => {
       expect(section.compareDocumentPosition(proposals) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
+    // Final review item 6 (ruling 661): more approvals than one page holds; a scheduled one past the first page is still listed.
+    it("reads every page of approvals, so none past the first two hundred is dropped", async () => {
+      const first = Array.from({ length: 200 }, (_, i) =>
+        proposalDto({ id: `n${i}`, primaryEmail: `n${i}@example.com`, state: "APPROVED", holdReason: "RATE_LIMITED", decidedAt: "2026-11-21T10:00:00Z" }),
+      );
+      serve(homeDto({ actionsEnabled: true }), (url) => {
+        if (url === HOME_APPROVED_READ) return jsonResponse(200, first);
+        if (url === "/api/v1/agent/proposals?state=APPROVED&page=1&size=200") return jsonResponse(200, [dated("old", "old@example.com", "2026-12-01", "2026-12-01T05:00:00Z")]);
+        return new Response(null, { status: 404 });
+      });
+      renderPanel();
+      const section = (await screen.findByRole("heading", { level: 2, name: "Scheduled" })).closest("section")!;
+      expect(within(section).getByText("old@example.com")).toBeVisible();
+      expect(calls("/api/v1/agent/proposals?state=APPROVED&page=2")).toHaveLength(0);
+    });
+
     it("shows ten, then the rest on Show all", async () => {
       const rows = Array.from({ length: 12 }, (_, i) => {
         const day = String(i + 1).padStart(2, "0");

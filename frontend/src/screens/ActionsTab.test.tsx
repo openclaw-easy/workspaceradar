@@ -279,4 +279,16 @@ describe("ActionsTab", () => {
     await userEvent.click(within(rows[0]).getByRole("button", { name: /^Details/ }));
     expect(await within(await screen.findByRole("dialog")).findByText(`${line}.`)).toBeVisible();
   });
+
+  // Ruling 657: an approval whose date the admin overrode keeps the Run now moment in its evidence.
+  it("shows when the admin ran a scheduled action now", async () => {
+    const ranNow = actionDto({ runNowAt: "2026-11-21T10:00:00Z" });
+    serve({ [LIST]: () => jsonResponse(200, [ranNow, failed]), "/api/v1/agent/actions/a1": () => jsonResponse(200, ranNow) });
+    renderTab();
+    const rows = (await screen.findAllByRole("row")).slice(1);
+    expect(within(rows[0]).getAllByText("Run now on 21 Nov 2026")).toHaveLength(2);
+    expect(within(rows[1]).queryByText(/Run now/)).toBeNull();
+    await userEvent.click(within(rows[0]).getByRole("button", { name: /^Details/ }));
+    expect(await within(await screen.findByRole("dialog")).findByText("Run now on 21 Nov 2026.")).toBeVisible();
+  });
 });

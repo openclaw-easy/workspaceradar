@@ -71,7 +71,7 @@ import {
   RESCHEDULE_UNCONFIRMED,
   RUN_NOW,
   scheduledChip,
-  scheduledLine,
+  scheduledCardLine,
   suspendedOnText,
 } from "../lib/scheduleCopy";
 import ApproveDialog from "./ApproveDialog";
@@ -227,6 +227,7 @@ export default function ProposalCard({
   // Review item 1: a row whose call has started on the day is under way, not waiting for its date.
   const schedule = !gone && waitsForDate(current) ? (current.schedule ?? null) : null;
   const reschedulingBusy = rescheduling.kind !== "idle" && rescheduling.sending;
+  const scheduledLineText = schedule ? scheduledCardLine(p.kind, schedule, current.holdReason ?? null, actionsEnabled) : null;
   const explanationId = `${titleId}-why`;
   const figure = figureParts({ ...p, realisable: realisableOn(p, planType) });
   const { lead, rest } = leadSentence(p.explanation);
@@ -628,9 +629,11 @@ export default function ProposalCard({
       {schedule && (
         <Box sx={{ mt: 1.5 }}>
           <Chip size="small" color="primary" variant="outlined" icon={<EventRoundedIcon aria-hidden />} label={scheduledChip(schedule.scheduledFor)} />
-          <Typography component="p" variant="body2" role="status" sx={{ mt: 0.75 }}>
-            {scheduledLine(p.kind, schedule)}
-          </Typography>
+          {scheduledLineText && (
+            <Typography component="p" variant="body2" role="status" sx={{ mt: 0.75 }}>
+              {scheduledLineText}
+            </Typography>
+          )}
           {p.suspendedOn && (
             <Typography component="p" variant="body2" sx={{ mt: 0.5, color: "text.secondary" }}>
               {suspendedOnText(p.suspendedOn)}

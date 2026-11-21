@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { ScheduleDto } from "../api/types";
 import {
   actionScheduleLine,
+  runNowSuffix,
+  scheduledCardLine,
   beforeRenewalLabel,
   costOfWaitingText,
   dateRangeHelp,
@@ -114,6 +116,21 @@ describe("schedule copy", () => {
     expect(actionScheduleLine({ scheduledFor: "2026-12-15" })).toBe("Scheduled for 15 Dec 2026");
     expect(actionScheduleLine({ scheduledFor: null })).toBeNull();
     expect(actionScheduleLine({})).toBeNull();
+    // Ruling 657: a Run now keeps its moment on the evidence.
+    expect(actionScheduleLine({ runNowAt: "2026-11-21T10:00:00Z" })).toBe("Run now on 21 Nov 2026");
+    expect(runNowSuffix("2026-11-21T10:00:00Z")).toBe("run now on 21 Nov 2026");
+  });
+
+  it("words a scheduled card's line only while it can still keep it (ruling 654)", () => {
+    const s = { scheduledFor: "2026-12-15", zone: "Europe/Berlin", dueAt: "2026-12-15T05:00:00Z", runBy: "2026-12-18T05:00:00Z", scheduledAt: "2026-11-21T10:00:00Z" };
+    const before = Date.parse("2026-12-14T00:00:00Z");
+    const after = Date.parse("2026-12-15T05:00:00Z");
+    expect(scheduledCardLine("RELEASE_LICENCE", s, null, true, before)).toBe("I'll release this on Tuesday 15 December 2026 at 06:00 (Europe/Berlin).");
+    expect(scheduledCardLine("RELEASE_LICENCE", s, "SCOPE_REQUIRED", true, before)).toMatch(/^I'll release this on/);
+    for (const h of ["SCHEDULE_MISSED", "PLAN_CHANGED", "NOT_PAID"] as const) expect(scheduledCardLine("RELEASE_LICENCE", s, h, true, before)).toBeNull();
+    expect(scheduledCardLine("RELEASE_LICENCE", s, null, false, before)).toBeNull();
+    expect(scheduledCardLine("RELEASE_LICENCE", s, null, true, after)).toBe("This was due on Tuesday 15 December 2026 at 06:00 (Europe/Berlin).");
+    expect(scheduledCardLine("RELEASE_LICENCE", s, "SCAN_STALE", true, after)).toMatch(/^This was due on/);
   });
 
   it("words Home's and the planner's lines", () => {

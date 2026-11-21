@@ -23,7 +23,7 @@ import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
 import { Alert, Box, Button, Card, Chip, Link, Skeleton, Stack, Typography } from "@mui/material";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link as RouterLink } from "react-router";
-import { fetchJson } from "../api/client";
+import { fetchJson, type FetchResult } from "../api/client";
 import type { AgentSettingsDto, HomeDto, PlanType, ProposalDecision, ProposalDto, RoutineDto, ScanStatus } from "../api/types";
 import { formatLongDate } from "../format/date";
 import { useBilling } from "../hooks/useBilling";
@@ -74,6 +74,31 @@ type View = { kind: "ok"; home: HomeDto } | { kind: "off" } | { kind: "error" };
 
 /** The page size `/proposals` allows at most. */
 const APPROVED_SIZE = 200;
+/** Pages read at most: a domain has at most 200 waiting for a date, and approve all takes 200 at a time (ruling 661). */
+const APPROVED_MAX_PAGES = 10;
+
+/**
+ * Every approval still pending, page by page until a short page (ruling 661): with more than one page's worth, the oldest would
+ * otherwise drop off Home, a scheduled one among them, and a pending change to the domain must always be on the page (Rule 8).
+ * A page that fails fails the read, so what is on screen is kept rather than replaced by a partial list.
+ */
+async function readApproved(): Promise<FetchResult<ProposalDto[]>> {
+  const all: ProposalDto[] = [];
+  for (let page = 0; page < APPROVED_MAX_PAGES; page++) {
+    const result = await fetchJson<ProposalDto[]>(`/api/v1/agent/proposals?state=APPROVED&page=${page}&size=${APPROVED_SIZE}`);
+    if (result.kind !== "ok" || !result.value) return page === 0 || result.kind === "error" ? result : { kind: "error", status: 0 };
+    all.push(...result.value);
+    if (result.value.length < APPROVED_SIZE) break;
+  }
+  // A row approved or run between two pages can be on both: the first copy is kept.
+  const seen = new Set<string>();
+  const unique = all.filter((p) => {
+    if (seen.has(p.id)) return false;
+    seen.add(p.id);
+    return true;
+  });
+  return { kind: "ok", value: unique };
+}
 /** Approvals shown before "Show all": a bulk approval can leave dozens waiting on the daily rate. */
 const APPROVED_SHOWN = 10;
 
@@ -122,7 +147,7 @@ export default function AgentPanel({ jobId, status, openProposalId = null, planT
 
   useEffect(() => {
     let cancelled = false;
-    fetchJson<ProposalDto[]>(`/api/v1/agent/proposals?state=APPROVED&page=0&size=${APPROVED_SIZE}`).then((result) => {
+    readApproved().then((result) => {
       if (cancelled) return;
       if (result.kind === "ok" && result.value) setApproved({ items: result.value.filter((p) => p.state === "APPROVED"), failed: false });
       // A 404 is the agent being off, which the panel shows by showing nothing.

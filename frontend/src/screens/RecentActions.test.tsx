@@ -303,4 +303,12 @@ describe("RecentActions", () => {
     expect(items[1]).toHaveTextContent("Release of the Business Standard licence, scheduled for 15 Dec 2026");
     expect(items[2]).not.toHaveTextContent(/scheduled for/);
   });
+
+  // Ruling 657: one the admin ran now instead of on its date says so.
+  it("says an action was run now when its schedule was overridden", () => {
+    renderRecent([actionDto({ runNowAt: "2026-11-21T10:00:00Z" }), suspend]);
+    const items = screen.getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Released the Business Standard licence, run now on 21 Nov 2026");
+    expect(items[1]).not.toHaveTextContent(/run now/);
+  });
 });

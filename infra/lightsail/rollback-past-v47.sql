@@ -6,7 +6,8 @@
 -- And the older build never checks the plan is paid at run time, so an approval held NOT_PAID would run on a lapsed plan.
 --
 -- 1. Every approval that is only waiting and has a schedule or one of the three new holds goes back to PROPOSED, as
---    returnApprovalsOfReplacedAdmin does (ruling 38): decision cleared, the seven schedule columns cleared, 14 days to live.
+--    returnApprovalsOfReplacedAdmin does (ruling 38): decision cleared, the seven schedule columns and a Run-now moment
+--    (`run_now_at`, ruling 662) cleared, 14 days to live.
 --    The admin approves again on the older build, which asks for payment at the click. A claim in flight or an unknown
 --    outcome is left to the older build's reaper and its next scan, as every release leaves them.
 update agent_proposal p set
@@ -14,7 +15,7 @@ update agent_proposal p set
     decline_reason = null, snoozed_until = null, hold_reason = null,
     expires_at = now() + interval '14 days',
     scheduled_for = null, scheduled_zone = null, due_at = null, run_by = null,
-    scheduled_plan = null, scheduled_renewal = null, scheduled_at = null
+    scheduled_plan = null, scheduled_renewal = null, scheduled_at = null, run_now_at = null
  where state = 'APPROVED' and undo_of_action_id is null
    and (scheduled_for is not null or hold_reason in ('NOT_PAID', 'PLAN_CHANGED', 'SCHEDULE_MISSED'))
    and hold_reason is distinct from 'UNKNOWN_OUTCOME'

@@ -45,8 +45,11 @@ class RollbackPastV47Test : AgentTestBase() {
         val s = ScheduleRules.schedule(ScheduleRules.today(tenants.find(t)!!, now).plusDays(10), tenants.find(t)!!, now)
         fun scheduled(id: UUID) = assertThat(proposals.approveScheduled(t, id, "admin@x.test", DecisionChannel.APP, now, s, ScheduleRules.expiresAt(s))).isTrue()
         fun immediate(id: UUID) = assertThat(proposals.decide(t, id, ProposalState.APPROVED, "admin@x.test", DecisionChannel.APP, null, null, now)).isTrue()
-        listOf(waiting, missed, planChanged, inFlight).forEach(::scheduled)
-        listOf(notPaid, scope, declined).forEach(::immediate)
+        listOf(waiting, missed, planChanged, inFlight, notPaid).forEach(::scheduled)
+        listOf(scope, declined).forEach(::immediate)
+        // A Run now (ruling 657) then held NOT_PAID at the claim: the row keeps its Run-now moment until the file returns it.
+        assertThat(proposals.reschedule(t, notPaid, null, now.plus(Duration.ofDays(14)), now)).isTrue()
+        assertThat(proposals.find(t, notPaid)!!.runNowAt).isNotNull()
         proposals.setHold(t, missed, HoldReason.SCHEDULE_MISSED)
         proposals.setHold(t, planChanged, HoldReason.PLAN_CHANGED)
         proposals.setHold(t, notPaid, HoldReason.NOT_PAID)
@@ -63,6 +66,7 @@ class RollbackPastV47Test : AgentTestBase() {
             assertThat(p.schedule).isNull()
             assertThat(p.holdReason).isNull()
             assertThat(p.decidedAt to p.decidedBy).isEqualTo(null to null)
+            assertThat(p.runNowAt).describedAs("a returned approval loses its Run now with its schedule (ruling 662)").isNull()
             assertThat(Duration.between(now, p.expiresAt)).isBetween(Duration.ofDays(13), Duration.ofDays(15))
         }
         assertThat(proposals.find(t, scope)!!.let { it.state to it.holdReason }).describedAs("a hold the older build knows").isEqualTo(ProposalState.APPROVED to HoldReason.SCOPE_REQUIRED)
@@ -71,10 +75,12 @@ class RollbackPastV47Test : AgentTestBase() {
         assertThat(jdbc.sql("select count(*) from agent_proposal where hold_reason in ('NOT_PAID', 'PLAN_CHANGED', 'SCHEDULE_MISSED')").query(Int::class.java).single()).isZero()
         assertThat(jdbc.sql("select count(*) from agent_proposal p where state = 'APPROVED' and scheduled_for is not null and not exists (select 1 from action_evidence a where a.proposal_id = p.id)").query(Int::class.java).single())
             .describedAs("no schedule left for the older runner to run early").isZero()
+        assertThat(jdbc.sql("select count(*) from agent_proposal where tenant_id = ? and state = 'PROPOSED' and run_now_at is not null").param(t).query(Int::class.java).single())
+            .describedAs("no proposal keeps a Run-now moment").isZero()
 
-        val before = jdbc.sql("select id, state, expires_at, hold_reason from agent_proposal where tenant_id = ? order by id").param(t).query().listOfRows()
+        val before = jdbc.sql("select id, state, expires_at, hold_reason, run_now_at from agent_proposal where tenant_id = ? order by id").param(t).query().listOfRows()
         run()
-        assertThat(jdbc.sql("select id, state, expires_at, hold_reason from agent_proposal where tenant_id = ? order by id").param(t).query().listOfRows()).isEqualTo(before)
+        assertThat(jdbc.sql("select id, state, expires_at, hold_reason, run_now_at from agent_proposal where tenant_id = ? order by id").param(t).query().listOfRows()).isEqualTo(before)
     }
 
     private operator fun <T> List<T>.component6() = this[5]

@@ -682,12 +682,11 @@ class AgentController(
             val leaverSeats = onLeaver.mapNotNull { it.subjectId }.toSet()
             val leavers = if (leaverSeats.isEmpty()) emptyMap() else leavers(leaverSeats)
             val onLeaverIds = onLeaver.map { it.id }.toSet()
-            // Ruling 659: a waiting schedule whose plan changed says what it would cost under the plan now; read once for the page.
+            // Ruling 659: a waiting schedule whose plan changed says what it would cost under the plan now; read once for the page,
+            // and priced from one set of reads for all its rows (ruling 664).
             val planChanged = rows.filter { p -> p.state == ProposalState.APPROVED && p.schedule != null && p.kind == ProposalKind.RELEASE_LICENCE }
             val tenantNow = if (planChanged.isEmpty() || figures == null) null else tenants.find(tenantId)
-            val currentFigures = tenantNow?.let { t ->
-                planChanged.filter { ScheduleRules.planChanged(it.schedule!!, t) }.mapNotNull { p -> currentFigure(t, p)?.let { p.id to it } }.toMap()
-            }.orEmpty()
+            val currentFigures = tenantNow?.let { t -> currentFigures(t, planChanged.filter { ScheduleRules.planChanged(it.schedule!!, t) }) }.orEmpty()
             return rows.map { p ->
                 val days = p.findingIds.firstNotNullOfOrNull { byFinding[it]?.details?.get("daysInactive") as? Number }?.toInt()
                 ProposalDto(
@@ -713,12 +712,12 @@ class AgentController(
             }
         }
 
-        /** Extra, like the leaver's summary: a pricing failure leaves the row without it (logged by id and type only). */
-        private fun currentFigure(t: Tenant, p: Proposal): CurrentFigureDto? = try {
-            figures?.current(t, p)?.let { CurrentFigureDto(it.monthlyMinor, it.currency, it.provenance, it.realisable) }
+        /** Extra, like the leaver's summary: a pricing failure leaves the page's rows without it (logged by ids and type only). */
+        private fun currentFigures(t: Tenant, rows: List<Proposal>): Map<UUID, CurrentFigureDto> = if (rows.isEmpty()) emptyMap() else try {
+            figures?.current(t, rows).orEmpty().mapValues { (_, f) -> CurrentFigureDto(f.monthlyMinor, f.currency, f.provenance, f.realisable) }
         } catch (e: Exception) {
-            log.warn("tenant {}: the current figure of proposal {} failed: {}", tenantId, p.id, e.javaClass.simpleName)
-            null
+            log.warn("tenant {}: the current figures of proposals {} failed: {}", tenantId, rows.map { it.id }.sorted(), e.javaClass.simpleName)
+            emptyMap()
         }
 
         /** A summary (and a suspension date) is extra: a failure building one leaves the proposal without it, never fails the answer (logged by seat id only). */

@@ -190,6 +190,18 @@ class ProposalRepositoryTest(
     }
 
     @Test
+    fun `an immediate approval never carries an old Run-now moment (ruling 662)`() {
+        val t = tenants.create("C-sched-runnow-left", "sched-runnow-left.test").id
+        val id = proposed(t)
+        // As a proposal can be left by hand or by an older file: PROPOSED with a Run-now moment from an earlier approval.
+        jdbc.sql("update agent_proposal set run_now_at = ? where tenant_id = ? and id = ?").params(java.sql.Timestamp.from(now.minus(Duration.ofDays(3))), t, id).update()
+        assertThat(proposals.find(t, id)!!.runNowAt).isNotNull()
+        assertThat(proposals.decide(t, id, ProposalState.APPROVED, "admin@t.test", DecisionChannel.APP, null, null, now)).isTrue()
+        assertThat(proposals.find(t, id)!!.runNowAt).isNull()
+        assertThat(actions.claim(t, proposals.find(t, id)!!, "Google-Apps", "admin@t.test", now, now)!!.let { actions.find(t, it)!!.runNowAt }).describedAs("the evidence row says nothing of a Run now").isNull()
+    }
+
+    @Test
     fun `a row with a call in flight or an unknown outcome, or past its expiry, is never rescheduled`() {
         val t = tenants.create("C-sched-flight", "sched-flight.test").id
         val s = schedule(LocalDate.of(2026, 12, 15))

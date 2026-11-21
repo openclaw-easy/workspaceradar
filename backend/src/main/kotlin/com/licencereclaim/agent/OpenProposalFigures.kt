@@ -70,10 +70,18 @@ class OpenProposalFigures(
      * for anything but a release with a seat and a SKU. A read: the dialog that confirms a plan-changed schedule says what waiting
      * costs on the plan declared now, not on the one it was approved under.
      */
-    fun current(tenant: Tenant, p: Proposal): Figure? {
-        if (p.kind != ProposalKind.RELEASE_LICENCE || p.subjectId == null || p.skuId == null) return null
-        val priced = pricing.priced(tenant, listOf(p.subjectId to p.skuId))
-        return inputs(tenant, listOf(p), priced).figureOf(p)
+    fun current(tenant: Tenant, p: Proposal): Figure? = current(tenant, listOf(p))[p.id]
+
+    /**
+     * [current] for a page of rows from one set of reads (ruling 664): one pricing, one SKU-name, one findings, one storage and one
+     * open-keys read, however many rows. Keyed by proposal id; a row that is not a release with a seat and a SKU is left out.
+     */
+    fun current(tenant: Tenant, rows: List<Proposal>): Map<UUID, Figure> {
+        val releases = rows.filter { it.kind == ProposalKind.RELEASE_LICENCE && it.subjectId != null && it.skuId != null }
+        if (releases.isEmpty()) return emptyMap()
+        val priced = pricing.priced(tenant, releases.map { it.subjectId!! to it.skuId!! })
+        val inputs = inputs(tenant, releases, priced)
+        return releases.associate { it.id to inputs.figureOf(it) }
     }
 
     /**

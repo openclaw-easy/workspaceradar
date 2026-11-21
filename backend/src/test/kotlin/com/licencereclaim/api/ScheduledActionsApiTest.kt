@@ -22,6 +22,9 @@ import com.licencereclaim.savings.PlanType
 import com.licencereclaim.signedIn
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.mock
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
 import org.springframework.test.util.AopTestUtils
@@ -366,6 +369,46 @@ class ScheduledActionsApiTest : ActionsTestBase() {
         assertThat(confirmed.realisable).isEqualTo(Realisable.NOW)
         assertThat(getJson(t, "$base/proposals/$id")["currentFigure"].isNull).isTrue()
         assertThat(writer.calls).isEmpty()
+    }
+
+    /**
+     * Ruling 663: the re-price is extra to the decision. One that fails, even on a SQL error that would abort the transaction,
+     * leaves the figure as approved and the date (or the Run now) confirmed.
+     */
+    @Test
+    fun `a re-price that fails leaves the approved figure and still confirms the date, and Run now still runs`() {
+        val renewal = LocalDate.now(berlin).plusDays(120)
+        val t = scanned("reprice-fails", PlanType.ANNUAL_COMMITMENT, renewal)
+        val id = release(t)
+        val other = release(t, "bs-dormant-2@")
+        val date = today(t).plusDays(10)
+        for (p in listOf(id, other)) assertThat(decide(t, p, """{"decision":"APPROVE","scheduledFor":"$date"}""").status).isEqualTo(200)
+        val approved = proposalRepo.find(t, id)!!
+        recompute.applyPriceOverride(t, approved.skuId!!, com.licencereclaim.money.Money(approved.monthlyMinor!! + 250, Currency.EUR), admin)
+        recompute.changePlan(t, PlanType.FLEXIBLE, null)
+        assertThat(proposalRepo.find(t, id)!!.holdReason).isEqualTo(com.licencereclaim.agent.HoldReason.PLAN_CHANGED)
+
+        val target = AopTestUtils.getUltimateTargetObject<ProposalDecisionService>(decisions)
+        val original = ReflectionTestUtils.getField(target, "figures")
+        // A failure inside the database: on Postgres it aborts the surrounding transaction unless it ran under its own savepoint.
+        val failing = mock<com.licencereclaim.agent.OpenProposalFigures> {
+            on { repriceApproved(any(), any()) } doAnswer { jdbc.sql("select 1 / 0").query().singleValue(); true }
+        }
+        ReflectionTestUtils.setField(target, "figures", failing)
+        try {
+            assertThat(schedule(t, id, """{"scheduledFor":"${date.plusDays(1)}"}""").status).isEqualTo(204)
+            val confirmed = proposalRepo.find(t, id)!!
+            assertThat(confirmed.holdReason).isNull()
+            assertThat(confirmed.schedule!!.scheduledFor).isEqualTo(date.plusDays(1))
+            assertThat(confirmed.schedule!!.plan).isEqualTo(PlanType.FLEXIBLE)
+            assertThat(confirmed.monthlyMinor to confirmed.realisable).describedAs("the figure as approved").isEqualTo(approved.monthlyMinor to approved.realisable)
+
+            assertThat(schedule(t, other, """{"scheduledFor":null}""").status).isEqualTo(204)
+            assertThat(proposalRepo.find(t, other)!!.state).describedAs("Run now still runs").isEqualTo(ProposalState.EXECUTED)
+            assertThat(writer.writes).hasSize(1)
+        } finally {
+            ReflectionTestUtils.setField(target, "figures", original)
+        }
     }
 
     @Test

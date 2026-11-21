@@ -13,9 +13,13 @@ import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.persistence.TenantRepository
 import com.licencereclaim.pricing.PriceProvenance
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.temporal.ChronoUnit
 import java.time.Clock
 import java.time.Duration
@@ -67,7 +71,26 @@ class ProposalDecisionService(
     private val tenants: TenantRepository? = null,
     /** Re-prices a schedule whose plan changed when its date is decided again (ruling 659). Absent: the figure stays. */
     private val figures: OpenProposalFigures? = null,
+    /** A savepoint for that re-price (ruling 663), so one that fails in the database is rolled back alone. Absent: unisolated. */
+    private val txManager: PlatformTransactionManager? = null,
 ) {
+    private val log = LoggerFactory.getLogger(ProposalDecisionService::class.java)
+
+    private val savepoint: TransactionTemplate? = txManager?.let { TransactionTemplate(it).apply { propagationBehavior = TransactionDefinition.PROPAGATION_NESTED } }
+
+    /**
+     * Ruling 663: the re-price is extra to the decision it follows. One that fails is rolled back to its savepoint and logged (ids
+     * and type only); the row keeps the figure it was approved at, and the date or the Run now stands.
+     */
+    private fun repriceQuietly(tenant: Tenant, p: Proposal) {
+        val f = figures ?: return
+        try {
+            savepoint?.execute { f.repriceApproved(tenant, p) } ?: f.repriceApproved(tenant, p)
+        } catch (e: Exception) {
+            log.warn("tenant {}: re-pricing approval {} after a plan change failed, its figure stays as approved: {}", tenant.id, p.id, e.javaClass.simpleName)
+        }
+    }
+
     /** [snoozeDays] and [reason] are already validated by the caller. */
     fun decide(tenant: Tenant, id: UUID, decision: ProposalDecision, reason: String?, snoozeDays: Int, never: Boolean, by: String?, channel: DecisionChannel = DecisionChannel.APP): ProposalOutcome {
         jobs.lockTenant(tenant.id)
@@ -259,7 +282,7 @@ class ProposalDecisionService(
             // Ruling 659: a date decided again (or Run now) on a plan other than the one it was scheduled under is decided on the
             // plan now, so the approval records the figure under it; a currency or price change alone leaves it as approved.
             val locked = current(tenant)
-            if (ScheduleRules.planChanged(was, locked)) figures?.repriceApproved(locked, p)
+            if (ScheduleRules.planChanged(was, locked)) repriceQuietly(locked, p)
             ApproveOutcome.Approved(id, needsGrant = needsGrant(tenant, p.kind))
         }
         if (stored is ApproveOutcome.Approved && scheduledFor == null) runner.runSoon(tenant.id)

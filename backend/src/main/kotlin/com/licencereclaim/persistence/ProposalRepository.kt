@@ -147,16 +147,18 @@ class ProposalRepository(private val jdbc: JdbcClient) {
 
     /**
      * Records a decision on a PROPOSED row not yet expired at [now]; false when it is not this tenant's, was already decided or has expired.
-     * An APPROVED row's `decided_at` is the approval time the action row copies as `approved_at`.
+     * An APPROVED row's `decided_at` is the approval time the action row copies as `approved_at`. An approval clears any Run-now
+     * moment a returned approval left (ruling 662): an immediate approval was never a date overridden.
      */
     fun decide(
         tenantId: UUID, id: UUID, state: ProposalState, by: String?, via: DecisionChannel, reason: String?, until: LocalDate?, now: Instant,
     ): Boolean {
         require(state == ProposalState.APPROVED || state == ProposalState.DECLINED) { "a decision is APPROVED or DECLINED, not $state" }
         return jdbc.sql(
-            """update agent_proposal set state = ?, decided_at = ?, decided_by = ?, decided_via = ?, decline_reason = ?, snoozed_until = ?
+            """update agent_proposal set state = ?, decided_at = ?, decided_by = ?, decided_via = ?, decline_reason = ?, snoozed_until = ?,
+                 run_now_at = case when ? = 'APPROVED' then null else run_now_at end
                where tenant_id = ? and id = ? and state = 'PROPOSED' and expires_at > ?""",
-        ).params(state.name, Timestamp.from(now), by, via.name, reason?.take(200), until, tenantId, id, Timestamp.from(now)).update() > 0
+        ).params(state.name, Timestamp.from(now), by, via.name, reason?.take(200), until, state.name, tenantId, id, Timestamp.from(now)).update() > 0
     }
 
     /**

@@ -80,8 +80,10 @@ export function changesUnattributed(n: number, rows: boolean): string {
     ? `Google's token log also has ${what} that named no app.`
     : `Google's token log has ${what} that named no app, so ${NAME} cannot say which apps they were.`;
 }
-export const CHANGES_NONE_SEEN =
-  `Google's token log, as far as ${NAME} could read it, shows no app given or removed access in the last 30 days.`;
+/** Re-review N1: dated by the read's window, as every other sentence. */
+export function changesNoneSeen(start: string | null, end: string | null): string {
+  return `Google's token log, as far as ${NAME} could read it, shows no app given or removed access ${span(start, end)}.`;
+}
 export const GIVEN_UNREAD = "Access given could not be read from Google's token log on this scan. That does not mean there was none.";
 export const REMOVED_UNREAD = "Access removed could not be read from Google's token log on this scan. That does not mean there was none.";
 export const CHANGES_PARTIAL =

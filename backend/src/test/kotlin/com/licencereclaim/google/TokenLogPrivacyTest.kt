@@ -48,14 +48,19 @@ class TokenLogPrivacyTest : ApiTestBase() {
     private val traced = listOf("com.licencereclaim", "org.springframework.web", "org.springframework.http", "okhttp3", "mockwebserver")
     private val levels = mutableMapOf<String, Level?>()
     private val appOwner = "canary.owner"
-    private val canaries = listOf("canary.person", "canary.requester", appOwner, CANARY_SCOPE, CANARY_IP)
+    private val clientOwner = "canary.client"
+    private val canaries = listOf("canary.person", "canary.requester", appOwner, clientOwner, CANARY_SCOPE, CANARY_IP)
 
     private fun json(status: Int, body: String) = MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody(body)
 
     private fun answer(name: String): MockResponse = when (name) {
         TokenLogEvents.REQUEST -> json(200, page(Ev("request", qualifier = "r1", requester = CANARY_REQUESTER), Ev("request", qualifier = "r2", actor = CANARY_EMAIL)))
         TokenLogEvents.REVOKE -> json(400, """{"error":{"code":400,"message":"no revoke for $CANARY_EMAIL","errors":[{"reason":"invalid","message":"$CANARY_REQUESTER"}]}}""")
-        else -> json(200, page(Ev("authorize", qualifier = "a1", app = "Mailer for $appOwner@partner.example", client = "mailer-id")))
+        else -> json(200, page(
+            Ev("authorize", qualifier = "a1", app = "Mailer for $appOwner@partner.example", client = "mailer-id"),
+            // Re-review N2: a client ID shaped like an address is masked in the evidence and never trusted as a key.
+            Ev("authorize", qualifier = "a2", app = "Service app", client = "$clientOwner@partner.example"),
+        ))
     }
 
     @BeforeEach
@@ -98,6 +103,7 @@ class TokenLogPrivacyTest : ApiTestBase() {
         val apps = repo.apps(tenant.id, job.id)
         assertThat(apps.single { it.requests > 0 }.requesters).describedAs("two people, counted, not kept").isEqualTo(2)
         assertThat(apps.single { it.clientId == "mailer-id" }.appName).isEqualTo("Mailer for ***@partner.example")
+        assertThat(apps.single { it.appName == "Service app" }.clientId).describedAs("an address is not a client ID").isNull()
         assertThat(jobs.markFinished(tenant.id, job.id, ScanStatus.COMPLETE, null)).isTrue()
 
         val answer = mockMvc.get("/api/v1/scans/${job.id}/token-log") { signedIn(tenant.id) }.andExpect { status { isOk() } }.andReturn().response.contentAsString
@@ -113,7 +119,7 @@ class TokenLogPrivacyTest : ApiTestBase() {
         }
         val rows = evidence.all(tenant.id, job.id).filter { it.endpoint.startsWith("activities.list token") }
         assertThat(rows.map { it.endpoint }).containsExactlyInAnyOrder("activities.list token request", "activities.list token revoke", "activities.list token authorize")
-        assertThat(rows.joinToString { it.responseBody }).contains("radarPerson").doesNotContain("@x.test")
+        assertThat(rows.joinToString { it.responseBody }).contains("radarPerson", "***@partner.example").doesNotContain("@x.test")
         val logs = appender.list.joinToString("\n") { it.formattedMessage + (it.throwableProxy?.message ?: "") }
         assertThat(logs).contains("token log for scan")
         canaries.forEach { canary ->

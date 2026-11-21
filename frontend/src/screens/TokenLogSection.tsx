@@ -14,10 +14,10 @@ import { useHashScroll } from "../hooks/useHashScroll";
 import {
   askedText,
   CHANGES_HEADING,
-  CHANGES_NONE_SEEN,
   CHANGES_NOTE,
   CHANGES_PARTIAL,
   changesNone,
+  changesNoneSeen,
   changesUnattributed,
   clientIdText,
   COL_APP,
@@ -196,7 +196,8 @@ function Requests({ data }: { data: TokenLogDto }) {
         </Alert>
       ) : (
         <>
-          {atLeast && data.requested.length > 0 && (
+          {/* Re-review N3: cut short says so whenever something was read, rows or events that named no app. */}
+          {atLeast && (data.requested.length > 0 || data.unattributedRequests > 0) && (
             <Alert severity="info" variant="outlined" sx={{ mb: 1.5 }}>
               {REQUESTS_PARTIAL}
             </Alert>
@@ -283,7 +284,7 @@ function Changes({ data }: { data: TokenLogDto }) {
       )}
       {(given || removed) && (
         <>
-          {(givenAtLeast || removedAtLeast) && data.changed.length > 0 && (
+          {(givenAtLeast || removedAtLeast) && (data.changed.length > 0 || data.unattributedChanges > 0) && (
             <Alert severity="info" variant="outlined" sx={{ mb: 1.5 }}>
               {CHANGES_PARTIAL}
             </Alert>
@@ -294,7 +295,7 @@ function Changes({ data }: { data: TokenLogDto }) {
             </Alert>
           ) : data.changed.length === 0 ? (
             <Typography component="p" variant="body2">
-              {complete ? changesNone(data.windowStart, data.windowEnd) : CHANGES_NONE_SEEN}
+              {complete ? changesNone(data.windowStart, data.windowEnd) : changesNoneSeen(data.windowStart, data.windowEnd)}
             </Typography>
           ) : (
             <TableContainer component={Paper} variant="outlined">

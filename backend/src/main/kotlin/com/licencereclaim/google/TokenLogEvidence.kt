@@ -119,9 +119,8 @@ object TokenLogEvidence {
                 e["type"].textOrNull()?.let { ev.put("type", it) }
                 ev.put("name", name)
                 val ps = ev.putArray("parameters")
-                params.filterKeys { it in TokenLogEvents.PARAMETERS }.forEach { (n, v) ->
-                    ps.addObject().put("name", n).put("value", if (n == TokenLogEvents.APP_NAME) appName(v) else cut(v))
-                }
+                // Re-review N2 (ruling 837): every kept value, the client ID included, gets the app name's address mask.
+                params.filterKeys { it in TokenLogEvents.PARAMETERS }.forEach { (n, v) -> ps.addObject().put("name", n).put("value", appName(v)) }
                 ordinal(identity(name, params, actorEmail), people)?.let { ev.put("radarPerson", it) }
             }
             items.add(kept)

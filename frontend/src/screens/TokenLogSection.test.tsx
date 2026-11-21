@@ -128,6 +128,28 @@ describe("TokenLogSection", () => {
     expect(screen.getByText(/^Radar read only part of Google's log of requests and found none in it/)).toBeVisible();
   });
 
+  it("re-review N1: a partly read change log with nothing found is dated by the read's window", async () => {
+    route(() => json(200, token({ state: "PARTIAL", grantsRead: "PARTIAL" })));
+    await show();
+    expect(
+      screen.getByText(
+        "Google's token log, as far as Radar could read it, shows no app given or removed access from 22 October 2026 to 21 November 2026.",
+      ),
+    ).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/last 30 days/);
+  });
+
+  it("re-review N3: no rows, a part read only in part and events that named no app say both", async () => {
+    route(() =>
+      json(200, token({ state: "PARTIAL", requestsRead: "PARTIAL", grantsRead: "PARTIAL", unattributedRequests: 2, unattributedChanges: 1 })),
+    );
+    await show();
+    expect(screen.getByText(/^Google's token log had more requests than Radar reads in one scan/)).toBeVisible();
+    expect(screen.getByText("Google's token log has 2 requests that named no app, so Radar cannot say which apps were asked for.")).toBeVisible();
+    expect(screen.getByText(/^Google's token log had more changes than Radar reads in one scan/)).toBeVisible();
+    expect(screen.getByText("Google's token log has 1 change of access that named no app, so Radar cannot say which apps they were.")).toBeVisible();
+  });
+
   it("requests unread says so and never 'Nobody asked'", async () => {
     route(() => json(200, token({ state: "PARTIAL", requestsRead: "UNREAD" })));
     await show();

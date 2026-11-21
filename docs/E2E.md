@@ -20,6 +20,7 @@ for the flag-off regression walk (step 13); unset or `true` it is on, anything e
 `E2E_TOKEN_LOG=false` does the same for the token log read (`licencereclaim.token-log.enabled`, step 16).
 `E2E_ADMIN_LOG_POLL=false` does the same for the daily admin-log read (`licencereclaim.admin-log-poll.enabled`, step 17). Its sweep
 waits a day in the harness: `POST /__e2e/admin-log-poll/run` runs it, then the sender, at the harness's clock.
+`E2E_ALERT_CENTER=false` does the same for Google's alerts (`licencereclaim.alert-center.enabled`, step 18).
 The detached form logs to `backend/build/e2e/server.log`. Restart it after changing code: it runs the classes it started with.
 
 | | |
@@ -750,3 +751,39 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      outbox; no `admin-log poll` line in the log.
    - **What stays stubbed:** Google, and the mail (captured by `CapturingMailSender`, never sent). Whether Google accepts a short
      `startTime` for every name, and what a live day's read and alert look like, are the spec's §6 live checks.
+
+18. **Google's alerts (spec 2026-11-21 alert center).** Walk it on a fresh start (`scripts/e2e-server.sh stop`, `start`; the banner says
+   "Google's alerts: on"), signed in at `/__e2e/login?next=/security#google-alerts`. The sentences are the ones in
+   `frontend/src/lib/alertCenter.ts` at the time of writing (rulings 900 to 922); a mismatch means read the code, not the doc. Walked
+   on 2026-11-21 with `E2E_PORT=8480 E2E_STUB_PORT=8489`, by curl against the endpoints (the screen is the Vitest suite's).
+   1. The first scan runs without `apps.alerts`: `/__stub/log?contains=v1beta1` is empty, the server log has `alert center for scan …
+      read=UNREAD reason=NOT_GRANTED`, and `/api/v1/scans/{id}/alert-center` answers `OFFER`. Security shows the offer quoting
+      "See and delete your domain's alerts" and the one button "Allow Radar to read Google's alerts".
+   2. The button: `/oauth2/grant?feature=ALERT_CENTER&return=%2Fsecurity%3Fgrant%3DALERT_CENTER%23google-alerts` goes to the consent
+      stand-in listing `apps.alerts` alone as new (`&untick=nothing` answers at once for curl); the callback returns to
+      `/security?grant=ALERT_CENTER&granted=1#google-alerts` and a scan starts by itself (ruling 918).
+   3. That scan: one request, `GET alertcenter.googleapis.com /v1beta1/alerts` with `pageSize=100`, `filter=createTime >= "{30 days
+      back}"`, `orderBy=createTime desc` and the spec's mask, no `customerId`, 200. The log line says `read=READ pages=1 alerts=6
+      deletedSkipped=1`. The endpoint answers `READ`, `total` 6, `high` 2, `open` 3, five groups: Leaked password (HIGH,
+      `ACCOUNT_WARNING`), Government attack warning (HIGH, `ACCOUNT_WARNING`), Suspicious activity (2, MEDIUM, 1 open 1 closed), User
+      granted Admin privilege (LOW, status not given, `ADMIN_CHANGE`), Apps outage (severity not given, closed). Nothing for the deleted
+      data export or the alert 40 days back.
+   4. Home's `alertsLine`: "In Google's alert center in the 30 days before this scan: 3 new alerts of 2 types. Open the alert center in
+      the Admin console for the details." (the overlap rows are left out, ruling 910).
+   5. `POST /__stub/scenario/next`, force a rescan: the export appears as a sixth group (HIGH); Home: "In Google's alert center since
+      {today}: 1 new alert, 1 of high severity. …". Force one more: no `alertsLine` (nothing new). If a forced scan ran in between,
+      `scenario/reset` then `scenario/next` makes the export new again.
+   6. **Each scenario**, then force a rescan, read the endpoint, then `POST /__stub/scenario/reset`:
+      - `alerts-refused`: one request (403) and none after it; `REFUSED`, `refusedReason` `HTTP_403:forbidden`, no groups.
+      - `alerts-disabled`: one request (403 `SERVICE_DISABLED`); `UNREAD`, `reason` `API_DISABLED`, no groups.
+      - `alerts-flood`: five requests (the page cap), all 200; `PARTIAL`, `reason` `PAGE_CAP`, `total` 499 (500 read, the deleted one
+        not counted).
+   7. `/__e2e/status`: `alertSecretStored` false (no alert's `data`, assignee or investigation link anywhere), `outboundRefused` empty;
+      `/__stub/log`: `unrecognised` empty; the canaries (`CANARY-alert-data`, `canary.victim@outside.example`, `canary.assignee@`) are
+      not in `backend/build/e2e/server.log`.
+   - **The flag off** (on its own start: `scripts/e2e-server.sh stop`, then `E2E_ALERT_CENTER=false scripts/e2e-server.sh start`; the
+     banner says "Google's alerts: off"): the first scan finishes as in step 1; no `v1beta1` request reaches the stub; the endpoint
+     answers `{"state":"OFF", …}` with `consoleUrl` null; the session's `alertCenterEnabled` is false;
+     `/oauth2/grant?feature=ALERT_CENTER` is 404; Home has no `alertsLine`; no `alert center for scan` line in the log.
+   - **What stays stubbed:** Google's Alert Center. Whether a user OAuth grant reaches the API at all (Google's guide asks for a service
+     account), what `pageSize` and `fields` Google accepts, and whether `metadata` comes with the list, are the spec's §9 live checks.

@@ -1,0 +1,79 @@
+package com.licencereclaim.agent
+
+import com.licencereclaim.persistence.FindingRepository
+import com.licencereclaim.persistence.GroupsReadStatus
+import com.licencereclaim.persistence.ProposalRepository
+import com.licencereclaim.scan.ReclamationCalculator
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import java.time.Instant
+
+/** Groups audit spec §4, rulings 952, 961, 963, 965: the three findings, their reviews, what a partial read keeps open. */
+class GroupsFindingsTest : GroupsOnTestBase() {
+    @Autowired lateinit var hook: AgentScanHook
+    @Autowired lateinit var findings: FindingRepository
+    @Autowired lateinit var proposals: ProposalRepository
+
+    private fun openKinds(t: java.util.UUID) = findings.open(t).filter { it.kind in FindingKind.GROUPS_KINDS }.associateBy { it.kind }
+
+    @Test
+    fun `a full read raises one DOMAIN finding per kind and a review linking the Groups page`() {
+        val (t, j) = runFixtureScan("groups-full")
+        val leaver = ReclamationCalculator.seatIdFor(t, "bs-suspended-0")
+        seedGroups(t, j, listOf(openGroup(), outsideGroup(), leaverGroup("old@fixture.example", leaver), openGroup("post@fixture.example").copy(whoCanJoin = "INVITED_CAN_JOIN", whoCanPost = "ANYONE_CAN_POST", owners = 0)))
+        hook.afterScan(t, jobs.find(t, j)!!)
+        val open = openKinds(t)
+        assertThat(open.keys).containsExactlyInAnyOrderElementsOf(FindingKind.GROUPS_KINDS)
+        assertThat(open.values).allMatch { it.subjectType == SubjectType.DOMAIN && it.monthlyMinor == null }
+        assertThat(open.getValue(FindingKind.GROUP_OPEN_TO_INTERNET).details["groups"]).isEqualTo(listOf("open@fixture.example"))
+        assertThat(open.getValue(FindingKind.GROUP_OUTSIDE_MEMBERS).details["domains"]).isEqualTo(listOf("partner.test"))
+        assertThat(open.getValue(FindingKind.GROUP_OWNED_BY_LEAVERS).details["leavers"]).isEqualTo(1)
+
+        val reviews = proposals.open(t, Instant.now(), java.time.LocalDate.now()).filter { ProposalKey.about(it.key) in FindingKind.GROUPS_KINDS }
+        assertThat(reviews).hasSize(3)
+        assertThat(reviews).allMatch { it.kind == ProposalKind.REVIEW && it.reviewUrl == ProposalRules.CONSOLE_GROUPS }
+        assertThat(reviews.map { it.explanation }).anyMatch { "1 group lets anyone on the internet join or read the conversations: open@fixture.example" in it }
+        assertThat(reviews.map { it.explanation }).anyMatch { "1 group has members outside your domain: partners@fixture.example. 2 outside members in all (from partner.test)." in it }
+        assertThat(reviews.map { it.explanation }).anyMatch { "1 group is owned only by people who have left (suspended or archived): old@fixture.example." in it }
+    }
+
+    @Test
+    fun `a read that did not see every group raises with at least and resolves nothing, and a full read resolves`() {
+        val (t, j1) = runFixtureScan("groups-partial")
+        seedGroups(t, j1, listOf(openGroup()))
+        hook.afterScan(t, jobs.find(t, j1)!!)
+        assertThat(openKinds(t).keys).containsExactly(FindingKind.GROUP_OPEN_TO_INTERNET)
+
+        val j2 = orchestrator.runNow(t, com.licencereclaim.google.FixtureDomain.THRESHOLD_DAYS, com.licencereclaim.google.FixtureDomain.client, com.licencereclaim.google.FixtureDomain.TODAY).id
+        // 250 listed, 1 examined (the cap): the open group seen again names "at least"; none seen would not resolve it.
+        seedGroups(t, j2, listOf(openGroup("other@fixture.example")), listed = 250, complete = true)
+        hook.afterScan(t, jobs.find(t, j2)!!)
+        val f = openKinds(t).getValue(FindingKind.GROUP_OPEN_TO_INTERNET)
+        assertThat(f.details["atLeast"]).isEqualTo(true)
+        assertThat(f.details["groups"]).isEqualTo(listOf("other@fixture.example"))
+
+        val j3 = orchestrator.runNow(t, com.licencereclaim.google.FixtureDomain.THRESHOLD_DAYS, com.licencereclaim.google.FixtureDomain.client, com.licencereclaim.google.FixtureDomain.TODAY).id
+        seedGroups(t, j3, emptyList(), settings = GroupsReadStatus.FAILED, members = GroupsReadStatus.FAILED, listed = 0)
+        hook.afterScan(t, jobs.find(t, j3)!!)
+        assertThat(openKinds(t).keys).describedAs("a failed read is not 'closed'").containsExactly(FindingKind.GROUP_OPEN_TO_INTERNET)
+
+        val j4 = orchestrator.runNow(t, com.licencereclaim.google.FixtureDomain.THRESHOLD_DAYS, com.licencereclaim.google.FixtureDomain.client, com.licencereclaim.google.FixtureDomain.TODAY).id
+        seedGroups(t, j4, listOf(openGroup().copy(whoCanJoin = "INVITED_CAN_JOIN")))
+        hook.afterScan(t, jobs.find(t, j4)!!)
+        assertThat(openKinds(t)).describedAs("a full read with no open group resolves it").isEmpty()
+    }
+
+    @Test
+    fun `the review text says plainly what to do`() {
+        val f = { kind: FindingKind, details: Map<String, Any?> ->
+            Finding(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), kind, SubjectType.DOMAIN, null, null, "k", null, null, null,
+                com.licencereclaim.dormancy.Confidence.HIGH, details, Instant.EPOCH, Instant.EPOCH, java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
+                null, null, AdminState.OPEN, null, null)
+        }
+        assertThat(ProposalText.groups(f(FindingKind.GROUP_OPEN_TO_INTERNET, mapOf("groups" to listOf("a@x.test", "b@x.test"), "moreGroups" to 3, "count" to 5, "atLeast" to true))))
+            .isEqualTo("At least 5 groups let anyone on the internet join or read the conversations: a@x.test, b@x.test and 3 more. Check each group's settings.")
+        assertThat(ProposalText.groups(f(FindingKind.GROUP_OUTSIDE_MEMBERS, mapOf("groups" to listOf("p@x.test"), "count" to 1, "outsideMembers" to 1, "domains" to emptyList<String>()))))
+            .isEqualTo("1 group has members outside your domain: p@x.test. 1 outside member in all. Check that each still needs to be there.")
+    }
+}

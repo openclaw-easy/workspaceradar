@@ -69,6 +69,8 @@ data class ProposalContext(
     val securityReads: Boolean = false,
     /** [com.licencereclaim.config.FeatureGates.driveSharing] for the tenant: off, no Drive review is raised or rewritten (ruling 676). */
     val driveSharing: Boolean = false,
+    /** [com.licencereclaim.config.FeatureGates.groupsAudit] for the tenant: off, no groups review is raised or rewritten (ruling 950). */
+    val groupsAudit: Boolean = false,
     /** Seat addresses, for the one review that names its owner's address so the admin can filter the Drive log by it (spec §6.2). */
     val seatEmails: Map<UUID, String> = emptyMap(),
     /**
@@ -94,6 +96,8 @@ object ProposalRules {
     const val CONSOLE_USERS = "https://admin.google.com/ac/users"
     /** Drive sharing spec §6.2 (ruling 674): the console home, until live check 10 confirms the Drive log's own path. */
     const val CONSOLE_HOME = "https://admin.google.com/"
+    /** Groups audit spec §4: the Admin console's list of groups, where each group's settings, members and owners are changed. */
+    const val CONSOLE_GROUPS = "https://admin.google.com/ac/groups"
     /** Spec 2026-11-20 §3.3 (ruling 422): the fix is at the DNS host, so a mail DNS review links Google's guide for its first gap. */
     const val HELP_SPF = "https://knowledge.workspace.google.com/admin/security/set-up-spf"
     const val HELP_DMARC = "https://knowledge.workspace.google.com/admin/security/set-up-dmarc"
@@ -258,6 +262,7 @@ object ProposalRules {
         for (cand in settingsReviews(c)) if (!raised(cand, c) && fresh(cand)) out += cand
         // Drive sharing spec §6.2 (ruling 672): once per finding; a later public file while it is open updates the text only.
         for (cand in driveReviews(c)) if (!raised(cand, c) && fresh(cand)) out += cand
+        for (cand in groupsReviews(c)) if (!raised(cand, c) && fresh(cand)) out += cand
         return out
     }
 
@@ -285,6 +290,18 @@ object ProposalRules {
                     CONSOLE_HOME, FindingKind.DRIVE_FILES_PUBLIC,
                 )
             }
+    }
+
+    /**
+     * Groups audit spec §4 (ruling 965): a DOMAIN REVIEW for each open, OPEN groups finding, no figure, no action (Radar never
+     * changes a group), linking the Admin console's Groups page. Only with the groups audit on for the tenant. The scan hook also
+     * rewrites the open ones' text from this list, so the groups named are this scan's.
+     */
+    fun groupsReviews(c: ProposalContext): List<ProposalCandidate> {
+        if (!c.groupsAudit) return emptyList()
+        return c.findings.filter { it.open && it.adminState == AdminState.OPEN && it.kind in FindingKind.GROUPS_KINDS && it.kind !in c.ignoredKinds }
+            .sortedBy { it.kind }
+            .map { f -> ProposalCandidate(ProposalKind.REVIEW, SubjectType.DOMAIN, null, null, listOf(f.id), null, null, null, Realisable.NONE, ProposalText.groups(f), CONSOLE_GROUPS, f.kind) }
     }
 
     /**
@@ -629,6 +646,34 @@ object ProposalText {
         "People in $ous can install any Google Workspace Marketplace app. Allowing only the apps you list keeps unknown apps from reaching your domain's data."
 
     /** Spec §2 (ruling 393) verbatim; [groups] counts the distinct groups of the scan (ruling 540). */
+    /** Groups audit spec §4.2: a groups review's text, from the finding's names and counts. Plain, short, no jargon. */
+    fun groups(f: Finding): String {
+        val named = (f.details["groups"] as? List<*>).orEmpty().filterIsInstance<String>()
+        val count = (f.details["count"] as? Number)?.toInt() ?: named.size
+        val more = (f.details["moreGroups"] as? Number)?.toInt() ?: (count - named.size).coerceAtLeast(0)
+        val atLeast = f.details["atLeast"] == true
+        val list = groupList(named, more)
+        val n = (if (atLeast) "At least " else "") + (if (count == 1) "1 group" else "$count groups")
+        fun verb(one: String, many: String) = if (count == 1) one else many
+        return when (f.kind) {
+            FindingKind.GROUP_OPEN_TO_INTERNET ->
+                "$n ${verb("lets", "let")} anyone on the internet join or read the conversations: $list. Check each group's settings."
+            FindingKind.GROUP_OUTSIDE_MEMBERS -> {
+                val people = (f.details["outsideMembers"] as? Number)?.toInt() ?: 0
+                val domains = (f.details["domains"] as? List<*>).orEmpty().filterIsInstance<String>()
+                val from = if (domains.isEmpty()) "" else " (from ${domains.joinToString(", ")})"
+                "$n ${verb("has", "have")} members outside your domain: $list. " +
+                    "${if (people == 1) "1 outside member" else "$people outside members"} in all$from. Check that each still needs to be there."
+            }
+            FindingKind.GROUP_OWNED_BY_LEAVERS ->
+                "$n ${verb("is", "are")} owned only by people who have left (suspended or archived): $list. Give each group an owner who is still here."
+            else -> "Check these groups: $list."
+        }
+    }
+
+    private fun groupList(named: List<String>, more: Int): String =
+        named.joinToString(", ") + if (more > 0) " and $more more" else ""
+
     fun adminRoleViaGroup(groups: Int, roleNames: List<String>): String {
         val held = "$groups ${if (groups == 1) "group holds" else "groups hold"} admin roles"
         val names = if (roleNames.isEmpty()) "" else " (${roleNames.joinToString(", ")})"

@@ -41,6 +41,7 @@ class SessionController(
             securityReadsEnabled = gates.securityReads(tenant),
             driveSharingEnabled = gates.driveSharing(tenant),
             tokenLogEnabled = gates.tokenLog(tenant),
+            groupsAuditEnabled = gates.groupsAudit(tenant),
             agentName = agent.agentName.takeIf { agent.enabled },
         )
         return ResponseEntity.ok(dto)

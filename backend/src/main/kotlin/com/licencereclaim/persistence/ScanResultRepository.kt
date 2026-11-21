@@ -370,6 +370,8 @@ class ScanResultRepository(private val jdbc: JdbcClient, private val jdbcTemplat
         DriveSharingRepository.deleteRows(jdbc, tenantId, jobId)
         // Token log spec §4: the token read and its per-app counts are the scan's results too.
         TokenLogRepository.deleteRows(jdbc, tenantId, jobId)
+        // Groups audit spec §3: the groups read and its per-group rows are the scan's results too.
+        GroupsAuditRepository.deleteRows(jdbc, tenantId, jobId)
         jdbc.sql("delete from mail_forwarding where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql("delete from forwarding_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()
         jdbc.sql("delete from edition_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update()

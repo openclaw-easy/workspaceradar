@@ -136,7 +136,8 @@ class TenantProvisioner(
         val complete = feature.scopes.all { OAuthScopes.holds(token.grantedScopes, it) }
         when (feature) {
             GrantFeature.DIRECTORY_WRITE -> if (complete) runner.runSoon(tenantId)
-            GrantFeature.SECURITY_READ -> {
+            // Groups audit spec §5 (ruling 950): the same as the security reads, so Security fills without a second click.
+            GrantFeature.SECURITY_READ, GrantFeature.GROUPS_READ -> {
                 val added = feature.scopes.any { OAuthScopes.holds(token.grantedScopes, it) && !OAuthScopes.holds(heldBefore, it) }
                 if (added) scans.startAfterGrant(tenantId)
             }

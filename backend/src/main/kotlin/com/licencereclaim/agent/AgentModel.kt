@@ -16,7 +16,8 @@ enum class FindingKind {
     NO_2SV, ADMIN_ROLE, THIRD_PARTY_APP, NEW_USER, USER_GONE, SOLE_SUPER_ADMIN, SUPER_ADMIN_NOT_SIGNING_IN, ADDON_ON_IDLE_SEAT,
     ADMIN_NO_PASSKEY, SUPER_ADMIN_NO_RECOVERY, MAIL_DNS_GAP,
     SETTING_2SV_NOT_ENFORCED, SETTING_FORWARDING_OUTSIDE, SETTING_MAIL_APPS_UNUSED, SETTING_DRIVE_PUBLIC_LINKS, SETTING_MARKETPLACE_ANY_APP,
-    ADMIN_ROLE_VIA_GROUP, DRIVE_FILES_PUBLIC;
+    ADMIN_ROLE_VIA_GROUP, DRIVE_FILES_PUBLIC,
+    GROUP_OPEN_TO_INTERNET, GROUP_OUTSIDE_MEMBERS, GROUP_OWNED_BY_LEAVERS;
 
     /**
      * Kinds whose findings carry a monthly figure. The figures are NOT additive across kinds (a seat
@@ -50,6 +51,9 @@ enum class FindingKind {
 
         /** Drive sharing spec (2026-11-21) §6.1, §7.2: the kinds the Drive log read produces, only with its gate on. */
         val DRIVE_KINDS: Set<FindingKind> = setOf(DRIVE_FILES_PUBLIC)
+
+        /** Groups audit spec (2026-11-21) §4: the kinds the groups read produces, only with its gate on. */
+        val GROUPS_KINDS: Set<FindingKind> = setOf(GROUP_OPEN_TO_INTERNET, GROUP_OUTSIDE_MEMBERS, GROUP_OWNED_BY_LEAVERS)
     }
 }
 
@@ -64,8 +68,9 @@ enum class AdminState { OPEN, SNOOZED, IGNORED }
  */
 object SettingsVisibility {
     /** The finding kinds hidden for a tenant: the settings kinds with the reads off, the Drive kinds with Drive sharing off. */
-    fun hiddenKinds(securityReads: Boolean, driveSharing: Boolean): Set<FindingKind> =
-        (if (securityReads) emptySet() else FindingKind.SETTINGS_KINDS) + (if (driveSharing) emptySet() else FindingKind.DRIVE_KINDS)
+    fun hiddenKinds(securityReads: Boolean, driveSharing: Boolean, groupsAudit: Boolean = false): Set<FindingKind> =
+        (if (securityReads) emptySet() else FindingKind.SETTINGS_KINDS) + (if (driveSharing) emptySet() else FindingKind.DRIVE_KINDS) +
+            (if (groupsAudit) emptySet() else FindingKind.GROUPS_KINDS)
 
     fun hidden(f: Finding, hidden: Set<FindingKind>): Boolean = f.kind in hidden
 

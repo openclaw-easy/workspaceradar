@@ -57,6 +57,16 @@ object OAuthScopes {
     val SECURITY_READ: List<String> = listOf(POLICIES_READ, ORG_UNITS_READ, ROLES_READ)
 
     /**
+     * Groups audit spec (2026-11-21) §5, ruling 950: the two scopes of the groups audit, asked together in one incremental grant
+     * ([GrantFeature.GROUPS_READ]), never on the Connect screen. Both sensitive, not restricted (Rule 1). [GROUPS_SETTINGS] has
+     * no read-only variant and Google words it "view and manage the settings of a G Suite group": Radar only reads with it
+     * (`groups.get`, never `update` or `patch`; `ArchitectureTest` pins it, ruling 951).
+     */
+    const val GROUPS_DIRECTORY_READ = "https://www.googleapis.com/auth/admin.directory.group.readonly"
+    const val GROUPS_SETTINGS = "https://www.googleapis.com/auth/apps.groups.settings"
+    val GROUPS_READ: List<String> = listOf(GROUPS_DIRECTORY_READ, GROUPS_SETTINGS)
+
+    /**
      * Google's token response names `email` and `profile` by their long forms, so a granted
      * scope is compared after mapping those back to the names we request. Without this every
      * real connect looked partial (pre-launch audit 2026-10-02).
@@ -84,6 +94,9 @@ enum class GrantFeature(val scopes: List<String>) {
 
     /** Settings, org units and admin roles, read only (settings audit spec §5). */
     SECURITY_READ(OAuthScopes.SECURITY_READ),
+
+    /** Groups, their members and their settings, read only (groups audit spec §5). */
+    GROUPS_READ(OAuthScopes.GROUPS_READ),
     ;
 
     companion object {

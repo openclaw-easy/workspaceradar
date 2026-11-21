@@ -122,6 +122,19 @@ class RecordingGoogleWorkspaceClient(
         }
 
     /** Token log spec §4: the parsed view's codes and counts only, never an event, an app or a person. */
+    /** Groups audit spec §3.2: the parsed view's counts and codes only, never a member. */
+    override fun getGroupsAudit(budget: java.time.Duration, readSettings: Boolean): GroupsListing =
+        delegate.getGroupsAudit(budget, readSettings).also { l ->
+            record(
+                "directory", "groups.list members.list groupssettings.get", mapOf("readSettings" to readSettings),
+                mapOf(
+                    "listed" to l.listed, "listComplete" to l.listComplete, "listReason" to l.listReason, "examined" to l.groups.size,
+                    "settingsRead" to l.groups.count { it.settings != null }, "membersRead" to l.groups.groupingBy { it.membersRead.name }.eachCount(),
+                    "settingsStop" to l.settingsStop, "membersStop" to l.membersStop,
+                ),
+            )
+        }
+
     override fun getTokenLogEvents(start: Instant, budget: java.time.Duration): TokenLogListing =
         delegate.getTokenLogEvents(start, budget).also { l ->
             record(

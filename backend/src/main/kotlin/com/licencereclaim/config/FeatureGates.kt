@@ -17,6 +17,8 @@ import org.springframework.stereotype.Component
  *   customer ids only (comma-separated, trimmed), so the owner's own domain can be filmed before Google verifies the scopes.
  * - **Drive sharing** (`licencereclaim.drive-sharing.enabled`, default off): the Drive log read and everything built on it.
  * - **Token log** (`licencereclaim.token-log.enabled`, default off): the token log read and its Security section.
+ * - **Groups audit** (`licencereclaim.groups-audit.enabled`, default off, with `licencereclaim.groups-audit.preview-customer-ids`):
+ *   the groups read, its grant, its section and its findings.
  * - **Suspensions** (`agent.suspensions-enabled`, default off, ruling 91): unchanged in meaning. The archive action and the
  *   write preview list of the spec are not built (ruling 513, ruling 515).
  */
@@ -27,11 +29,23 @@ class FeatureGates(
     @Value("\${licencereclaim.security-reads.preview-customer-ids:}") securityReadsPreviewCustomerIds: String = "",
     @Value("\${licencereclaim.drive-sharing.enabled:false}") private val driveSharingEnabled: Boolean = false,
     @Value("\${licencereclaim.token-log.enabled:false}") private val tokenLogEnabled: Boolean = false,
+    @Value("\${licencereclaim.groups-audit.enabled:false}") private val groupsAuditEnabled: Boolean = false,
+    @Value("\${licencereclaim.groups-audit.preview-customer-ids:}") groupsAuditPreviewCustomerIds: String = "",
 ) {
     /** The Google customer ids the security reads are previewed for while the flag is off. */
     val securityReadsPreview: Set<String> = idSet(securityReadsPreviewCustomerIds)
 
     fun securityReads(t: Tenant): Boolean = securityReadsEnabled || t.googleCustomerId in securityReadsPreview
+
+    /** The Google customer ids the groups audit is previewed for while its flag is off (groups audit spec §5, ruling 950). */
+    val groupsAuditPreview: Set<String> = idSet(groupsAuditPreviewCustomerIds)
+
+    /**
+     * Groups audit spec (2026-11-21) §5: the groups read, its grant, its section and its three findings. Two scopes not yet verified
+     * by Google, so the same pair as the security reads: the flag, or the tenant's customer id in the preview list. Off: no offer,
+     * no grant, no request, no row, no finding shown.
+     */
+    fun groupsAudit(t: Tenant): Boolean = groupsAuditEnabled || t.googleCustomerId in groupsAuditPreview
 
     /**
      * Drive sharing spec (2026-11-21) §7.2, ruling 676: the `drive` log read, its section, briefing part, Ask chip and finding. No
@@ -53,7 +67,7 @@ class FeatureGates(
      * is off. Neither resolved nor shown: every list, count, lookup and the briefing leave them out, in SQL for a paged list.
      */
     fun hiddenKinds(t: Tenant): Set<com.licencereclaim.agent.FindingKind> =
-        com.licencereclaim.agent.SettingsVisibility.hiddenKinds(securityReads(t), driveSharing(t))
+        com.licencereclaim.agent.SettingsVisibility.hiddenKinds(securityReads(t), driveSharing(t), groupsAudit(t))
 
     /** Suspending and unsuspending (the only use of `admin.directory.user` today). */
     @Suppress("UNUSED_PARAMETER")
@@ -66,6 +80,7 @@ class FeatureGates(
     fun grantEnabled(t: Tenant, feature: GrantFeature): Boolean = when (feature) {
         GrantFeature.DIRECTORY_WRITE -> agent.actionsEnabled && suspensions(t)
         GrantFeature.SECURITY_READ -> securityReads(t)
+        GrantFeature.GROUPS_READ -> groupsAudit(t)
     }
 
     companion object {

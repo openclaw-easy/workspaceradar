@@ -48,6 +48,8 @@ class FindingInputsLoader(
     private val securityReads: com.licencereclaim.persistence.SecurityReadRepository,
     private val gates: com.licencereclaim.config.FeatureGates,
     private val driveSharing: com.licencereclaim.persistence.DriveSharingRepository,
+    /** Groups audit spec §4. Null: not wired (a test), read as the gate off. */
+    private val groupsAudit: com.licencereclaim.persistence.GroupsAuditRepository? = null,
 ) {
     fun load(tenant: Tenant, job: ScanJob): FindingInputs {
         val verdicts = results.verdicts(tenant.id, job.id)
@@ -149,6 +151,15 @@ class FindingInputsLoader(
             log.warn("Drive sharing rows could not be read for tenant {}: {}", tenant.id, e.javaClass.name)
             Triple(null, emptyList<com.licencereclaim.persistence.DriveOwnerRow>(), emptySet<java.util.UUID>())
         }
+        // Groups audit spec §4: only with the gate on; optional to the hook as the Drive rows are. Any failure is "not read".
+        val groups = try {
+            if (groupsAudit != null && gates.groupsAudit(tenant)) {
+                groupsAudit.scan(tenant.id, job.id)?.let { com.licencereclaim.groups.GroupsFacts(it, groupsAudit.groups(tenant.id, job.id)) }
+            } else null
+        } catch (e: Exception) {
+            log.warn("Groups audit rows could not be read for tenant {}: {}", tenant.id, e.javaClass.name)
+            null
+        }
         return FindingInputs(
             currency = tenant.currency,
             adminGrantedOn = logDates.grantedOn,
@@ -174,7 +185,8 @@ class FindingInputsLoader(
             previousForwardingSeatIds = previousForwardingSeatIds,
             unavailableKinds = unavailableKinds(hygieneFetched, forwardingFetched, aiScan, edition?.second, results.usageEvidenceComplete(tenant.id, job.id), FindingProducers.superAdminFlagUnknown(hygieneSeats), addOnFetched = addOnScan?.fetched == true,
                 strengthRead = strengthRead, adminAccountFetched = adminAccountFetched, mailDnsUnavailable = FindingProducers.mailDnsUnavailable(dns)) +
-                settingsUnavailable(security) + (if (FindingProducers.driveUnavailable(drive)) FindingKind.DRIVE_KINDS else emptySet()),
+                settingsUnavailable(security) + (if (FindingProducers.driveUnavailable(drive)) FindingKind.DRIVE_KINDS else emptySet()) +
+                com.licencereclaim.groups.GroupsFacts.unavailable(groups),
             archivedSeatIds = archivedSeatIds,
             seenBeforePreviousScan = previous?.startedAt?.let { seats.firstSeenBefore(tenant.id, it) }.orEmpty(),
             scannedAt = job.startedAt,
@@ -196,6 +208,7 @@ class FindingInputsLoader(
             drive = drive,
             driveOwners = driveOwners,
             driveUnknownSeats = driveUnknown,
+            groups = groups,
         )
     }
 

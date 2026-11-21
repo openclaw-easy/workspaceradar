@@ -60,6 +60,8 @@ class HttpGoogleWorkspaceClient(
      * unread (`TIME_BUDGET`) without a request. Null (a scan's read): no limit beyond the retries.
      */
     private val adminLogBudget: java.time.Duration? = null,
+    /** Groups audit spec §2.3: the Groups Settings API's host; a parameter so tests can point it elsewhere. */
+    private val groupsSettingsBaseUrl: String = DEFAULT_GROUPS_SETTINGS_BASE_URL,
 ) : GoogleWorkspaceClient {
     private val log = LoggerFactory.getLogger(HttpGoogleWorkspaceClient::class.java)
 
@@ -1150,6 +1152,182 @@ class HttpGoogleWorkspaceClient(
         }
     }
 
+    // ---- the groups audit (groups audit spec 2026-11-21 §2) ----
+
+    /**
+     * Spec §2.1-§2.4, rulings 953-958: the group list (at most [GroupsRead.MAX_LIST_PAGES] pages), then for the first
+     * [GroupsRead.MAX_GROUPS] groups the settings (only with [readSettings], one `groups.get` each) and then the direct members (at
+     * most [GroupsRead.MAX_MEMBER_PAGES_PER_GROUP] pages a group, [GroupsRead.MAX_MEMBER_PAGES] in all). Every request is a GET; no
+     * request (retries included) starts once [budget] is spent, and what was not read says why. A 401, or a 403 naming the scope or a
+     * disabled API, stops every later request of its kind without asking. No member address leaves this method: each is reduced to
+     * its id, role, type, status and domain before it is kept, and the recorded members body is rebuilt to those fields without
+     * the id or the address (ruling 957). Error bodies are recorded as their code, status and reasons only.
+     */
+    override fun getGroupsAudit(budget: Duration, readSettings: Boolean): GroupsListing {
+        val deadline = now().plus(budget)
+        val listed = mutableListOf<GroupRead>()
+        val cursor = PageCursor("directory.groups.list")
+        var pageToken: String? = null
+        var pages = 0
+        var listReason: String? = null
+        var listComplete = false
+        try {
+            while (true) {
+                val url = buildString {
+                    append("$adminBaseUrl/admin/directory/v1/groups?customer=$MY_CUSTOMER&maxResults=${GroupsRead.PAGE_SIZE}&fields=${queryValue(GroupsRead.GROUP_FIELDS)}")
+                    if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
+                }
+                val params = requestParamsOf("customer" to MY_CUSTOMER, "maxResults" to GroupsRead.PAGE_SIZE, "pageToken" to pageToken)
+                val body = when (val r = fetchGroupsPage("directory", "groups.list", params, url, deadline)) {
+                    is Optional.Unavailable -> { listReason = r.reason; break }
+                    is Optional.Body -> r.body
+                }
+                if (!runCatching { json.readTree(body).isObject }.getOrDefault(false)) { listReason = GroupsRead.UNREADABLE_RESPONSE; break }
+                val page = parsePage("directory.groups.list", body, "groups", ::parseGroup)
+                listed += page.items.filterNotNull()
+                pages++
+                pageToken = cursor.next(page.nextPageToken)
+                if (pageToken == null) { listComplete = true; break }
+                if (pages >= GroupsRead.MAX_LIST_PAGES) { listReason = GroupsRead.PAGE_CAP; break }
+            }
+        } catch (e: GroupsBudgetSpent) {
+            listReason = GroupsRead.TIME_BUDGET
+        } catch (e: RetryableGoogleException) {
+            listReason = GroupsRead.TRANSIENT_ERROR
+        } catch (e: PermanentGoogleException) {
+            listReason = GroupsRead.UNREADABLE_RESPONSE
+        }
+        if (listed.isEmpty() && listReason != null) return GroupsListing.unavailable(listReason, readSettings)
+
+        val examined = listed.distinctBy { it.id }.sortedBy { it.email }.take(GroupsRead.MAX_GROUPS).toMutableList()
+        var settingsStop: String? = if (readSettings) null else GroupsRead.NOT_GRANTED
+        if (readSettings) {
+            for (i in examined.indices) {
+                val g = examined[i]
+                if (settingsStop != null) { examined[i] = g.copy(settingsReason = settingsStop); continue }
+                val outcome = groupSettings(g.email, deadline)
+                examined[i] = g.copy(settings = outcome.first, settingsReason = outcome.second)
+                if (outcome.second in GroupsRead.STOPS_ALL || outcome.second == GroupsRead.TIME_BUDGET || outcome.second == GroupsRead.TRANSIENT_ERROR) {
+                    settingsStop = outcome.second
+                    if (outcome.second == GroupsRead.SERVICE_DISABLED) log.error("the Groups Settings API is not enabled in this app's Google Cloud project: no group setting can be read until it is")
+                }
+            }
+        }
+        var membersStop: String? = null
+        var memberPages = 0
+        for (i in examined.indices) {
+            val g = examined[i]
+            if (membersStop != null) { examined[i] = g.copy(membersReason = membersStop); continue }
+            val read = groupMembers(g.id, deadline, GroupsRead.MAX_MEMBER_PAGES - memberPages)
+            memberPages += read.pages
+            examined[i] = g.copy(members = read.members, membersRead = read.state, membersReason = read.reason)
+            when {
+                read.reason in GroupsRead.STOPS_ALL || read.reason == GroupsRead.TIME_BUDGET || read.reason == GroupsRead.TRANSIENT_ERROR -> membersStop = read.reason
+                memberPages >= GroupsRead.MAX_MEMBER_PAGES -> membersStop = GroupsRead.PAGE_CAP
+            }
+        }
+        return GroupsListing(listed.distinctBy { it.id }.size, listComplete, listReason, examined, readSettings, settingsStop, membersStop)
+    }
+
+    private class GroupsBudgetSpent : RuntimeException("the groups read's time budget is spent")
+
+    /** A group from `groups.list`; one without an id or an address is not a group Radar can name (dropped, counted nowhere). */
+    private fun parseGroup(n: JsonNode): GroupRead? {
+        val id = n["id"].textOrNull() ?: return null
+        val email = n["email"].textOrNull()?.trim()?.lowercase() ?: return null
+        val count = n["directMembersCount"]?.let { c -> if (c.isNumber) c.asLong() else c.textOrNull()?.trim()?.toLongOrNull() }
+        return GroupRead(id, email, n["name"].textOrNull()?.trim()?.take(GROUP_NAME_MAX), count?.takeIf { it in 0..Int.MAX_VALUE }?.toInt())
+    }
+
+    /** `groups.get` for one group, JSON, the six values only. A value of an unknown shape is null (unknown, never "closed"). */
+    private fun groupSettings(email: String, deadline: Instant): Pair<GroupSettingsValues?, String?> = try {
+        val url = "$groupsSettingsBaseUrl/groups/v1/groups/${queryValue(email)}?alt=json&fields=${queryValue(GroupsRead.SETTINGS_FIELDS)}"
+        when (val r = fetchGroupsPage("groupssettings", "groups.get", requestParamsOf("groupUniqueId" to email), url, deadline)) {
+            is Optional.Unavailable -> null to r.reason
+            is Optional.Body -> {
+                val node = runCatching { json.readTree(r.body) }.getOrNull()?.takeIf { it.isObject }
+                if (node == null) null to GroupsRead.UNREADABLE_RESPONSE
+                else {
+                    fun word(name: String) = node[name].textOrNull()?.trim()?.takeIf { it.matches(SETTING_WORD) }
+                    val external = when (node["allowExternalMembers"]?.let { if (it.isBoolean) it.booleanValue().toString() else it.textOrNull()?.trim()?.lowercase() }) {
+                        "true" -> true
+                        "false" -> false
+                        else -> null
+                    }
+                    GroupSettingsValues(word("whoCanJoin"), word("whoCanViewGroup"), word("whoCanViewMembership"), word("whoCanPostMessage"), external) to null
+                }
+            }
+        }
+    } catch (e: GroupsBudgetSpent) {
+        null to GroupsRead.TIME_BUDGET
+    } catch (e: RetryableGoogleException) {
+        null to GroupsRead.TRANSIENT_ERROR
+    }
+
+    private data class MembersRead(val members: List<GroupMember>, val state: GroupPartRead, val reason: String?, val pages: Int)
+
+    /** One group's direct members, at most [pagesLeft] (and [GroupsRead.MAX_MEMBER_PAGES_PER_GROUP]) pages; a cut-short read is PARTIAL. */
+    private fun groupMembers(groupId: String, deadline: Instant, pagesLeft: Int): MembersRead {
+        val out = mutableListOf<GroupMember>()
+        val cursor = PageCursor("directory.members.list")
+        var pageToken: String? = null
+        var pages = 0
+        val cap = minOf(GroupsRead.MAX_MEMBER_PAGES_PER_GROUP, pagesLeft)
+        fun cut(reason: String) = MembersRead(out, if (pages == 0) GroupPartRead.UNREAD else GroupPartRead.PARTIAL, reason, pages)
+        if (cap <= 0) return cut(GroupsRead.PAGE_CAP)
+        try {
+            while (true) {
+                val url = buildString {
+                    append("$adminBaseUrl/admin/directory/v1/groups/${queryValue(groupId)}/members?maxResults=${GroupsRead.PAGE_SIZE}&fields=${queryValue(GroupsRead.MEMBER_FIELDS)}")
+                    if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
+                }
+                val params = requestParamsOf("groupKey" to groupId, "maxResults" to GroupsRead.PAGE_SIZE, "pageToken" to pageToken)
+                val body = when (val r = fetchGroupsPage("directory", "members.list", params, url, deadline, GroupsEvidence::members)) {
+                    is Optional.Unavailable -> return cut(r.reason)
+                    is Optional.Body -> r.body
+                }
+                if (!runCatching { json.readTree(body).isObject }.getOrDefault(false)) return cut(GroupsRead.UNREADABLE_RESPONSE)
+                val page = parsePage("directory.members.list", body, "members", GroupsEvidence::member)
+                out += page.items
+                pages++
+                pageToken = cursor.next(page.nextPageToken)
+                if (pageToken == null) return MembersRead(out, GroupPartRead.READ, null, pages)
+                if (pages >= cap) return cut(GroupsRead.PAGE_CAP)
+            }
+        } catch (e: GroupsBudgetSpent) {
+            return cut(GroupsRead.TIME_BUDGET)
+        } catch (e: RetryableGoogleException) {
+            return cut(GroupsRead.TRANSIENT_ERROR)
+        } catch (e: PermanentGoogleException) {
+            return cut(GroupsRead.UNREADABLE_RESPONSE)
+        }
+    }
+
+    /**
+     * One page of the groups read: retried as every optional read is, inside the read's budget (no attempt starts past
+     * [deadline]). A 2xx body is recorded as [forRecord] rebuilds it, any other status as its code, status and reasons only.
+     */
+    private fun fetchGroupsPage(
+        api: String, endpoint: String, requestParams: Map<String, Any?>, url: String, deadline: Instant, forRecord: (String) -> String = { it },
+    ): Optional =
+        GoogleRetry.withBackoff(
+            maxAttempts, baseBackoffMs, maxBackoffMs, maxRetryAfterMs,
+            totalWaitBudgetMs = Duration.between(now(), deadline).toMillis().coerceAtLeast(0),
+        ) {
+            if (!now().isBefore(deadline)) throw GroupsBudgetSpent()
+            val raw = performGet(url)
+            val ok = raw.status in 200..299
+            recordRaw(api, endpoint, requestParams, raw.copy(body = if (ok) forRecord(raw.body) else DriveSharingEvidence.errorBody(raw.body)))
+            when {
+                ok -> Optional.Body(raw.body)
+                isRetryable(raw) -> throw RetryableGoogleException("Google $api.$endpoint returned ${raw.status}", retryAfterMs = raw.retryAfterMs)
+                (raw.status == 401 || raw.status == 403) && isServiceDisabled(raw.body) -> Optional.Unavailable(GroupsRead.SERVICE_DISABLED)
+                raw.status == 403 && isScopeInsufficient(raw.body) -> Optional.Unavailable(GroupsRead.SCOPE_INSUFFICIENT)
+                raw.status == 401 || raw.status == 403 -> Optional.Unavailable(GroupsRead.PERMISSION_DENIED)
+                else -> Optional.Unavailable("HTTP_${raw.status}")
+            }
+        }
+
     // ---- the Drive log (drive sharing spec 2026-11-21 §2) ----
 
     /**
@@ -1840,6 +2018,12 @@ class HttpGoogleWorkspaceClient(
         const val DEFAULT_ADMIN_BASE_URL = "https://admin.googleapis.com"
         const val DEFAULT_LICENSING_BASE_URL = "https://licensing.googleapis.com"
         const val DEFAULT_CLOUD_IDENTITY_BASE_URL = "https://cloudidentity.googleapis.com"
+        /** Groups audit spec §2.3: the Groups Settings API lives on the general host (`/groups/v1/groups/{email}`). */
+        const val DEFAULT_GROUPS_SETTINGS_BASE_URL = "https://www.googleapis.com"
+        /** Groups audit spec §3: a group's display name is cut to this (Google allows 75). */
+        const val GROUP_NAME_MAX = 120
+        /** A Groups Settings value as documented (upper-case words and underscores); anything else is unknown (ruling 958). */
+        val SETTING_WORD = Regex("[A-Z_]{1,64}")
 
         /** Settings audit spec §1.2, §2, verbatim: the masks of the three security reads (never a description or a privilege). */
         const val ORG_UNIT_FIELDS = "organizationUnits(orgUnitId,orgUnitPath,parentOrgUnitId)"

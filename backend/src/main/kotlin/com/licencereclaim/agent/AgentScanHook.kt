@@ -97,7 +97,8 @@ class AgentScanHook(
                 }
                 // Batch B review 5 (ruling 724): for the Drive kind, keeping open only stops a resolution. A seat this scan found
                 // open files for is updated from what it read, even on a read that cannot resolve.
-                .filterNot { it.kind == FindingKind.DRIVE_FILES_PUBLIC && it.key in candidates.map { c -> c.key } }
+                // Groups audit spec §4 (ruling 963): the same for the groups kinds, read in part.
+                .filterNot { (it.kind == FindingKind.DRIVE_FILES_PUBLIC || it.kind in FindingKind.GROUPS_KINDS) && it.key in candidates.map { c -> c.key } }
                 .map { it.key }.toSet()
 
             findings.wakeSnoozed(tenantId, today)
@@ -128,7 +129,7 @@ class AgentScanHook(
             // Ruling 226: an open Archived User review states the admin's current price, not the one it was raised with.
             // Settings audit: an open settings review names this scan's units.
             // Drive sharing spec §6.1: an open Drive review states the finding's counts and dates as this scan has them.
-            proposals.rewriteOpenExplanations(tenantId, (ProposalRules.archiveReviews(ctx) + ProposalRules.settingsReviews(ctx) + ProposalRules.driveReviews(ctx)).associate { it.key to it.explanation })
+            proposals.rewriteOpenExplanations(tenantId, (ProposalRules.archiveReviews(ctx) + ProposalRules.settingsReviews(ctx) + ProposalRules.driveReviews(ctx) + ProposalRules.groupsReviews(ctx)).associate { it.key to it.explanation })
             // Ruling 482: an open mail DNS review says what this scan's look saw: a fixed gap goes, an unknown one says so.
             proposals.rewriteOpenReviews(tenantId, ProposalRules.mailDnsReviews(ctx).associate { it.key to (it.explanation to it.reviewUrl) })
             // What is still open says this scan's figures, in today's plan and currency: its key stops the rules making it again.

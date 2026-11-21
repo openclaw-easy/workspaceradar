@@ -133,6 +133,11 @@ data class FindingInputs(
     val driveOwners: List<com.licencereclaim.persistence.DriveOwnerRow> = emptyList(),
     /** Seats whose `DRIVE_FILES_PUBLIC` this scan cannot resolve: not covered by the log (a SILENT or UNREAD SKU, or none known). */
     val driveUnknownSeats: Set<UUID> = emptySet(),
+    /**
+     * Groups audit spec (2026-11-21) §4: this scan's groups read. Null when the gate is off for the tenant or the scan stored no row:
+     * no groups finding is made, and [unavailableKinds] keeps the open ones.
+     */
+    val groups: com.licencereclaim.groups.GroupsFacts? = null,
 )
 
 /**
@@ -283,6 +288,7 @@ object FindingProducers {
         }
         i.security?.let { addAll(settings(it, i)) }
         addAll(drivePublic(i))
+        i.groups?.let { addAll(groups(it)) }
         i.previousSeatIds?.let { previous ->
             for (seat in (i.currentSeatIds - previous - i.seenBeforePreviousScan).sorted()) {
                 add(FindingCandidate(FindingKind.NEW_USER, SubjectType.SEAT, seat, null, null, null, null, Confidence.HIGH))
@@ -338,6 +344,46 @@ object FindingProducers {
             }
         }
     }
+
+    /**
+     * Groups audit spec §4 (rulings 952, 959, 961, 963): one DOMAIN finding per kind, no figure, from what this scan read, with
+     * "at least" when the read did not see every group (its open finding is then kept open, and updated, by [FindingInputs.unavailableKinds]).
+     * Open to the internet: anyone can join or see the conversations. Outside members: a group with a member outside the domain.
+     * Owned by leavers: every owner is a suspended or archived seat. Anyone-can-post and no-owner groups raise nothing.
+     */
+    fun groups(g: com.licencereclaim.groups.GroupsFacts): List<FindingCandidate> = buildList {
+        fun names(rows: List<com.licencereclaim.persistence.GroupAuditRow>) = mapOf(
+            "groups" to rows.take(MAX_GROUPS_NAMED).map { it.email }, "moreGroups" to (rows.size - MAX_GROUPS_NAMED).coerceAtLeast(0), "count" to rows.size,
+        )
+        fun add(kind: FindingKind, details: Map<String, Any?>) =
+            add(FindingCandidate(kind, SubjectType.DOMAIN, null, null, null, null, null, Confidence.HIGH, details))
+        if (g.settingsSeen) {
+            val open = g.rows.filter(com.licencereclaim.groups.GroupsAuditor::openToInternet)
+            if (open.isNotEmpty()) add(FindingKind.GROUP_OPEN_TO_INTERNET, names(open) + mapOf(
+                "join" to open.count { it.whoCanJoin == com.licencereclaim.google.GroupsRead.ANYONE_CAN_JOIN },
+                "view" to open.count { it.whoCanViewGroup == com.licencereclaim.google.GroupsRead.ANYONE_CAN_VIEW },
+                "atLeast" to !g.scan.settingsComplete,
+            ))
+        }
+        if (g.membersSeen) {
+            val outside = g.rows.filter { it.outsideMembers > 0 }
+            if (outside.isNotEmpty()) {
+                val domains = outside.flatMap { it.outsideDomains }.groupingBy { it }.eachCount().entries
+                    .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).map { it.key }
+                add(FindingKind.GROUP_OUTSIDE_MEMBERS, names(outside) + mapOf(
+                    "outsideMembers" to outside.sumOf { it.outsideMembers }, "domains" to domains.take(com.licencereclaim.groups.GroupsAuditor.MAX_DOMAINS),
+                    "atLeast" to (!g.scan.membersComplete || outside.any { it.membersRead != com.licencereclaim.google.GroupPartRead.READ }),
+                ))
+            }
+            val leaverOwned = g.rows.filter(com.licencereclaim.groups.GroupsAuditor::ownedByLeavers)
+            if (leaverOwned.isNotEmpty()) add(FindingKind.GROUP_OWNED_BY_LEAVERS, names(leaverOwned) + mapOf(
+                "leavers" to leaverOwned.flatMap { it.leaverSeatIds }.distinct().size, "atLeast" to !g.scan.membersComplete,
+            ))
+        }
+    }
+
+    /** Groups audit spec §4: a groups finding names at most this many groups; the rest are counted. */
+    const val MAX_GROUPS_NAMED = 10
 
     /**
      * Drive sharing spec §6.1 (ruling 672): one SEAT finding per seat with a file open to anyone in the scan's 30 days, as the

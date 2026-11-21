@@ -84,6 +84,10 @@ build releases every waiting scheduled approval within a minute. The steps, and 
 safe on that release's first deploy, are in `docs/superpowers/specs/2026-11-21-scheduled-actions-design.md`, "Rolling back past
 this release".
 
+**Rolling back past V52 (groups audit, 2026-11-21):** turning `GROUPS_AUDIT_ENABLED` off (and emptying
+`GROUPS_AUDIT_PREVIEW_CUSTOMER_IDS`) is the first rollback and needs no SQL. If the groups audit ever ran and the older build is
+before V52, stop the app and run `rollback-groups-audit.sql` first: the older build cannot read the three groups finding kinds.
+
 The workflow (`.github/workflows/deploy.yml`):
 1. runs CI;
 2. gets AWS credentials through OIDC (no stored keys);

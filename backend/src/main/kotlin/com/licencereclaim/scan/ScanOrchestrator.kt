@@ -123,6 +123,8 @@ class ScanOrchestrator(
     private val driveSharing: DriveSharingStage? = null,
     /** Token log spec §6: after the security reads, before the Drive read; off for a tenant, never entered. Null: not wired (a test). */
     private val tokenLog: TokenLogStage? = null,
+    /** Groups audit spec §6: after the token log, before the Drive read; off for a tenant, never entered. Null: not wired (a test). */
+    private val groupsAudit: GroupsAuditStage? = null,
 ) {
     private val log = LoggerFactory.getLogger(ScanOrchestrator::class.java)
 
@@ -416,6 +418,8 @@ class ScanOrchestrator(
             }
             // Batch 1 review 1: what the token can carry, before its first request (null: the security reads are off here).
             val securityScopes = try { securityReads.scopesAtStart(tenant) } catch (e: Exception) { log.warn("scan {} tenant {}: granted scopes unreadable: {}", job.id, tenant.id, describe(e)); null }
+            // Groups audit spec §6: the same for the groups scopes (null: the groups audit is off here, or not wired).
+            val groupScopes = try { groupsAudit?.scopesAtStart(tenant) } catch (e: Exception) { log.warn("scan {} tenant {}: granted scopes unreadable: {}", job.id, tenant.id, describe(e)); null }
             val rosterResult = roster.run(tenant, job, recording, today)
             // DormancyStage.run persists sampledDates/fetchedDates itself, inside
             // ScanResultRepository.saveScanResults's own transaction, alongside the verdicts
@@ -568,6 +572,21 @@ class ScanOrchestrator(
                 }
             }
 
+            // The groups (groups audit spec 2026-11-21 §6): the same isolation; a failure is the whole read unknown, never "no group
+            // open". Only with the gate on: off, the stage is not entered and the scan is exactly what it was (ruling 950).
+            val groups = groupsAudit
+            if (groups != null && groupScopes != null) {
+                if (!stillInFlight("groups audit")) return
+                try {
+                    groups.run(tenant, job, recording, rosterResult.roster, groupScopes)
+                } catch (e: JobNoLongerInFlightException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.warn("groups audit for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
+                    runCatching { groups.recordUnavailable(tenant, job, groupScopes) }
+                }
+            }
+
             // Google's Drive log (drive sharing spec 2026-11-21 §7.1, ruling 675): last, because it is the longest read and nothing
             // waits on it; the same isolation, and a failure is the whole read unknown, never "nothing shared". Only with the gate
             // on: off, the stage is not entered, no heartbeat is spent and the scan is exactly what it was (ruling 676).
@@ -612,6 +631,9 @@ class ScanOrchestrator(
             // Batch 1 review 1, ruling 538: a read scope granted while this scan ran was not on its token; one more scan reads it.
             if (securityScopes != null && runCatching { securityReads.grantedSince(tenant, securityScopes) }.getOrDefault(false)) {
                 log.info("scan {} tenant {}: a security-read grant arrived during the scan; asking for one more", job.id, tenant.id)
+                runCatching { followUps.startAfterGrant(tenant.id) }
+            } else if (groupScopes != null && runCatching { groupsAudit!!.grantedSince(tenant, groupScopes) }.getOrDefault(false)) {
+                log.info("scan {} tenant {}: a groups grant arrived during the scan; asking for one more", job.id, tenant.id)
                 runCatching { followUps.startAfterGrant(tenant.id) }
             }
             recordFirstScan(tenant, job, null)

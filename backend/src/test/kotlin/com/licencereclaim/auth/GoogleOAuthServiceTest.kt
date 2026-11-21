@@ -115,6 +115,16 @@ class GoogleOAuthServiceTest {
     }
 
     @Test
+    fun `the groups grant asks for the connect set plus exactly the two groups scopes, incrementally`() {
+        val url = service().grantUrl("state-abc-123", "challenge-xyz", "admin@example.com", GrantFeature.GROUPS_READ)
+        val encodedParams = UriComponentsBuilder.fromUriString(url).build(true).queryParams
+        fun param(name: String) = encodedParams.getFirst(name)?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+        assertThat(param("scope")!!.split(" ")).containsExactlyElementsOf(GoogleOAuthService.SCOPES + OAuthScopes.GROUPS_READ)
+        assertThat(param("include_granted_scopes")).isEqualTo("true")
+        assertThat(GoogleOAuthService.SCOPES).describedAs("never at connect (Rule 4)").doesNotContainAnyElementsOf(OAuthScopes.GROUPS_READ)
+    }
+
+    @Test
     fun `the security read grant asks for the connect set plus exactly the three read scopes, incrementally`() {
         val url = service().grantUrl("state-abc-123", "challenge-xyz", "admin@example.com", GrantFeature.SECURITY_READ)
 

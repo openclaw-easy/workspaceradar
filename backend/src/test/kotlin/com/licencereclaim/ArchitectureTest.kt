@@ -124,6 +124,40 @@ class ArchitectureTest {
         assertThat(offenders).describedAs("runtime HTTP verb or second HTTP client").isEmpty()
     }
 
+    /**
+     * Groups audit spec (2026-11-21) §5, ruling 951: `apps.groups.settings` has no read-only variant (Google words it "view and
+     * manage"), so the guarantee that Radar only reads groups is pinned here, not left to the scope. Only the read client names a
+     * Groups path, it holds no mutating verb at all, only `OAuthScopes` names the two scopes, and the write package names no group.
+     */
+    @Test
+    fun `the groups audit only reads groups and their settings`() {
+        val namers = mainSources.filter { f -> GROUP_PATHS.any { it in f.readText() } }
+        assertThat(namers.map { it.name }).describedAs("files naming a Groups endpoint").containsExactly("HttpGoogleWorkspaceClient.kt")
+        assertThat(groupMutators(namers)).describedAs("a mutating call beside a Groups endpoint").isEmpty()
+        val scopeNamers = mainSources.filter { f -> f.readText().let { "auth/apps.groups.settings" in it || "auth/admin.directory.group" in it } }
+        assertThat(scopeNamers.map { it.name }).describedAs("files naming a groups scope").containsExactly("OAuthScopes.kt")
+        val writes = mainSources.filter(::inWritePackage).filter { f -> f.readText().let { t -> GROUP_PATHS.any { it in t } || "GROUPS_" in t } }
+        assertThat(writes).describedAs("the write package naming a group").isEmpty()
+        assertThat(com.licencereclaim.auth.GrantFeature.GROUPS_READ.scopes).describedAs("no write scope in the groups grant")
+            .containsExactly("https://www.googleapis.com/auth/admin.directory.group.readonly", "https://www.googleapis.com/auth/apps.groups.settings")
+    }
+
+    /** The groups rule is proven on synthetic offenders, so an edit that blunts it fails here. */
+    @Test
+    fun `the groups rule still catches a settings update and a member insert`() {
+        val dir = java.nio.file.Files.createTempDirectory("arch-groups").toFile()
+        val patch = File(dir, "RoguePatch.kt").apply { writeText("val x = restClient.patch().uri(base + \"/groups/v1/groups/\" + email)") }
+        val insert = File(dir, "RogueInsert.kt").apply { writeText("val x = restClient.post().uri(base + \"/admin/directory/v1/groups/\" + id + \"/members\")") }
+        val read = File(dir, "Reader.kt").apply { writeText("val x = restClient.get().uri(base + \"/groups/v1/groups/\" + email)") }
+        assertThat(groupMutators(listOf(patch, insert, read))).containsExactlyInAnyOrder(patch, insert)
+        listOf(patch, insert, read).forEach { it.delete() }; dir.delete()
+    }
+
+    private fun groupMutators(files: List<File>): List<File> = files.filter { f ->
+        val text = f.readText()
+        listOf(".delete(", ".put(", ".patch(", ".post(").any { it in text } && GROUP_PATHS.any { it in text }
+    }
+
     /** Spec 2026-11-20 §3.1, ruling 414: dnsjava is reached only through `dns/DnsJavaResolver`, behind `MailDnsResolver`. */
     @Test
     fun `only the DNS resolver may import dnsjava`() {
@@ -351,12 +385,15 @@ class ArchitectureTest {
         assertThat(flagRead.containsMatchIn(gates.single().readText())).describedAs("the rule matches the gate's own read").isTrue()
         val offenders = mainSources.filter { it.name != "FeatureGates.kt" }.filter { f ->
             val text = f.readText()
-            flagRead.containsMatchIn(text) || "security-reads." in text || "drive-sharing." in text
+            flagRead.containsMatchIn(text) || "security-reads." in text || "drive-sharing." in text || "groups-audit." in text
         }
         assertThat(offenders.map { it.path }).describedAs("a gated flag read outside FeatureGates").isEmpty()
     }
 
     private companion object {
+        /** Groups audit spec §2: the two Groups path prefixes (Directory groups and members, the Groups Settings API). */
+        val GROUP_PATHS = listOf("/groups/v1/groups", "/admin/directory/v1/groups")
+
         /**
          * Ruling 677: a Drive API host, or a Drive scope (`drive`, `drive.readonly`, `drive.metadata`, `drive.metadata.readonly`, ...);
          * final review 7: the Drive Activity and Drive Labels hosts too.

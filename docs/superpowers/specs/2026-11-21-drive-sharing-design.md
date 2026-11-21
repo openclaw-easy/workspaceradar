@@ -146,7 +146,7 @@ Each event of a requested name is classified in memory. "Outside" means a domain
 | `change_document_visibility` (and `_hierarchy_reconciled`) | `new_value = public_on_the_web` | PUBLIC |
 | same | `new_value = people_with_link` | LINK |
 | same | `new_value` in (`public_in_the_domain`, `people_within_domain_with_link`) and `target_domain` is an outside domain (not `all`) | OUTSIDE, `target_domain` |
-| same | `new_value = private`, or an in-domain value with an own, `all` or missing `target_domain` | NARROWED_LINK |
+| same | `new_value = private`, or an in-domain value with an own, `all` or missing `target_domain`, unless the event's `visibility` is `people_with_link` or `public_on_the_web` (the file is still open: not counted; amended 2026-11-21, ruling 748) | NARROWED_LINK |
 | `change_document_access_scope` (and `_hr`) | `old_value = none`, `new_value ≠ none`, `visibility` = `public_on_the_web` / `people_with_link` | PUBLIC / LINK |
 | same | `old_value = none`, `new_value ≠ none`, `target_domain` an outside domain (not `all`) | OUTSIDE, `target_domain` |
 | same | anything else | not counted |
@@ -180,7 +180,8 @@ P's `window_end`, or in the hour before it and its key is not in P's `boundary_k
 over the cap, `boundary_complete = false`, and S counts only events after P's `window_end`: a late-landing event in that
 hour could then be missed by the briefing, but never counted twice. A name that P did not read (UNREAD or NOT_READABLE)
 falls back, for that name, to "the 7 days before S's `window_end`", as does S without any P (first look). The stage
-stores S's tenant-wide new counts in `drive_sharing_scan.news` (§4.1).
+stores S's tenant-wide new counts in `drive_sharing_scan.news` (§4.1). `news.since`, the earliest start used, is never before
+S's own `window_start` (amended 2026-11-21, ruling 755: a P older than 30 days would date "since" before anything S read).
 
 ## 3. Unknown is never "none"
 
@@ -228,7 +229,11 @@ false "none" this spec must not produce. So, per Workspace SKU on the roster:
 4. **UNREAD** when a probe failed, or the budget or the at most **9 probes per scan** ran out.
 
 The coverage verdict is per SKU, `{skuId: state}` in `drive_sharing_scan.coverage`. Owners on a SILENT or UNREAD SKU are
-"not covered". Their absence is never "none", and an open finding of theirs stays open. The probe's evidence keeps only
+"not covered". Their absence is never "none", and an open finding of theirs stays open. So are roster accounts on no licence,
+or on a SKU past the 40 the coverage column keeps: the stage counts them in `drive_sharing_scan.uncovered_seats`, and while
+it is above zero Security and Ask never say "none", and say "{n} {account/accounts} could not be checked on this scan, since
+{it holds/they hold} no licence Radar could check: files {it owns/they own} may have been shared without Radar seeing it."
+(amended 2026-11-21, ruling 753). The probe's evidence keeps only
 each event's `id.time` and a Radar flag `radarOwnFile` (§4.3). Its answers are never counted as sharing, even when one is
 a sharing event: the main read already covers those.
 
@@ -312,6 +317,7 @@ drive_sharing_scan                   -- one row per scan, as admin_log_scan
   news               jsonb not null default '{}' check (octet_length(news::text) <= 1000)
   boundary_keys      text[] not null default '{}' check (cardinality(boundary_keys) <= 1000)
   boundary_complete  boolean not null default true
+  uncovered_seats    int not null default 0 check (>= 0)  -- roster accounts on no licence or a SKU past the 40 kept (ruling 753)
   fk (tenant_id, scan_job_id) → scan_job (tenant_id, id) on delete cascade
 
 drive_sharing_owner                  -- one row per owner with anything counted
@@ -327,7 +333,8 @@ drive_sharing_owner                  -- one row per owner with anything counted
   more_file_domains    int not null default 0 check (>= 0)
   member_domains       text[] not null default '{}' check (cardinality(...) <= 10)  -- MEMBER_OUTSIDE: outside shared drive members' domains
   more_member_domains  int not null default 0 check (>= 0)   -- (amended 2026-11-21, ruling 726: the two were one list)
-  first_at, last_at  timestamptz not null    -- earliest and latest counted event
+  first_at, last_at  timestamptz not null    -- earliest and latest counted event, restrictions included (ruling 747)
+  open_first_at, open_last_at timestamptz      -- earliest and latest open-to-anyone event; both or neither (ruling 747)
   unique nulls not distinct (tenant_id, scan_job_id, owner_kind, seat_id)
   check ((owner_kind = 'SEAT') = (seat_id is not null) or owner_kind = 'SHARED_DRIVE')
   fk (tenant_id, scan_job_id) → scan_job (tenant_id, id) on delete cascade
@@ -372,7 +379,7 @@ names people, as People does.
 | Public on the web | `public_files`, then `published_files` as "+{p} published" |
 | Anyone with the link | `link_files` |
 | Shared outside | `outside_files` and "with {domains}{ and {k} more}". `gmail.com` and `googlemail.com` read "gmail.com (personal Google accounts)" |
-| When | "{first} – {last}" in the tenant's zone |
+| When | "Changes from {first} to {last}" in the tenant's zone, "Changes on {day}" for one day: every change the row counts, restrictions included (amended 2026-11-21, rulings 747, 749) |
 
   Under a row, only when above zero: "{k} of them through a folder", "including {f} {folder/folders}: what is inside
   {it/them} is shared too", "{r} since restricted again", "Added {m} outside {person/people} to shared drives
@@ -397,7 +404,9 @@ names people, as People does.
   2026-11-21, ruling 700; the per-kind columns count a file once per kind, so `public_files + published_files + link_files −
   restricted_again` could keep a file made public, then link-shared, then restricted counted as open).
   Confidence HIGH, since it is Google's log. Details: `public`, `published`, `link`, `restrictedAgain`, `viaFolder`,
-  `folders`, `firstAt`, `lastAt`, `sharedDrive` (the seat is the actor of shared drive items), `atLeast`.
+  `folders`, `firstAt`, `lastAt`, `sharedDrive` (the seat is the actor of shared drive items), `atLeast`. `firstAt` and
+  `lastAt` are the rows' `open_first_at` and `open_last_at`: the open-to-anyone changes the finding counts, not an outside
+  share or a restriction on the same row (amended 2026-11-21, ruling 747).
 - **OUTSIDE and MEMBER_OUTSIDE raise no finding.** Sharing a file with a client is normal work, and a card for each owner
   who did would bury the cards that save money. Security and the briefing show them.
 - **Resolves** only on a scan where all of these hold: the read is READ or PARTIAL with the finding's names complete
@@ -414,11 +423,14 @@ log's path. There is no action: Radar never changes sharing. Verbatim:
 
 > Google's Drive log showed that from {first} to {last} {this account | this account, in shared drives,} {bits}{ ({k} of
 > them through a folder)}. Anyone with the link, or anyone on the web for a public or published file, can open {it/them}
-> without signing in.
+> without signing in, unless {its/their} sharing was changed since in a way the log did not show.
 
 (Amended 2026-11-21, ruling 723: dated by the changes, "on {day}" when first and last are one day, never "in the last 30
-days", since the review is kept for weeks; {it/them} follows `open_files`. When the scan did not see the finding again, add
-"This scan could not check this account's files again, so Radar cannot say whether they are still open." `{k}` is
+days", since the review is kept for weeks; {it/them} follows `open_files`. When the scan did not see the finding again
+because its Drive read could not check the seat (the read cannot resolve the finding, or the seat is not covered; not when the
+finding is kept open for another reason, ruling 751), add "This scan could not check this account's files again, so Radar
+cannot say whether they are still open." ("…whether it is still open." for one file, ruling 750). The "unless" clause is
+ruling 750. `{k}` is
 `open_via_folder`, ruling 722.)
 
 Bits are joined with ", " and " and ", each only when above zero: "made {n} {file/files} public on the web", "published
@@ -499,7 +511,8 @@ settings kinds, never resolved. The gate is `FeatureGates.driveSharing(tenant)`,
 
 ### 7.3 `ArchitectureTest`
 
-It gains a guard: no source file names `googleapis.com/drive`, `drive.googleapis.com` or a scope ending in `/auth/drive`,
+It gains a guard: no source file names `googleapis.com/drive`, `drive.googleapis.com`, `driveactivity.googleapis.com`,
+`drivelabels.googleapis.com` (amended 2026-11-21, ruling 756) or a scope ending in `/auth/drive`,
 `/auth/drive.readonly`, `/auth/drive.metadata` or `/auth/drive.metadata.readonly`, and `OAuthScopes` holds no Drive scope.
 That guards Rule 1 for this feature. The three Google writes are unchanged.
 
@@ -626,12 +639,13 @@ Where they do, the plan's build follows the live answer, and a ruling records it
 
 **Rollback after a scan on this release:**
 
+`infra/lightsail/rollback-drive-sharing.sql`, run with the app stopped in one transaction (`psql -1`), safe to run twice and
+tested as written by `RollbackDriveSharingTest` (amended 2026-11-21, ruling 754):
+
 ```sql
-begin;
-delete from agent_finding where kind = 'DRIVE_FILES_PUBLIC';
 delete from agent_proposal where kind = 'REVIEW' and split_part(proposal_key, '|', 4) = 'DRIVE_FILES_PUBLIC';
-delete from agent_briefing where text -> 'leads' ? 'DRIVE_SHARING';
-commit;
+delete from agent_finding where kind = 'DRIVE_FILES_PUBLIC';
+delete from agent_briefing where text -> 'leads' -> 'DRIVE_SHARING' is not null;
 ```
 
 V47's tables are unknown to the previous release, which never reads them. `agent_message.facts` with a `drive` field

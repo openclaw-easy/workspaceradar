@@ -511,23 +511,29 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      - `dave@e2e.example`: 1 anyone with the link, "1 since restricted again", no suggestion;
      - "Files in shared drives, changed by admin@e2e.example": all 0, "Added 1 outside person to shared drives (agency-outside.example)".
 
-     Nothing for `other-company.example`. Under the list, "To find a file, open Reporting, then Audit and investigation, then Drive log
-     events … a file shared before {the window's first day} is not counted …" and "Open the Admin console" (a new tab). No "not covered"
-     or "None seen" line.
+     Nothing for `other-company.example`. Each row's When reads "Changes from {first} to {last}" (or "Changes on {day}"), restrictions
+     included: `dave@`'s ends on the day of his restriction (rulings 747, 749). Under the list, "To find a file, open Reporting, then
+     Audit and investigation, then Drive log events … a file shared before {the window's first day} is not counted …" and "Open the
+     Admin console" (a new tab). No "not covered" or "None seen" line; "2 accounts could not be checked on this scan, since they hold no
+     licence Radar could check: files they own may have been shared without Radar seeing it." (`nolicence@` and `archived@`,
+     `uncoveredAccounts: 2`, ruling 753).
    - Home: the chip "3 people with files open to anyone" (to `/security#drive-sharing`); "What changed" has "In Google's Drive log in the 7
      days before this scan: 1 file made public on the web, 4 shared with anyone who has the link." with "See Drive sharing". Three REVIEWs,
      no figure, console link `https://admin.google.com/`, none for `dave@`:
      - `alice@`: "Google's Drive log showed that from {her first} to {her last} this account, in its own files and in shared drives, made 1
        file public on the web and made 3 shareable with anyone who has the link (1 of them through a folder). Anyone with the link, or anyone
-       on the web for a public or published file, can open them without signing in. Radar never sees file names and changes no sharing. To
+       on the web for a public or published file, can open them without signing in, unless their sharing was changed since in a way the
+       log did not show. Radar never sees file names and changes no sharing. To
        find them, open Reporting, then Audit and investigation, then Drive log events in the Admin console, and filter by owner, then by
        actor, alice@e2e.example from … to …. If a file should not be open to anyone, ask its owner to set its sharing to Restricted, or
        change it yourself from the log's results."
      - `bob@`: "… this account made 1 file shareable with anyone who has the link (1 of them through a folder). … can open it without
-       signing in. … filter by owner bob@e2e.example from … to …."
+       signing in, unless its sharing was changed since in a way the log did not show. … filter by owner bob@e2e.example from … to …."
+       Each review is dated by the open-to-anyone changes only (ruling 747): `bob@`'s outside shares do not move its dates.
      - `carol@`: "Google's Drive log showed that on {12 days back} this account published 1 file to the web. …"
-   - Ask Radar, "Whose files were made public or shared outside the domain?": ANSWERED, "5 people made files public or shared them outside
-     the domain in the last 30 days (Google's Drive log).", one item per row in §5's words ("1 public on the web · 2 shareable with anyone
+   - Ask Radar, "Whose files were made public or shared outside the domain?": PARTIAL (the two accounts on no licence, ruling 753), "At
+     least 5 people made files public or shared them outside the domain in the last 30 days (Google's Drive log).", with the same
+     "2 accounts could not be checked …" note, one item per row in §5's words ("1 public on the web · 2 shareable with anyone
      who has the link", "… · 2 shared outside with gmail.com (personal Google accounts), partner-outside.example", "added 1 outside person
      to shared drives (agency-outside.example)"), each with its review.
    - `POST /__stub/scenario/next`, force a rescan: Home's line reads "In Google's Drive log since {today}: 1 file made public on the web.",
@@ -544,7 +550,8 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
        shows no file made public, published or shared outside your domain in the last 30 days." and "Accounts on Google Workspace Business
        Standard are not covered: Google's Drive log shows none of their own files' activity, though they used Drive. Files they own may have
        been shared without Radar seeing it."; never "No files were made public"; the three findings stay open and each review adds "This
-       scan could not check this account's files again, so Radar cannot say whether they are still open."
+       scan could not check this account's files again, so Radar cannot say whether they are still open." (`alice@`'s; "…whether it is
+       still open." for `bob@` and `carol@`, one file each, ruling 750)
      - `drive-unknown-event`: name 7 answers 400, the rest 200; Security's PARTIAL sentence names "(changes through folders)"; the rows as
        above, "at least".
    - `/__e2e/status`: `driveSecretStored` false, `outboundRefused` empty; `/__stub/log`: `unrecognised` empty. No canary

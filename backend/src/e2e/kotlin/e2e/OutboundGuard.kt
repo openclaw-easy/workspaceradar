@@ -72,6 +72,6 @@ class GoogleHostRouter(private val stubBase: String) : ClientHttpRequestIntercep
 
     companion object {
         const val HOST_HEADER = "X-E2E-Google-Host"
-        val GOOGLE_HOSTS = setOf("admin.googleapis.com", "licensing.googleapis.com", "oauth2.googleapis.com", "cloudidentity.googleapis.com")
+        val GOOGLE_HOSTS = setOf("admin.googleapis.com", "licensing.googleapis.com", "oauth2.googleapis.com", "cloudidentity.googleapis.com", "alertcenter.googleapis.com")
     }
 }

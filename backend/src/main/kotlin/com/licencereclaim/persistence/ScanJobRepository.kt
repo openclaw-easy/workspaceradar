@@ -86,8 +86,14 @@ data class ScanJob(
     val optionalSignalsDropped: Boolean? = null,
     /** V40: this scan read a different signal set from the finished scan before it. */
     val signalSetChanged: Boolean = false,
-    /** When the job was marked finished (or failed); null while it runs. The agent's hook runs right after (ruling 360). */
+    /** When the job was marked finished (or failed); null while it runs. The agent's hook runs right after. */
     val finishedAt: Instant? = null,
+    /**
+     * Ruling 570 (V46): when the agent's hook finished reconciling this scan's findings, written in the reconcile's own
+     * transaction ([markAgentReconciled]). Null while it has not, after a failed hook until `HookRecoverySweep` reconciles the
+     * scan (ruling 571), and always with the agent off.
+     */
+    val agentReconciledAt: Instant? = null,
 ) {
     /**
      * A scheduled scan still waiting in the monitoring queue: nothing has run for it, so an
@@ -176,6 +182,31 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         lockTenant(tenantId)
         return block()
     }
+
+    /**
+     * Ruling 570: the agent's hook reconciled [jobId]'s findings. Called by `AgentScanHook` as the last write inside its tenant-lock
+     * transaction, so the marker commits with the reconcile or not at all. Tenant-scoped; a job gone meanwhile is left alone.
+     */
+    fun markAgentReconciled(tenantId: UUID, jobId: UUID) {
+        jdbc.sql("update scan_job set agent_reconciled_at = now() where id = ? and tenant_id = ?").params(jobId, tenantId).update()
+    }
+
+    /**
+     * Ruling 571: each tenant's latest finished scan (COMPLETE or PARTIAL, newest `started_at`, as [latestFinished]) that has no
+     * hook marker and finished before [finishedBefore], for tenants with no scan in flight; oldest finish first, at most [limit].
+     * Global, not per tenant: `HookRecoverySweep` reconciles each one again.
+     */
+    fun unreconciledLatest(finishedBefore: Instant, limit: Int): List<ScanJob> =
+        jdbc.sql(
+            """$SELECT where id in (select distinct on (tenant_id) id from scan_job
+                                    where status in (?, ?) order by tenant_id, started_at desc)
+                 and agent_reconciled_at is null and finished_at < ?
+                 and not exists (select 1 from scan_job f where f.tenant_id = scan_job.tenant_id and f.status in (?, ?))
+               order by finished_at limit ?""",
+        ).params(
+            ScanStatus.COMPLETE.name, ScanStatus.PARTIAL.name, Timestamp.from(finishedBefore),
+            ScanStatus.QUEUED.name, ScanStatus.ROSTER_READY.name, limit,
+        ).query(::map).list()
 
     /** The tenant's scan that is still running, if any. */
     fun inFlight(tenantId: UUID): ScanJob? =
@@ -538,6 +569,7 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
         optionalSignalsDropped = rs.getObject("optional_signals_dropped") as Boolean?,
         signalSetChanged = rs.getBoolean("signal_set_changed"),
         finishedAt = rs.getTimestamp("finished_at")?.toInstant(),
+        agentReconciledAt = rs.getTimestamp("agent_reconciled_at")?.toInstant(),
     )
 
     /** Reads a nullable Postgres `date[]` column back as `List<LocalDate>?` -- null exactly
@@ -560,7 +592,7 @@ class ScanJobRepository(private val jdbc: JdbcClient) {
                                      threshold_days, error_code,
                                      seat_count, committed_monthly_minor, unpriced_seat_count,
                                      sampled_dates, fetched_dates, partial_dates, started_at, trigger, archived_skipped_count,
-                                     picked_up_at, optional_signals_dropped, signal_set_changed, finished_at
+                                     picked_up_at, optional_signals_dropped, signal_set_changed, finished_at, agent_reconciled_at
                               from scan_job"""
     }
 }

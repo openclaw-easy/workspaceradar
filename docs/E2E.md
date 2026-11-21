@@ -409,23 +409,23 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      one before (the app's pacing; the retry after the 429 waits its `Retry-After`, 1 s, plus that pacing). One `orgunits` request with
      `type=ALL_INCLUDING_PARENT`, before the first policy one; `roles` and `roleassignments` with `maxResults=100`. `unrecognised` empty.
    - Security, "Admin console settings", "From the scan of {date}.", one heading per check:
-     - **Automatic forwarding:** Risky for "/ (the top-level organisational unit)" ("set in the Admin console · Forwarding allowed to any
-       address"), `/Leavers` (inherited) and `/Sales` ("seen in Google's sign-in log": bob@ forwards outside though `/Sales` allows the domain
-       only, ruling 376); Fine for `/Sales/EU` ("set in the Admin console · Forwarding allowed to your own domain only").
+     - **Automatic forwarding:** Risky for "/ (the top-level organisational unit)" ("Set in the Admin console · Forwarding allowed to any
+       address"), `/Leavers` (inherited) and `/Sales` ("Seen in Google's sign-in log": bob@ forwards outside though `/Sales` allows the domain
+       only, ruling 376); Fine for `/Sales/EU` ("Set in the Admin console · Forwarding allowed to your own domain only").
      - **2-step verification:** Risky at the root and in `/Leavers` ("Google's default · Not enforced · methods: any method"); `/Leavers` also
        says "1 group or licence rule also applies to some people here.": its licence-conditioned enforcement covers part of the unit, so it
-       never makes the unit Fine (ruling 514). Fine in `/Sales` and `/Sales/EU` ("set in the Admin console · Enforced from {date 300 days
+       never makes the unit Fine (ruling 514). Fine in `/Sales` and `/Sales/EU` ("Set in the Admin console · Enforced from {date 300 days
        back} · methods: any method").
-     - **Mail apps (IMAP and POP):** Fine at the root, "seen in Google's usage report · IMAP on · POP off" (dave@'s IMAP use, read by the
+     - **Mail apps (IMAP and POP):** Fine at the root, "Seen in Google's usage report · IMAP on · POP off" (dave@'s IMAP use, read by the
        stage from this scan's own usage report); Fine in `/Sales` and `/Sales/EU`
-       ("set in the Admin console · IMAP off · POP off") and `/Leavers` ("set in the Admin console · IMAP on · POP off"), with "See the
+       ("Set in the Admin console · IMAP off · POP off") and `/Leavers` ("Set in the Admin console · IMAP on · POP off"), with "See the
        suggestion" for the check.
      - **Third-party app access:** "Could not tell" at every unit, "Google says: sign-in only · Radar shows this setting but does not judge it
        yet."; no review.
      - **Drive sharing:** Risky at the root and in `/Sales`, "Google's default · Sharing outside your domain allowed · files can be shared with
-       anyone who has the link"; Fine in `/Leavers` and `/Sales/EU`, "set in the Admin console · No sharing outside your domain": the
+       anyone who has the link"; Fine in `/Leavers` and `/Sales/EU`, "Set in the Admin console · No sharing outside your domain": the
        two-unit `||` policy is each unit's own value (ruling 537), not a rule for part of it, so no "group or licence rule" line there.
-     - **Marketplace apps:** Fine at all four, "set in the Admin console · People can install listed apps only · 2 apps on the list"; no review.
+     - **Marketplace apps:** Fine at all four, "Set in the Admin console · People can install listed apps only · 2 apps on the list"; no review.
      - Every unit holds an active seat, so no "empty units" line. "Open in Admin console" opens in a new tab; nothing reads "Fine" for an
        unknown.
    - Home (and Activity's proposals), REVIEWs with no figure, each linked from its check:

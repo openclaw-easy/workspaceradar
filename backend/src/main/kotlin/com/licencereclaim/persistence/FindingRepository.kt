@@ -102,16 +102,6 @@ class FindingRepository(private val jdbc: JdbcClient, private val mapper: Object
     fun createdByScan(tenantId: UUID, jobId: UUID): List<Finding> =
         jdbc.sql("$SELECT where tenant_id = ? and first_scan_job_id = ? order by kind, id").params(tenantId, jobId).query { rs, _ -> map(rs) }.list()
 
-    /**
-     * Whether the agent's hook reconciled [jobId]: a finding of this tenant it created, last saw or resolved. Ask Radar says no
-     * finding-derived "none" without it (ruling 349): `AgentScanHook.afterScan` runs after the scan is marked finished.
-     */
-    fun touchedByScan(tenantId: UUID, jobId: UUID): Boolean =
-        jdbc.sql(
-            """select exists (select 1 from agent_finding where tenant_id = ?
-                                and (first_scan_job_id = ? or last_scan_job_id = ? or resolved_by_scan_job_id = ?))""",
-        ).params(tenantId, jobId, jobId, jobId).query(Boolean::class.java).single()
-
     fun resolvedByScan(tenantId: UUID, jobId: UUID): List<Finding> =
         jdbc.sql("$SELECT where tenant_id = ? and resolved_by_scan_job_id = ? order by kind, id").params(tenantId, jobId).query { rs, _ -> map(rs) }.list()
 

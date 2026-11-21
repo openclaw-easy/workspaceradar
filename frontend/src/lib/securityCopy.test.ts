@@ -20,9 +20,9 @@ describe("security copy", () => {
 
   it("names the sources as the spec does, the usage report for mail apps, and none for an unknown", () => {
     expect(sourceLabel("TWO_SV", "DEFAULT")).toBe("Google's default");
-    expect(sourceLabel("TWO_SV", "POLICY")).toBe("set in the Admin console");
-    expect(sourceLabel("AUTO_FORWARDING", "EVIDENCE")).toBe("seen in Google's sign-in log");
-    expect(sourceLabel("MAIL_APPS", "EVIDENCE")).toBe("seen in Google's usage report");
+    expect(sourceLabel("TWO_SV", "POLICY")).toBe("Set in the Admin console");
+    expect(sourceLabel("AUTO_FORWARDING", "EVIDENCE")).toBe("Seen in Google's sign-in log");
+    expect(sourceLabel("MAIL_APPS", "EVIDENCE")).toBe("Seen in Google's usage report");
     expect(sourceLabel("MAIL_APPS", "NONE")).toBeNull();
   });
 

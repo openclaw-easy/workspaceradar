@@ -21,7 +21,8 @@ data class AfterScanResult(val created: List<UUID>, val resolved: List<UUID>, va
 /**
  * Runs once per finished scan, after `markFinished` (spec §2.1, §2.2). Never throws: a problem
  * here must never fail or alter a scan. Everything runs under the tenant lock, so a settings
- * write or a second scan finishing cannot interleave with the reconcile.
+ * write or a second scan finishing cannot interleave with the reconcile. A reconcile that commits
+ * marks the scan (`scan_job.agent_reconciled_at`, ruling 570); a failed one leaves it unmarked.
  */
 @Component
 class AgentScanHook(
@@ -44,21 +45,32 @@ class AgentScanHook(
 
     override fun scanFinished(tenantId: UUID, job: ScanJob) { afterScan(tenantId, job) }
 
-    fun afterScan(tenantId: UUID, job: ScanJob): AfterScanResult? = try {
-        run(tenantId, job)
+    fun afterScan(tenantId: UUID, job: ScanJob): AfterScanResult? = guarded(tenantId, job, recovering = false)
+
+    /**
+     * Ruling 571: [afterScan] again for a scan whose reconcile never committed, from `HookRecoverySweep`. Under the tenant lock it
+     * goes ahead only while [job] is still the tenant's latest finished scan, so an older scan's findings never replace a newer
+     * one's; otherwise null, and nothing is written.
+     */
+    fun recover(tenantId: UUID, job: ScanJob): AfterScanResult? = guarded(tenantId, job, recovering = true)
+
+    private fun guarded(tenantId: UUID, job: ScanJob, recovering: Boolean): AfterScanResult? = try {
+        run(tenantId, job, recovering)
     } catch (e: Exception) {
         // Type and place only: a Postgres error repeats the values it was writing.
         log.warn("agent hook failed for scan {} tenant {}: {} at {}", job.id, tenantId, e.javaClass.simpleName, e.stackTrace.firstOrNull())
         null
     }
 
-    private fun run(tenantId: UUID, job: ScanJob): AfterScanResult? {
+    private fun run(tenantId: UUID, job: ScanJob, recovering: Boolean): AfterScanResult? {
         if (!props.enabled) return null
         if (job.status != ScanStatus.COMPLETE && job.status != ScanStatus.PARTIAL) return null
         val tenant = tenants.find(tenantId) ?: return null
         val now = Instant.now()
 
-        val result = jobs.inTenantLock(tenantId) {
+        val result = jobs.inTenantLock(tenantId) inLock@{
+            // Ruling 571: a recovery runs only while this is the latest finished scan; a newer one's hook has the say.
+            if (recovering && jobs.latestFinished(tenantId)?.takeIf { it.agentReconciledAt == null }?.id != job.id) return@inLock null
             // Read under the lock: a plan or currency change that landed since must not be overwritten by what this scan read first.
             val locked = tenants.find(tenantId) ?: tenant
             // The one date this run judges by, the tenant's own: a snooze wakes on the day the proposal rules call today.
@@ -108,8 +120,11 @@ class AgentScanHook(
             // What is still open says this scan's figures, in today's plan and currency: its key stops the rules making it again.
             // After the new ones are in: the storage check counts every release open, so older rows must see them too.
             figures.refresh(tenantId)
+            // Ruling 570: the last write of the reconcile, in its transaction, so the marker commits with it or not at all. Ask's
+            // finding-derived "none" waits for it; a failure above rolls it back with everything else and leaves it null.
+            jobs.markAgentReconciled(tenantId, job.id)
             AfterScanResult(rec.created, rec.resolved, proposed)
-        }
+        } ?: return null
         // Approvals waiting on a fresh scan (or a scope) are judged again now; the work happens off this thread.
         if (props.actionsEnabled) runner.runSoon(tenantId)
         listeners.forEach { l ->

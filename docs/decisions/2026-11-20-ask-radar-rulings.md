@@ -135,3 +135,58 @@ format follows it.
      ignored finding, a licence People counts without a seat-licence row, or a hook failure inside ruling 360's grace. Radar
      cannot tell those apart from the answer's inputs, so `LEAVERS` keeps its UNKNOWN sentence rather than naming a cause. Costs
      if wrong: an admin who snoozed a leaver sees "cannot say yet" instead of a reason.
+
+## After the merge: the hook's marker (branch `hook-marker-2026-11`)
+
+Numbered 570: 369 to 569 are taken by [the settings audit](2026-11-20-settings-audit-rulings.md) and
+[the hygiene extras](2026-11-20-hygiene-extras-rulings.md) records.
+
+570. **The hook marks the scan it reconciled, and Ask reads that marker instead of a five-minute grace** (supersedes ruling 360,
+     amends 349 and 368). V46 adds a nullable `scan_job.agent_reconciled_at` (expand-only). `AgentScanHook` writes it
+     (`ScanJobRepository.markAgentReconciled`, Postgres `now()`) as the last statement inside its `inTenantLock` transaction,
+     not after the commit: the marker then commits with the reconcile or not at all, so no reader sees it before the findings, and
+     a crash between a commit and a separate write cannot leave a reconciled scan unmarked. What runs after the transaction (the
+     action runner, the routine listeners) is not part of the reconcile and cannot unset it. A hook that throws, or that returns
+     early (agent off, a FAILED scan, the tenant gone), leaves it null until ruling 571's sweep reconciles the scan. `AskService.reconciled` is
+     `job.agentReconciledAt != null`, or an open finding last seen on S, which only a committed reconcile writes (it covers a scan
+     the previous release finishes during the deploy, after V46 ran). The marker is read by `ScanJobRepository`'s shared SELECT,
+     the scan row Ask already loaded, so no statement is added; `HOOK_GRACE`, `hookSettled` and `FindingRepository.touchedByScan`
+     are gone, and `ArchitectureTest`'s `ASK_READS` loses `findings.touchedByScan` (`ASK_SERVICE_TYPES` and the measured
+     statements are unchanged: the fixture scan's answers short-circuited on its open findings before, on the marker now). A
+     failed hook now reads "Radar has not finished its checks on this scan yet; ask again in a minute." on `LEAVERS`,
+     `JOINED_LEFT` (with nothing created) and `ADDONS_ON_IDLE` (with no line), and `WHO_ADMINS` stays PARTIAL with its note,
+     until the hook succeeds on it (ruling 571's sweep, or the next scan); a clean domain whose hook ran answers "none" at once. Ruling 368's list of causes
+     reads "a hook failure" without a grace.
+     **Backfill, and the assumption it records:** V46 sets the marker to the scan's `finished_at` for every COMPLETE or PARTIAL
+     scan that a finding names (created, last seen or resolved on it) and for each tenant's latest COMPLETE or PARTIAL scan (by
+     `started_at`, as `latestFinished`). That latest scan is marked whether or not the hook ran on it: rescans are paid only and
+     the weekly sweep skips some tenants, so a tenant's latest scan can predate the agent being on (production on since
+     2026-10-31) and have no findings for that reason. Marking it answers it exactly as ruling 360's grace already did, which had
+     long elapsed for every such scan, so the backfill changes no answer anyone sees today: not a regression, and the residual
+     of a "none" from findings never reconciled stays only for those pre-agent scans, until the tenant's next scan. An older scan
+     with no finding keeps a null marker; Ask answers only the latest scan (spec §1.1), so it is never read. With the agent off
+     the hook writes nothing, but Ask is not reachable then (`AgentApiGuard` makes `/api/v1/agent/ask/*` 404, Home's chips are under the same
+     guard), so its answers are unchanged; a tenant whose latest scan ran with the agent off reads "not finished" on those answers
+     once the agent is turned on, which is true, until ruling 571's sweep reconciles that scan minutes later.
+     **Rollback:** the release before this one never reads the column, so rolling back is harmless; scans it finishes get no
+     marker, and rolling forward again answers those "not finished" until ruling 571's sweep reconciles them (the open-finding
+     clause covers any with findings). **Deploy with no scan in flight** (no `scan_job` in QUEUED or ROSTER_READY): a scan the old
+     release finishes after V46 ran gets no marker. Costs if wrong: a hook that keeps failing keeps three answers UNKNOWN and one
+     PARTIAL, instead of saying "none" from findings that were never reconciled.
+571. **A sweep reconciles a latest scan whose hook never committed; the "ask again in a minute" wording stays.** Rescans are
+     paid only, so a failed or interrupted hook (an exception, a deploy or a crash between `markFinished` and the commit) would
+     otherwise keep a free tenant's finding-derived answers "not finished" until the next weekly scan, or for good where the
+     weekly sweep skips the tenant. `HookRecoverySweep` runs every `agent.hook-recovery-interval-ms` (default 5 minutes; a day in
+     `PostgresTestBase`, as the other sweeps) with the agent on only. It reads `ScanJobRepository.unreconciledLatest`: each
+     tenant's latest COMPLETE or PARTIAL scan (as `latestFinished`) with a null marker, finished more than `HookRecoverySweep.GRACE`
+     (5 minutes) ago, for tenants with no scan in QUEUED or ROSTER_READY (that scan's own hook comes next), oldest first, at most
+     `BATCH` (20) per sweep. For each it calls `AgentScanHook.recover`, which is `afterScan` with one guard taken under the tenant
+     lock: it goes ahead only while the scan is still the tenant's latest finished scan, so an older scan's findings never replace a
+     newer one's. Running the hook again is safe: the reconcile is keyed by finding, the CHANGES message by scan id, the sample
+     briefing claims itself before sending, and the listeners never ran for a scan whose reconcile did not commit. Each scan is
+     tried in its own `try`, so one tenant's failure never stops the others; logs carry the scan and tenant ids and an exception's
+     type only. A hook that fails every time is retried every sweep, with a warning each time. **The wording:** kept. With the
+     sweep, a failed hook is reconciled within about ten minutes, so "ask again in a minute" is close to true, and a sentence
+     pointing at Rescan would send a free tenant to a paid button. Only a hook that fails on every try keeps the sentence, and
+     that is a bug the logs show. Costs if wrong: a tenant whose hook keeps failing reads "ask again in a minute" for as long as
+     it fails.

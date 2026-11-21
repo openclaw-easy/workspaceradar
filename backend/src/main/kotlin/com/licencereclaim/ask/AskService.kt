@@ -32,7 +32,6 @@ import com.licencereclaim.security.RoleText
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.Clock
-import java.time.Instant
 import java.time.temporal.ChronoUnit
 
 /**
@@ -87,11 +86,12 @@ class AskService(
         val j = job.id
         // Home's own list (ruling 280), this tenant's only.
         fun openProposals(open: List<Finding>) = OpenProposals(proposals.open(t, clock.instant(), s.today), open)
-        // Ruling 349: the agent's hook reconciles S's findings after S is marked finished, and swallows its failures. A finding it
-        // last saw on S is the evidence, else S finished HOOK_GRACE ago (ruling 360: a reconcile still missing then is a logged hook
-        // failure, not one in progress, and a clean domain has no finding to show), else one it created, last saw or resolved on S.
-        fun reconciled(open: List<Finding>) =
-            open.any { it.lastScanJobId == j } || hookSettled(job.finishedAt, clock.instant()) || findings.touchedByScan(t, j)
+        // Ruling 349: the agent's hook reconciles S's findings after S is marked finished, and swallows its failures. Ruling 570:
+        // the evidence is the marker it writes in the reconcile's own transaction, read with the scan row (no statement of its
+        // own); a failed hook leaves it null until HookRecoverySweep reconciles S (ruling 571). An open finding last seen on S is
+        // the same proof, written only by a reconcile that committed (it covers a scan the release before V46 finished during a
+        // deploy).
+        fun reconciled(open: List<Finding>) = job.agentReconciledAt != null || open.any { it.lastScanJobId == j }
         return when (q) {
             AskQuestion.SAVINGS_WHEN -> {
                 val open = findings.open(t)
@@ -233,12 +233,6 @@ class AskService(
     }
 
     companion object {
-        /** Ruling 360: how long after a scan is marked finished a missing reconcile is a failed hook, not one in progress. */
-        val HOOK_GRACE: java.time.Duration = java.time.Duration.ofMinutes(5)
-
-        /** [finishedAt] is [HOOK_GRACE] or more before [now]; a scan never marked finished is not settled. */
-        fun hookSettled(finishedAt: Instant?, now: Instant): Boolean = finishedAt != null && !finishedAt.isAfter(now.minus(HOOK_GRACE))
-
         /**
          * More rows than any Business domain has seats (300 at most): a list answer sorts the whole filtered list and sends five.
          * Its count is the filter's own `seatRowCount` (ruling 354), so past this cap the number stays the list's, the items stay

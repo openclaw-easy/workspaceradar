@@ -108,3 +108,72 @@ remain the three in `google/write/` (Rule 8).
 976. **The copy names the group's own setting.** If the domain's Groups for Business sharing setting forbids outside access, Google may
 still report a group's `ANYONE_*` value. Until the live check (spec §8 check 2) the review says the group's settings "let anyone on the
 internet join or read"; if the check shows the domain setting wins, the copy and the rule change before the flag goes on.
+
+## Fix wave (final review, 2026-11-21)
+
+977. **All clear only from a read of every part (I-1).** The section is `READ` only when every listed group was examined and both the
+settings and the members were read in full; settings not allowed (an unticked permission, a token without the scope) is `PARTIAL`.
+The screen says "None of the groups read is open …" only for `READ` with both parts `READ`, the coverage line always says how many
+settings were read ("It read none of their settings."), and every row whose settings were not read says "Settings not read". Costs if
+wrong: an admin with half the grant sees "partial" where nothing is wrong; that is the truth about what Radar knows.
+
+978. **A partial read still decides the groups it read in full (I-2).** A finding keeps every group it names (`allGroups`, up to 200).
+On a scan that did not read every group, a named group read in full and found fixed is dropped, a named group not read again is carried
+and counted (`notRechecked`, "Radar could not check 1 of them again on this scan."), and a newly flagged one is added. When nothing is left
+to name the finding resolves, although the read was capped: every group it was about was checked. A part not read at all decides
+nothing (ruling 990). Costs if wrong: an unexamined group that was never flagged stays unknown, as before; the finding was never about it.
+
+979. **Settings and members are read group by group, and one call's retries wait at most 5 s (M-3).** All settings first let one slow
+call starve every member read, always on the same tail of the alphabet. Interleaved, a budget stop leaves both parts cut at the same
+group. Costs if wrong: a Google blip on one group makes that group's part unread sooner; the next scan tries again.
+
+980. **A settings answer is read only when both deciding values parse (I-3).** `whoCanJoin` and `whoCanViewGroup` must both be a
+documented-shape word (upper-cased first, as member words are); otherwise the group's settings are not read (`UNREADABLE_RESPONSE`), the
+row says so and the kind cannot resolve. Ruling 958's "unknown is never closed" now holds for what follows from the values, not only
+the values. Costs if wrong: a live payload in an unexpected shape shows every group as "Settings not read"; live check 2 settles it.
+
+981. **"Anyone on the internet can join" needs both of Google's settings to say so (I-4).** `whoCanJoin=ANYONE_CAN_JOIN` counts as open
+to the internet only with `allowExternalMembers` `"true"` (Google documents both: "any Internet user … can join" and whether "members
+external to your organization can join"). With `"false"` or not said, the row shows a neutral chip ("Anyone can join (outside members
+not allowed)" / "(outside members not stated)") and nothing is raised. `ANYONE_CAN_VIEW` alone is still open. Live check 2 now includes
+this combination. Costs if wrong: if Google lets outsiders join despite `allowExternalMembers=false`, such a group is under-reported until
+the live check changes the rule.
+
+982. **"Suspended or archived", never "people who have left" (M-1).** The finding is about accounts the directory lists as suspended or
+archived; a suspension may be leave or a security hold. Every chip, caption, label and the review now say "suspended or archived
+accounts"; the kind keeps its name `GROUP_OWNED_BY_LEAVERS` (a stored identifier).
+
+983. **"No owner", without "admins manage it" (M-2).** Radar does not measure who manages a group with no owner.
+
+984. **Every listed group is ours, not only the examined ones (M-6).** The client keeps, in memory only, every listed group's id and
+address domain; a member group whose id is a listed group, or whose domain is a listed group's, is never outside.
+
+985. **Google's member `status` is no longer asked or recorded (M-9).** Nothing used it; store the minimum.
+
+986. **The parity test compares the figures (M-7).** With the flag off, a scan's savings lines, verdicts and the list of Google calls
+(the tenant's domain normalised) equal those of a scan with the stage not wired.
+
+987. **A partly read member list says so (M-4).** "Not every member read", and an outside count from it reads "At least …".
+
+988. **One link to Home for the reviews (M-5).** "See the reviews on Home" links `/home`, where every open review is, rather than one of
+them chosen by map order.
+
+989. **V52 stays V52 on this branch (M-10, declined here).** The number is the coordinator's to assign at merge, as for every wave-2
+branch; renumbering now could collide with a sibling's choice. Costs if wrong: none if renumbered at merge; Flyway refuses an
+out-of-order V51 otherwise, loudly, before any change.
+
+990. **A review whose part this scan could not read says so (N-7).** When a groups kind is unavailable and this scan made no candidate
+for it (refused, failed, not granted), its open review ends "This scan could not check these groups again."
+
+991. **The exact member-page cap on the last group is no stop (N-1)**, the stacked KDoc is separated (N-2), one group reads "Radar looked
+at your one group." (N-3), the E2E doc's return address and switch list are corrected (N-4), the privacy policy says "A build-time test
+checks that our code only reads groups" (N-5), and `ScanStarter`'s log lines say "read grant" (N-6).
+
+992. **The ArchitectureTest groups rule stays a literal-path rule (N-8, declined).** A URL assembled from pieces would pass it, but the
+rule that no file outside `google/write/` holds a mutating verb beside a Google host, and the write package's pinned three endpoints,
+stand behind it. Closing it fully needs a call-graph check, out of scope for a read feature.
+
+993. **Counts come only from groups this scan read (fix wave, found on the harness).** A finding that carries groups not read again has
+no outside-member, join or view count of its own; the review then names the groups without a count, rather than "0 outside members".
+And a review whose part this scan could not read says only "This scan could not check these groups again.", never the previous scan's
+"could not check 1 of them again on this scan".

@@ -31,15 +31,18 @@ The live payload is unseen. Every value is parsed defensively (ruling 958) and t
 2. The first 200 groups by address (ruling 953): for each, `groups.get` at `/groups/v1/groups/{email}?alt=json&fields=email,
    whoCanJoin,whoCanViewGroup,whoCanViewMembership,whoCanPostMessage,allowExternalMembers`, only when `apps.groups.settings` is on
    this scan's token. `alt=json` because the API's older default is Atom.
-3. The same groups' direct members: `members.list?maxResults=200&fields=nextPageToken,members(id,email,role,type,status)`, at most
-   5 pages a group (1,000 members) and 300 pages in all (ruling 953). No `includeDerivedMembership` (ruling 974).
+3. The same groups' direct members: `members.list?maxResults=200&fields=nextPageToken,members(id,email,role,type)`, at most
+   5 pages a group (1,000 members) and 300 pages in all (ruling 953). No `includeDerivedMembership` (ruling 974). Steps 2 and 3 run
+   group by group (fix wave, ruling 979), and one call's retries wait at most 5 s in all.
 
 Every request is a GET (ruling 951). The whole read stops starting requests after 120 s (`GroupsRead.BUDGET`, ruling 954). A 401,
 a 403 naming the scope (`SCOPE_INSUFFICIENT`, a token minted before the grant) or a disabled API (`SERVICE_DISABLED`, logged as our
 own error), the budget or a spent retry stops every later request of the same kind; the members are still read when the settings
-fail (ruling 955). A 400/404 on one group is that group's part unread. Each member is reduced inside the client to its id (memory
-only, for the seat match), role, type, status and the domain of its address (ruling 957). The recorded `members.list` body is
-rebuilt to role, type, status and domain; every error body to its code, status and reasons (`DriveSharingEvidence.errorBody`).
+fail (ruling 955). A 400/404 on one group is that group's part unread; a settings answer without both `whoCanJoin` and `whoCanViewGroup` in the
+documented shape is that group's settings unread (ruling 980). Each member is reduced inside the client to its id (memory only, for
+the seat match), role, type and the domain of its address (ruling 957, 985); every listed group's id and domain are kept in memory to
+tell our own member groups from outside ones (ruling 984). The recorded `members.list` body is rebuilt to role, type and domain; every
+error body to its code, status and reasons (`DriveSharingEvidence.errorBody`).
 
 ## 3. Storage (V52, expand-only)
 
@@ -74,16 +77,19 @@ Three DOMAIN findings, no figure, Confidence HIGH (rulings 952, 961, 964-966), f
 
 | Kind | Raised when | Details |
 |---|---|---|
-| `GROUP_OPEN_TO_INTERNET` | a group whose settings say `whoCanJoin=ANYONE_CAN_JOIN` or `whoCanViewGroup=ANYONE_CAN_VIEW` | up to 10 group addresses, the rest counted, how many by join and by view, `atLeast` |
+| `GROUP_OPEN_TO_INTERNET` | a group whose settings say `whoCanViewGroup=ANYONE_CAN_VIEW`, or `whoCanJoin=ANYONE_CAN_JOIN` **and** `allowExternalMembers="true"` (ruling 981) | up to 10 group addresses, the rest counted, all of them (up to 200), how many by join and by view, `atLeast`, `notRechecked` |
 | `GROUP_OUTSIDE_MEMBERS` | a group with at least one outside member read (ruling 960) | groups as above, the outside member total, the top 5 domains, `atLeast` |
-| `GROUP_OWNED_BY_LEAVERS` | a group whose members were read in full, with an owner, every owner a suspended or archived seat | groups as above, how many leavers own them, `atLeast` |
+| `GROUP_OWNED_BY_LEAVERS` | a group whose members were read in full, with an owner, every owner a suspended or archived seat | groups as above, how many such accounts own them, `atLeast` |
 
 Shown on Security, never a finding: anyone can post (contact addresses take outside mail by design), no owner (admin-managed groups
 normally have none), leavers who are only members (they cannot sign in; the licence story is `SUSPENDED_STILL_LICENSED`).
 
-**Unknown is never "fine" (ruling 963).** A kind resolves only from a read that examined every listed group and read that part of
-each in full (`GroupsAuditScanRecord.settingsComplete`, `membersComplete`). Otherwise the kind is unavailable: an open finding stays
-open, and a candidate from what was read updates it with `atLeast` (the scan hook's Drive rule, extended).
+**Unknown is never "fine" (ruling 963).** A read that examined every listed group and read that part of each in full
+(`GroupsAuditScanRecord.settingsComplete`, `membersComplete`) decides a kind outright. **A partial read still decides the groups it
+read in full (fix wave, ruling 978, `groups/GroupsFindings`):** a group the open finding names that was read clean is dropped, one not
+read again is carried ("Radar could not check 1 of them again on this scan."), new ones are added, with `atLeast`; when nothing is left
+to name, the finding resolves. A part not read at all decides nothing, and the open review ends "This scan could not check these groups
+again." (ruling 990). Anyone can join with outside members not allowed (or not said) is a neutral chip, never raised (ruling 981).
 
 **Reviews (ruling 965):** one DOMAIN REVIEW per open, OPEN finding, linking `https://admin.google.com/ac/groups`, its text rewritten
 each scan from the finding (`ProposalText.groups`): "2 groups let anyone on the internet join or read the conversations: forum@…,
@@ -101,7 +107,7 @@ Home like the settings kinds, link to `/security#groups`, and can be muted in Se
 
 401 without a session, 404 with the gate off or another tenant's scan, 409 on a failed scan; without `jobId`, the latest finished
 scan. States: `OFFER` (no group scope held), `WAITING` (held, nothing read yet; the settings audit's waiting sentence), `READ`
-(every listed group examined, every part read), `PARTIAL`, `REFUSED` (the list refused), `FAILED` (anything else, including the
+(every listed group examined, the settings and the members read; settings not allowed is `PARTIAL`, ruling 977), `PARTIAL`, `REFUSED` (the list refused), `FAILED` (anything else, including the
 Groups Settings API disabled in our project). With `missingScopes` and `grantUrl` when a grant would add a scope; `reviewIds` per
 kind. Stored rows only.
 
@@ -109,10 +115,11 @@ kind. Stored rows only.
 
 After "Files shared outside your domain". One coverage sentence ("Radar looked at all 5 groups." / "Radar looked at the first 200 of
 265 groups, by address. It read every member of 150 of them. The rest is unknown, not fine."), then the groups that need a look
-first, ten at a time, each with plain chips ("Anyone on the internet can join", "Owned only by people who have left", "2 outside
-members", "1 person who left is still in it", "No owner (admins manage it)", "Anyone can send it mail", "Settings not read"), the
-outside domains and the leavers' own addresses. "See the review on Home" and "Open Groups in the Admin console". No button changes
-anything.
+first, ten at a time, each with plain chips ("Anyone on the internet can join", "Anyone can join (outside members not allowed)",
+"Owned only by suspended or archived accounts", "2 outside members", "1 suspended or archived account still in it", "No owner",
+"Anyone can send it mail", "Settings not read", "Not every member read"), the outside domains and the suspended or archived accounts'
+own addresses. "See the reviews on Home" and "Open Groups in the Admin console". No button changes anything. "None of the groups
+read is open …" only from a read of every part (ruling 977).
 
 ### 5.3 Flags and the grant
 
@@ -140,10 +147,10 @@ request, no row (`GroupsAuditStageTest`'s parity test). Nothing in dormancy, pri
 
 Five groups on `e2e.example`: `everyone@` (the whole domain, no owner), `public-forum@` (anyone can join and read), `partners@`
 (three outside members at `partner.example` and `vendor.example`, and `leaver@` still in it), `old-project@` (owned only by
-`leaver@`, `archived@` a member), `support@` (anyone can send mail). The stub answers only GETs on `/admin/directory/v1/groups`,
+`leaver@`, `archived@` a member), `support@` (anyone can send mail), `staff-club@` (anyone can join, outside members not allowed). The stub answers only GETs on `/admin/directory/v1/groups`,
 `.../groups/{id}/members` and `www.googleapis.com/groups/v1/groups/{email}` (`alt=json` required), each behind its scope, applies
 `fields` masks (it serves descriptions, aliases and delivery settings the mask must drop). Scenarios: `groups-refused`,
-`groups-settings-disabled`, `groups-flood` (260 more groups: "first 200 of 265"), `groups-closed` (the forum invited-only, so the
+`groups-settings-disabled`, `groups-flood` (260 more groups: "first 200 of 266"), `groups-closed` (the forum invited-only, so the
 next scan resolves the finding). `/__e2e/status`'s `groupsSecretStored` is true if an outside member's address or id is in any table,
 or any address in the members evidence or the scan row.
 
@@ -153,6 +160,9 @@ or any address in the members evidence or the scan row.
 2. `groups.get` on one group with `alt=json` answers JSON with the six fields; `allowExternalMembers` is `"true"`/`"false"`. Set a
    test group to "anyone on the web can join" in the console: does `whoCanJoin` read `ANYONE_CAN_JOIN` even when the domain's Groups
    sharing setting forbids outside access (if so, the copy "let anyone on the internet" must say "the group's own setting"; ruling 976)?
+   And with the group's own "allow members outside your organisation" off: does `whoCanJoin` still read `ANYONE_CAN_JOIN` with
+   `allowExternalMembers` `"false"`, and can an outside account then join? Radar treats that combination as not open (ruling 981);
+   if outsiders can join, the rule changes before the flag goes on.
 3. `members.list` on a group with an outside member: its `type` is `USER` (not `EXTERNAL`), its `id` is present, its `email` its own.
 4. A suspended user who owns a group: listed as `OWNER` with `status` `SUSPENDED` or `ACTIVE` (Radar does not rely on it).
 5. Enable the Groups Settings API in the Cloud project first; without it check 2 answers 403 `accessNotConfigured`.

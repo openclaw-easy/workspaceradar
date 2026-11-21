@@ -139,24 +139,26 @@ There is no new scheduler. The existing sweep (`AGENT_ACTION_SWEEP_INTERVAL_MS`,
 3. A `REVIEW` → nothing.
 4. **Scheduled and `now ≥ run_by` → hold `SCHEDULE_MISSED`.** Before the scan check, because a missed date needs no scan to
    be missed, and a row stuck behind a stale scan past its window should say "missed", not "waiting for a scan".
-5. Not an undo, and the newest finished scan started more than 8 days ago → hold `SCAN_STALE`.
-6. The skips (`SUSPENSIONS_OFF`, `SEAT_GONE`, `FINDING_RESOLVED`, `ProposalRules.writeBlocker`, `PRODUCT_UNKNOWN`,
+5. **Not an undo, and `Entitlement.isPaid(tenant)` is false → hold `NOT_PAID`.** Re-evaluated on every sweep, so a renewed
+   plan clears it inside the window. This applies to every approval, not only scheduled ones: an approval held for a scope
+   or a scan can wait up to 14 days today, and it should not run on a plan that has since lapsed either. Undo stays
+   unpaid (ruling 16) (ruling 610). Before the scan's age (ruling 655): a lapsed plan has no rescans, so "run a scan" would hide
+   the hold the admin can act on, and the briefing counts `NOT_PAID`. The entitlement is read once per sweep, and a row held
+   for it builds no context (ruling 656).
+6. Not an undo, and the newest finished scan started more than 8 days ago → hold `SCAN_STALE`.
+7. The skips (`SUSPENSIONS_OFF`, `SEAT_GONE`, `FINDING_RESOLVED`, `ProposalRules.writeBlocker`, `PRODUCT_UNKNOWN`,
    `SEAT_NOT_ELIGIBLE`) → `SKIPPED_CHANGED` with an evidence row, as today.
-7. **Scheduled, and the tenant's plan type differs from `scheduled_plan`, or the plan is `ANNUAL_COMMITMENT` and the renewal
+8. **Scheduled, and the tenant's plan type differs from `scheduled_plan`, or the plan is `ANNUAL_COMMITMENT` and the renewal
    date differs from `scheduled_renewal` → hold `PLAN_CHANGED`.** The money effect the admin approved is no longer the one
    that would happen. The release itself is still valid, so it waits for the admin to confirm the date rather than being
    skipped (ruling 609).
-8. **Not an undo, and `Entitlement.isPaid(tenant)` is false → hold `NOT_PAID`.** Re-evaluated on every sweep, so a renewed
-   plan clears it inside the window. This applies to every approval, not only scheduled ones: an approval held for a scope
-   or a scan can wait up to 14 days today, and it should not run on a plan that has since lapsed either. Undo stays
-   unpaid (ruling 16) (ruling 610).
 9. Rate (`RATE_LIMITED`), then scope (`SCOPE_REQUIRED`), then the hold cleared and the claim, as today.
 
 Outside the lock nothing changes: the identity read by Google id, the licence or user read, then the one write, each
 verbatim in the evidence row. "Fresh read before write" holds at the due time exactly as it holds now.
 
 The claim copies the schedule onto the evidence row (`scheduled_for`, `scheduled_zone`, `due_at`, `scheduled_at`), so the row
-keeps it after the proposal is pruned (Rule 8).
+keeps it after the proposal is pruned (Rule 8), and the moment of a Run now (`run_now_at`, ruling 657).
 
 ### 3.3 A scan before the date
 
@@ -180,7 +182,7 @@ figure as approved, labelled "as priced when you scheduled it".
 
 `OpenProposalFigures.figuresChanged` already runs under the tenant lock on every plan, renewal-date, currency or price
 change. It also sets `PLAN_CHANGED` on every scheduled row that is only waiting and whose `scheduled_plan` /
-`scheduled_renewal` no longer match the tenant (same rule as §3.2 step 7), so Home and the briefing say so at once. Step 7
+`scheduled_renewal` no longer match the tenant (same rule as §3.2 step 8), so Home and the briefing say so at once. Step 8
 stays at the claim as a guard: a plan written some other way is caught on the day. A currency or price change alone does
 not hold (ruling 609).
 
@@ -219,7 +221,11 @@ not hold (ruling 609).
   `scheduled_zone`, `due_at`, `run_by`, `scheduled_plan`, `scheduled_renewal`, `scheduled_at`, `expires_at`. Any of
   `SCHEDULE_MISSED`, `PLAN_CHANGED` or `NOT_PAID` is cleared; the executor judges it again on the day.
 - **Run now** clears every schedule column, sets `expires_at = now + 14 days`, clears the same holds, and calls
-  `runner.runSoon`. The evidence row then carries no schedule: what ran is an immediate approval (ruling 617).
+  `runner.runSoon`. The evidence row then carries no schedule: what ran is an immediate approval (ruling 617). It keeps the
+  moment of the Run now (`run_now_at` on the proposal and the evidence row), and Activity says "Run now on {date}" (ruling 657).
+- A date decided again (or Run now) on a row whose plan changed since it was scheduled re-prices the row at the plan now, so the
+  approval records the figure that decision was made on; while it is held, the proposal carries `currentFigure`, and the
+  dialog says what waiting costs on it (ruling 659).
 - `decided_at` and `decided_by` stay the first approval's; `scheduled_at` records the latest date decision. The admin who
   changes the date is always the one who approved (a replaced admin is refused, and ruling 38 returns another admin's
   approvals), so no second "by" is stored (ruling 613).
@@ -265,7 +271,9 @@ release" instead of "Approve".
 Wherever an `APPROVED` card shows (Home, `/p/{id}`, Activity's Proposals tab):
 
 - a chip "Scheduled · {15 Dec 2026}" and the line "Radar releases this on {Tuesday 15 December 2026} at 06:00
-  ({Europe/Berlin})." with the figure "as priced when you scheduled it";
+  ({Europe/Berlin})." with the figure "as priced when you scheduled it". The line is left out while the row waits for the admin
+  (`SCHEDULE_MISSED`, `PLAN_CHANGED`, `NOT_PAID`) or actions are off, and reads "This was due on {date} at {time}." once
+  `due_at` has passed (ruling 654);
 - **Change date** (the same When group, minus Now), **Run now**, **Withdraw approval** (when `withdrawable`);
 - a suspended leaver's "Suspended on {date} (Google's admin log)." when known (§2).
 
@@ -349,12 +357,14 @@ alter table agent_proposal
              and scheduled_plan is not null and scheduled_at is not null and run_by > due_at)
     );
 create index agent_proposal_due_idx on agent_proposal (due_at) where state = 'APPROVED' and due_at is not null;
+alter table agent_proposal add column run_now_at timestamptz;   -- ruling 657
 
 alter table action_evidence
     add column scheduled_for  date,
     add column scheduled_zone text,
     add column due_at         timestamptz,
-    add column scheduled_at   timestamptz;
+    add column scheduled_at   timestamptz,
+    add column run_now_at     timestamptz;                     -- ruling 657
 ```
 
 `scheduled_renewal` stays nullable inside a schedule (a Flexible tenant has none). `hold_reason` is plain text (V29), so the
@@ -372,12 +382,12 @@ and the evidence row 365 days after it finished.
 
 | Endpoint | Change |
 |---|---|
-| `POST /proposals/{id}/decision` | `DecisionRequestDto` gains `scheduledFor: LocalDate?`, read only with `APPROVE`. Refusals `DATE_OUT_OF_RANGE` (400), `SCHEDULE_FULL`, `NOT_SCHEDULABLE` (409) |
-| `POST /proposals/approve-all` | `ApproveAllRequestDto` gains `scheduledFor: LocalDate?` (§6) |
+| `POST /proposals/{id}/decision` | `DecisionRequestDto` gains `scheduledFor`, read only with `APPROVE`: absent or `null` is now, an ISO date string a date, anything else (`""`, `" "`, a word, a number) a 400 `SCHEDULED_FOR_INVALID` with nothing approved (ruling 653). Refusals `DATE_OUT_OF_RANGE` (400), `SCHEDULE_FULL`, `NOT_SCHEDULABLE` (409) |
+| `POST /proposals/approve-all` | `ApproveAllRequestDto` gains `scheduledFor` (§6), read as approve reads it (ruling 653) |
 | `PUT /proposals/{id}/schedule` | **new**: `{scheduledFor: LocalDate?}` (§4.1); 204, or the refusals above plus `ALREADY_DECIDED` / `NOT_SCHEDULED` (409), 402, 404 with actions off |
 | `GET /schedule-options` | **new**: `ScheduleOptionsDto(today, earliest, latest, latestReason: "RENEWAL" \| "NINETY_DAYS" \| "YEAR", beforeRenewal: LocalDate?, zone, dueTime: "06:00")`; 404 with actions off; 409 `RENEWAL_DATE_PASSED` when no date is left (ruling 643), which every dated approval and date change also answers |
-| `ProposalDto` | gains `schedule: ScheduleDto?` (`scheduledFor`, `zone`, `dueAt`, `runBy`, `scheduledAt`) and `suspendedOn: LocalDate?` (admin log, when known) |
-| `ActionDto` | gains `scheduledFor`, `scheduledZone`, `dueAt`, `scheduledAt` |
+| `ProposalDto` | gains `schedule: ScheduleDto?` (`scheduledFor`, `zone`, `dueAt`, `runBy`, `scheduledAt`), `suspendedOn: LocalDate?` (admin log, when known) and `currentFigure` (a waiting schedule whose plan changed: its figure under the plan now, ruling 659) |
+| `ActionDto` | gains `scheduledFor`, `scheduledZone`, `dueAt`, `scheduledAt`, `runNowAt` (ruling 657) |
 | `HomeDto` | unchanged (§5.3) |
 
 All under `/api/v1/agent`. Writes pass `CurrentAdminGuard` (ruling 37) like every other write.
@@ -490,7 +500,8 @@ before it. On **this release's first deploy** that image predates V47. It is saf
 became healthy, so it served no request and nobody could schedule anything; but its action sweep may have run, so run step 2
 above once after an automatic rollback on the first deploy (it changes nothing if nothing was scheduled or held). On every
 later deploy the automatic rollback lands on this release or a newer one, which knows the columns. A **manual** rollback to an
-older tag, once this release has been live, always needs the three steps.
+older tag, once this release has been live, always needs the three steps. `deploy.sh` says so on every automatic rollback: it
+cannot tell the two images' migrations apart, so it prints a line pointing at `rollback-past-v47.sql` each time (ruling 660).
 
 ## Decided against
 

@@ -486,6 +486,8 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
    - From curl, the calls the dialog makes: `POST /api/v1/agent/proposals/{id}/decision` with
      `{"decision":"APPROVE","scheduledFor":"2026-12-14"}`; `PUT /api/v1/agent/proposals/{id}/schedule` with `{"scheduledFor":"…"}`
      or `{"scheduledFor":null}` (Run now; `{}` is a 400 `SCHEDULED_FOR_REQUIRED`, ruling 632); `GET /api/v1/agent/schedule-options`.
+     On the decision and on approve-all, `"scheduledFor":""`, `" "` or `"tomorrow"` is a 400 `SCHEDULED_FOR_INVALID` and the row
+     stays `PROPOSED` (ruling 653); only a missing key or `null` approves it now.
      Writes need `-H 'Origin: http://localhost:8080'`.
    1. **Schedule for the week before renewal.** In Settings set the plan to Annual with a renewal date 30 days out. `schedule-options`
       gives `earliest` tomorrow, `latest` the day before renewal, `latestReason` `RENEWAL` and `beforeRenewal` renewal − 7. Below
@@ -511,14 +513,16 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
       the stub log. After one sweep the proposal is held `SCHEDULE_MISSED`, and the card says "This was due on {date} and could
       not run by {runBy date}, 06:00 (Europe/Berlin). Nothing changed. Pick a new date, run it now, or withdraw it." The stub log
       stays at `total: 0`. Run now (the card asks first) runs it within seconds: the identity `GET`, the licence `GET` and the
-      `DELETE`. Its evidence row has no `scheduledFor` (ruling 617).
+      `DELETE`. Its evidence row has no `scheduledFor` (ruling 617) but a `runNowAt`, and Activity says "Run now on {date}" in the
+      list, in the action's detail and in Home's Done recently (ruling 657).
    4. **A plan change.** Schedule `ghost@` for a date a few weeks out, then switch the plan to Flexible in Settings. The card says
       "Your plan or renewal date changed after you scheduled this. Nothing will change until you confirm the date again."
       (`holdReason` `PLAN_CHANGED`). Change date ("Change the date") opens on the row's own date, with the window "From … to …
       (90 days from today)" and "Until then the licence stays assigned and is billed as now (about {figure} a month)."; the
-      button reads "Confirm date". Confirm it: the hold goes, nothing reaches the stub.
-      - The figure is the one approved under the annual plan ("as priced when you scheduled it"), not the Flexible list price that
-        open proposals now show. This is a known gap, reported with Batch D.
+      button reads "Confirm date". The cost-of-waiting figure is the Flexible one (`currentFigure` on the held row; the row's own
+      `monthlyMinor` is still the annual one until then). Confirm it: the hold goes, nothing reaches the stub, and the proposal's
+      `monthlyMinor`, `realisable` (`NOW`) and sentence are now Flexible's: the approval records the re-priced figure (ruling 659).
+      While it was held the card left out "I'll release this on …" (ruling 654).
    5. **A preflight skip.** `POST /__stub/scenario/reject-mail-app-keys`, force a rescan: `dave@` is dormant and his release is
       proposed. Schedule it a week out. `accept-mail-app-keys`, clear the stub log, force a rescan. The proposal is
       `SKIPPED_CHANGED`. Activity's Actions has a row for it: `SKIPPED_CHANGED`, reason `FINDING_RESOLVED`, the schedule, and no

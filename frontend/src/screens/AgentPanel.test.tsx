@@ -1380,7 +1380,7 @@ describe("AgentPanel", () => {
       await userEvent.click(within(dialog).getByRole("button", { name: "Schedule release" }));
       const section = (await screen.findByRole("heading", { level: 2, name: "Scheduled" })).closest("section")!;
       expect(within(section).getByText("alex@example.com")).toBeVisible();
-      expect(screen.getByText("Scheduled. Radar releases this on Tuesday 15 December 2026 at 06:00 (Europe/Berlin). Nothing changes until then.")).toBeVisible();
+      expect(screen.getByText("Scheduled. I'll release this on Tuesday 15 December 2026 at 06:00 (Europe/Berlin). Nothing changes until then.")).toBeVisible();
     });
 
     it("approves all for one date, waits for no runner, and says how many and when", async () => {
@@ -1447,6 +1447,33 @@ describe("AgentPanel", () => {
       renderPanel({ path: "/home?granted=1" });
       expect(await screen.findByText("Permission granted.")).toBeVisible();
       expect(screen.queryByText(/Waiting approvals are running now/)).toBeNull();
+    });
+  });
+
+  // Review items 1 and 3.
+  describe("scheduled rows, started or just scheduled", () => {
+    const schedule = { scheduledFor: "2026-12-15", zone: "Europe/Berlin", dueAt: "2026-12-15T05:00:00Z", runBy: "2026-12-18T05:00:00Z", scheduledAt: "2026-11-21T10:00:00Z" };
+
+    it("lists a scheduled row whose call has started under Approved, not finished", async () => {
+      serve(
+        homeDto({ actionsEnabled: true }),
+        approvedRead([
+          proposalDto({ id: "r", primaryEmail: "r@example.com", state: "APPROVED", schedule, latestAction: { id: "a1", outcome: "RUNNING", reason: null, startedAt: "2026-12-15T05:00:10Z", finishedAt: null } }),
+        ]),
+      );
+      renderPanel();
+      const underWay = (await screen.findByRole("heading", { level: 2, name: "Approved, not finished" })).closest("section")!;
+      expect(within(underWay).getByText("r@example.com")).toBeVisible();
+      expect(screen.queryByRole("heading", { level: 2, name: "Scheduled" })).toBeNull();
+    });
+
+    it("never shows a just-scheduled proposal twice while Home still lists it as open", async () => {
+      // Home's read is behind: it still lists p1 as open, while the approved read already has it scheduled.
+      serve(homeDto({ actionsEnabled: true }), approvedRead([proposalDto({ state: "APPROVED", schedule })]));
+      renderPanel();
+      const section = (await screen.findByRole("heading", { level: 2, name: "Scheduled" })).closest("section")!;
+      expect(within(section).getByText("alex@example.com")).toBeVisible();
+      expect(document.querySelectorAll("#proposal-p1")).toHaveLength(1);
     });
   });
 });

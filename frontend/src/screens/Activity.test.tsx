@@ -403,11 +403,34 @@ describe("Activity", () => {
       renderActivity("/activity?tab=proposals");
       const row = (await screen.findByText("h@example.com")).closest("tr") as HTMLElement;
       expect(within(row).getByText("Scheduled · 15 Dec 2026")).toBeVisible();
-      expect(within(row).getByText("Scheduled. Radar releases this on Tuesday 15 December 2026 at 06:00 (Europe/Berlin). Nothing changes until then.")).toBeVisible();
+      expect(within(row).getByText("Scheduled. I'll release this on Tuesday 15 December 2026 at 06:00 (Europe/Berlin). Nothing changes until then.")).toBeVisible();
       expect(within(row).getByRole("link", { name: "Change the date or run it now" })).toHaveAttribute("href", "/home?proposal=h");
       expect(within(row).getByRole("button", { name: "Withdraw approval, h@example.com" })).toBeVisible();
       const missed = screen.getByText("m@example.com").closest("tr") as HTMLElement;
       expect(within(missed).getByText(/^This was due on 15 December 2026 and could not run by 18 December 2026, 06:00 \(Europe\/Berlin\)\./)).toBeVisible();
+    });
+
+    it("offers no link to change the date while actions are off", async () => {
+      const schedule = { scheduledFor: "2026-12-15", zone: "Europe/Berlin", dueAt: "2026-12-15T05:00:00Z", runBy: "2026-12-18T05:00:00Z", scheduledAt: "2026-11-21T10:00:00Z" };
+      serve({ [proposalsFor("APPROVED")]: () => jsonResponse(200, [approved({ kind: "RELEASE_LICENCE", holdReason: null, schedule })]) });
+      renderActivity("/activity?tab=proposals");
+      const row = (await screen.findByText("h@example.com")).closest("tr") as HTMLElement;
+      expect(within(row).getByText("Scheduled · 15 Dec 2026")).toBeVisible();
+      expect(within(row).queryByRole("link", { name: "Change the date or run it now" })).toBeNull();
+    });
+
+    it("drops the chip and the link once the scheduled call has started", async () => {
+      const schedule = { scheduledFor: "2026-12-15", zone: "Europe/Berlin", dueAt: "2026-12-15T05:00:00Z", runBy: "2026-12-18T05:00:00Z", scheduledAt: "2026-11-21T10:00:00Z" };
+      serve(
+        withActions({
+          [proposalsFor("APPROVED")]: () =>
+            jsonResponse(200, [approved({ kind: "RELEASE_LICENCE", holdReason: "UNKNOWN_OUTCOME", withdrawable: false, schedule })]),
+        }),
+      );
+      renderActivity("/activity?tab=proposals");
+      const row = (await screen.findByText("h@example.com")).closest("tr") as HTMLElement;
+      expect(within(row).queryByText("Scheduled · 15 Dec 2026")).toBeNull();
+      expect(within(row).queryByRole("link", { name: "Change the date or run it now" })).toBeNull();
     });
 
     it("says why it waits, links to the permission and can be withdrawn", async () => {

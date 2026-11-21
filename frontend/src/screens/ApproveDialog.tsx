@@ -9,12 +9,11 @@
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
 import { useId, useState } from "react";
 import type { PlanType, ProposalDto, ProposalKind } from "../api/types";
-import { formatMoney } from "../format/money";
 import { approveEffectText } from "../lib/actions";
 import { proposalTitle, realisableOn } from "../lib/agent";
 import { costOfWaitingText, renewalSuggestionText, scheduleButton, scheduledExplanation, suspendedOnText } from "../lib/scheduleCopy";
 import { useScheduleOptions } from "../hooks/useScheduleOptions";
-import { chosenDate, type When } from "../lib/schedule";
+import { chosenDate, monthlyFigure, type When } from "../lib/schedule";
 import WhenChoice from "./WhenChoice";
 
 export interface ApproveDialogProps {
@@ -43,12 +42,6 @@ const CONFIRM_LABEL: Record<ProposalKind, string> = {
 const SCOPE_NOTE =
   "The first time, Google will ask you to allow WorkspaceRadar to suspend users; you come straight back here.";
 
-/** "14.40 EUR", or null with no figure: the cost-of-waiting sentence needs one (ruling 608). */
-function amountOf(p: Pick<ProposalDto, "monthlyMinor" | "currency" | "realisable">): string | null {
-  if (p.monthlyMinor === null || p.currency === null || p.realisable === "NONE") return null;
-  return `${formatMoney({ minorUnits: p.monthlyMinor, currency: p.currency })} ${p.currency}`;
-}
-
 export default function ApproveDialog({ proposal: p, planType, renewalDate, canSuspend, busy, scheduling = false, onConfirm, onCancel }: ApproveDialogProps) {
   const titleId = useId();
   const contentId = useId();
@@ -59,7 +52,7 @@ export default function ApproveDialog({ proposal: p, planType, renewalDate, canS
   const date = scheduling ? chosenDate(when, options, offerBeforeRenewal) : undefined;
   const o = options.kind === "ok" ? options.options : null;
   const dated = typeof date === "string" && o !== null ? { date, o } : null;
-  const waiting = p.kind === "RELEASE_LICENCE" ? costOfWaitingText(planType, p.addOn === true, amountOf(p)) : null;
+  const waiting = p.kind === "RELEASE_LICENCE" ? costOfWaitingText(planType, p.addOn === true, monthlyFigure(p)) : null;
   return (
     <Dialog open onClose={busy ? undefined : onCancel} aria-labelledby={titleId} aria-describedby={contentId} fullWidth maxWidth="sm">
       <DialogTitle id={titleId}>{proposalTitle(p.kind, p.skuName)}?</DialogTitle>

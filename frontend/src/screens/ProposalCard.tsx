@@ -54,6 +54,7 @@ import {
   SIGNED_OUT_NOT_APPROVED,
   SIGNED_OUT_NOT_SAVED,
   STILL_RUNNING,
+  waitsForDate,
   WITHDRAW_TOO_LATE,
   withdrawApproval,
   WITHDRAWN,
@@ -223,7 +224,8 @@ export default function ProposalCard({
 
   const title = proposalTitle(p.kind, p.skuName);
   // Only an approval waits for a date; a withdrawn, run or skipped one has none to show.
-  const schedule = !gone && current.state === "APPROVED" ? (current.schedule ?? null) : null;
+  // Review item 1: a row whose call has started on the day is under way, not waiting for its date.
+  const schedule = !gone && waitsForDate(current) ? (current.schedule ?? null) : null;
   const reschedulingBusy = rescheduling.kind !== "idle" && rescheduling.sending;
   const explanationId = `${titleId}-why`;
   const figure = figureParts({ ...p, realisable: realisableOn(p, planType) });

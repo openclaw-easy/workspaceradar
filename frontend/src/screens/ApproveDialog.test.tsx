@@ -150,7 +150,7 @@ describe("ApproveDialog with a date", () => {
     await userEvent.click(await screen.findByRole("radio", { name: "The week before renewal (Tuesday 25 May 2027)" }));
     expect(
       screen.getByText(
-        "Radar releases this licence on Tuesday 25 May 2027 at 06:00 (Europe/Berlin). Until then nothing changes, and you can change the date or withdraw it. On the day it runs only if the account is still idle, the licence is still assigned, and your plan and renewal date are as they are now.",
+        "I'll release this licence on Tuesday 25 May 2027 at 06:00 (Europe/Berlin). Until then nothing changes, and you can change the date or withdraw it. On the day it runs only if the account is still idle, the licence is still assigned, and your plan and renewal date are as they are now.",
       ),
     ).toBeVisible();
     expect(screen.getByText("The seat is paid until 1 June 2027 either way. Lower your licence count for the renewal in the Admin console.")).toBeVisible();
@@ -185,7 +185,7 @@ describe("ApproveDialog with a date", () => {
     expect(screen.getByText("Pick a date from 22 November 2026 to 19 February 2027.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Release licence" })).toBeDisabled();
     fireEvent.change(dateField(), { target: { value: "2026-12-15" } });
-    expect(screen.getByText(/^Radar releases this licence on Tuesday 15 December 2026 at 06:00 \(Europe\/Berlin\)\./)).toBeVisible();
+    expect(screen.getByText(/^I'll release this licence on Tuesday 15 December 2026 at 06:00 \(Europe\/Berlin\)\./)).toBeVisible();
     expect(screen.getByText("Until then the licence stays assigned and is billed as now (about 14.40 EUR a month).")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Schedule release" }));
     expect(onConfirm).toHaveBeenCalledWith("2026-12-15");
@@ -241,6 +241,6 @@ describe("ApproveDialog with a date", () => {
     await userEvent.click(await screen.findByRole("radio", { name: "On a date" }));
     fireEvent.change(dateField(), { target: { value: "2026-12-15" } });
     expect(screen.getByRole("button", { name: "Schedule suspension" })).toBeEnabled();
-    expect(screen.getByText(/^Radar suspends this account on Tuesday 15 December 2026/)).toBeVisible();
+    expect(screen.getByText(/^I'll suspend this account on Tuesday 15 December 2026/)).toBeVisible();
   });
 });

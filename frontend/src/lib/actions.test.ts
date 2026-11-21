@@ -17,6 +17,7 @@ import {
   proposalResult,
   isScheduled,
   keepsCard,
+  waitsForDate,
   settled,
   STILL_RUNNING,
   undoPrompt,
@@ -355,7 +356,7 @@ describe("a scheduled approval (scheduled actions spec §3.1, §5.2)", () => {
 
   it("is said as waiting for its date, never as still working on it", () => {
     expect(approveResultText(proposalResult(waiting), "RELEASE_LICENCE")).toBe(
-      "Scheduled. Radar releases this on Tuesday 15 December 2026 at 06:00 (Europe/Berlin). Nothing changes until then.",
+      "Scheduled. I'll release this on Tuesday 15 December 2026 at 06:00 (Europe/Berlin). Nothing changes until then.",
     );
     expect(approveSeverity(proposalResult(waiting))).toBe("info");
   });
@@ -379,4 +380,26 @@ describe("a scheduled approval (scheduled actions spec §3.1, §5.2)", () => {
     expect(keepsCard("APPROVE", proposalResult(proposalDto({ state: "APPROVED", schedule, holdReason: "PLAN_CHANGED" })))).toBe(false);
     expect(keepsCard("APPROVE", STILL_RUNNING)).toBe(true);
   });
+
+describe("waitsForDate (review item 1)", () => {
+  const schedule = { scheduledFor: "2026-12-15", zone: "Europe/Berlin", dueAt: "2026-12-15T05:00:00Z", runBy: "2026-12-18T05:00:00Z", scheduledAt: "2026-11-21T10:00:00Z" };
+  const act = (outcome: "RUNNING" | "UNKNOWN_OUTCOME" | "FAILED") => ({ id: "a1", outcome, reason: null, startedAt: "x", finishedAt: null });
+
+  it("is true only while nothing has started on the day", () => {
+    expect(waitsForDate(proposalDto({ state: "APPROVED", schedule }))).toBe(true);
+    expect(waitsForDate(proposalDto({ state: "APPROVED", schedule, holdReason: "PLAN_CHANGED" }))).toBe(true);
+    expect(waitsForDate(proposalDto({ state: "APPROVED" }))).toBe(false);
+    expect(waitsForDate(proposalDto({ state: "APPROVED", schedule, holdReason: "UNKNOWN_OUTCOME" }))).toBe(false);
+    expect(waitsForDate(proposalDto({ state: "APPROVED", schedule, latestAction: act("RUNNING") }))).toBe(false);
+    expect(waitsForDate(proposalDto({ state: "APPROVED", schedule, latestAction: act("UNKNOWN_OUTCOME") }))).toBe(false);
+  });
+
+  it("a scheduled row whose call has started is still running, not waiting for its date", () => {
+    const started = proposalDto({ state: "APPROVED", schedule, latestAction: act("RUNNING") });
+    expect(settled(started)).toBe(false);
+    expect(isScheduled(proposalResult(started))).toBe(false);
+    expect(approveResultText(proposalResult(started), "RELEASE_LICENCE")).toBe("Approved. Still working on it; it will show under Activity when done.");
+    expect(isScheduled(proposalResult(proposalDto({ state: "APPROVED", schedule, holdReason: "UNKNOWN_OUTCOME" })))).toBe(false);
+  });
+});
 });

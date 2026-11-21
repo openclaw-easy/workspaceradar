@@ -284,7 +284,7 @@ describe("approvals and dates (scheduled actions spec §8)", () => {
       }
       vi.mocked(fetch).mockRejectedValueOnce(new TypeError("offline"));
       expect(await scheduleOptions()).toEqual({ kind: "unavailable" });
-      for (const body of [null, {}, { ...dto, earliest: "tomorrow" }, { ...dto, earliest: "2027-03-01" }, { ...dto, beforeRenewal: 7 }, { ...dto, zone: null }]) {
+      for (const body of [null, {}, { ...dto, earliest: "tomorrow" }, { ...dto, earliest: "2027-03-01" }, { ...dto, beforeRenewal: 7 }, { ...dto, zone: null }, { ...dto, dueTime: null }, { ...dto, latestReason: 3 }]) {
         vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, body));
         expect(await scheduleOptions()).toEqual({ kind: "unavailable" });
       }

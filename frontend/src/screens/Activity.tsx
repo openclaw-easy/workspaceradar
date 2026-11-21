@@ -55,6 +55,7 @@ import {
   grantUrlFor,
   isScheduled,
   keepsCard,
+  waitsForDate,
   type Said,
   saidOf,
   WITHDRAW_TOO_LATE,
@@ -510,6 +511,7 @@ function Proposals({ planType, renewalDate, pollMs }: { planType: PlanType; rene
                         <PendingNote
                           proposal={p}
                           canSuspend={load.canSuspend}
+                          actionsEnabled={load.actionsEnabled}
                           onChanged={(line) => {
                             if (line) setSaid((all) => [...all.filter((x) => x.id !== line.id), line]);
                             if (line?.severity === "success") setAnswered((ids) => [...ids, p.id]);
@@ -533,7 +535,17 @@ function Proposals({ planType, renewalDate, pollMs }: { planType: PlanType; rene
 }
 
 /** An approval still pending, in the decided table: why it waits, what fixes that, and the way to stop it. */
-function PendingNote({ proposal: p, canSuspend, onChanged }: { proposal: ProposalDto; canSuspend: boolean; onChanged: (line: Said | null) => void }) {
+function PendingNote({
+  proposal: p,
+  canSuspend,
+  actionsEnabled,
+  onChanged,
+}: {
+  proposal: ProposalDto;
+  canSuspend: boolean;
+  actionsEnabled: boolean;
+  onChanged: (line: Said | null) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Extract<WithdrawOutcome, { kind: "failed" }> | null>(null);
   const result = approvedResult(p, canSuspend);
@@ -552,15 +564,16 @@ function PendingNote({ proposal: p, canSuspend, onChanged }: { proposal: Proposa
     else onChanged(saidOf(p, "DECLINE", WITHDRAWN));
   }
 
-  // Scheduled actions spec §5.4: an approval with a date carries its chip; the date is changed on its card (Home, by its link).
-  const schedule = p.schedule ?? null;
+  // Scheduled actions spec §5.4: an approval with a date carries its chip; the date is changed on its card (Home, by its link),
+  // which offers it only while actions are on (review item 7). One whose call has started is under way: no chip (review item 1).
+  const schedule = waitsForDate(p) ? (p.schedule ?? null) : null;
   return (
     <Box sx={{ mt: 0.25, maxWidth: 320 }}>
       {schedule && <Chip size="small" color="primary" variant="outlined" label={scheduledChip(schedule.scheduledFor)} sx={{ mt: 0.25, mb: 0.5 }} />}
       <Typography component="span" variant="caption" sx={{ display: "block", color: "text.secondary" }}>
         {approveResultText(result, p.kind)}
       </Typography>
-      {schedule && (
+      {schedule && actionsEnabled && (
         <Link component={RouterLink} to={`/home?proposal=${encodeURIComponent(p.id)}`} variant="caption" sx={{ display: "inline-block", mt: 0.25 }}>
           {CHANGE_ON_HOME}
         </Link>

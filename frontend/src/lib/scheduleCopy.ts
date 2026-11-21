@@ -1,17 +1,15 @@
 /**
  * Copy of scheduled approved actions (docs/superpowers/specs/2026-11-21-scheduled-actions-design.md §2, §5): the When group,
  * the sentences a chosen date adds, a scheduled card, its holds, Home's Scheduled section, Activity's line and the renewal
- * planner's. One file, so a wording ruling changes one place. The spec's sentences are verbatim; the rest are rulings, listed in
- * the batch report.
+ * planner's. One file, so a wording ruling changes one place. The spec's sentences are kept word for word but in the first person
+ * ("I'll release…" for "Radar releases…"), the voice the card's other holds and answers already use (Batch C review item 5); the
+ * rest are rulings, listed in the batch report.
  *
  * The one rule: nothing here says a change happened. A scheduled approval is a decision with a date; until Google answers on
  * the day, "nothing changes" is the only true thing to say about the domain (Rule 8).
  */
 import type { HoldReason, LatestReason, PlanType, ProposalKind, ScheduleDto, ScheduleOptionsDto } from "../api/types";
 import { formatDateTimeIn, formatLongDate, formatMediumDate, formatTimeIn, formatWeekdayDate, isoDateIn } from "../format/date";
-
-/** The agent's name in the spec's copy, as the security copy names it. */
-const NAME = "Radar";
 
 // ---- the When group (spec §5.1) ----
 
@@ -51,12 +49,12 @@ export function scheduledExplanation(kind: ProposalKind, date: string, dueTime: 
   const day = formatWeekdayDate(date);
   if (kind === "SUSPEND_USER") {
     return (
-      `${NAME} suspends this account on ${day} at ${dueTime} (${zone}). Until then nothing changes, and you can change the date or ` +
+      `I'll suspend this account on ${day} at ${dueTime} (${zone}). Until then nothing changes, and you can change the date or ` +
       "withdraw it. On the day it runs only if the account is still idle, and your plan and renewal date are as they are now."
     );
   }
   return (
-    `${NAME} releases this licence on ${day} at ${dueTime} (${zone}). Until then nothing changes, and you can change the date or ` +
+    `I'll release this licence on ${day} at ${dueTime} (${zone}). Until then nothing changes, and you can change the date or ` +
     "withdraw it. On the day it runs only if the account is still idle, the licence is still assigned, and your plan and renewal " +
     "date are as they are now."
   );
@@ -66,7 +64,7 @@ export function scheduledExplanation(kind: ProposalKind, date: string, dueTime: 
 export function scheduledAllExplanation(n: number, date: string, dueTime: string, zone: string): string {
   if (n === 1) return scheduledExplanation("RELEASE_LICENCE", date, dueTime, zone);
   return (
-    `${NAME} releases these ${n} licences on ${formatWeekdayDate(date)} at ${dueTime} (${zone}). Until then nothing changes, and you ` +
+    `I'll release these ${n} licences on ${formatWeekdayDate(date)} at ${dueTime} (${zone}). Until then nothing changes, and you ` +
     "can change the date or withdraw any of them. On the day each runs only if the account is still idle, the licence is still " +
     "assigned, and your plan and renewal date are as they are now."
   );
@@ -103,10 +101,10 @@ export const suspendedOnText = (date: string) => `Suspended on ${formatLongDate(
 
 export const scheduledChip = (date: string) => `Scheduled · ${formatMediumDate(date)}`;
 
-/** "Radar releases this on Tuesday 15 December 2026 at 06:00 (Europe/Berlin)." The time is the stored `dueAt`, in the stored zone. */
+/** "I'll release this on Tuesday 15 December 2026 at 06:00 (Europe/Berlin)." The time is the stored `dueAt`, in the stored zone. */
 export function scheduledLine(kind: ProposalKind, s: ScheduleDto): string {
-  const verb = kind === "SUSPEND_USER" ? "suspends this account" : "releases this";
-  return `${NAME} ${verb} on ${formatWeekdayDate(s.scheduledFor)} at ${formatTimeIn(s.dueAt, s.zone)}.`;
+  const verb = kind === "SUSPEND_USER" ? "suspend this account" : "release this";
+  return `I'll ${verb} on ${formatWeekdayDate(s.scheduledFor)} at ${formatTimeIn(s.dueAt, s.zone)}.`;
 }
 
 /** After the figure's qualifier on a scheduled card (spec §3.3): the figure is the approved one, not re-priced. */
@@ -139,6 +137,8 @@ export function scheduledText(kind: ProposalKind, s: ScheduleDto): string {
 export const CHANGE_DATE = "Change date";
 export const RUN_NOW = "Run now";
 export const CHANGE_DATE_TITLE = "Change the date";
+/** Change date's button on a `PLAN_CHANGED` row whose own date is chosen: confirming it (spec §4.1). */
+export const CONFIRM_DATE = "Confirm date";
 export const DATE_CHANGED = "Date changed.";
 export const runNowTitle = (title: string) => `${title} now?`;
 export function runNowConfirm(kind: ProposalKind): string {
@@ -157,7 +157,7 @@ export function scheduleRefusalText(code: string | null | undefined): string | n
     case "DATE_OUT_OF_RANGE":
       return "That date can't be chosen any more. Nothing was scheduled. Pick another date.";
     case "SCHEDULE_FULL":
-      return `That date is full: ${NAME} makes at most 50 changes a day in one domain, and keeps at most 200 waiting for a date. Nothing was scheduled. Pick another date.`;
+      return `That date is full: I make at most 50 changes a day in one domain, and keep at most 200 waiting for a date. Nothing was scheduled. Pick another date.`;
     case "NOT_SCHEDULABLE":
       return "This can't be scheduled: an undo or a review runs now or not at all.";
     case "NOT_SCHEDULED":

@@ -241,7 +241,7 @@ function isOptions(v: unknown): v is ScheduleOptionsDto {
   if (typeof v !== "object" || v === null) return false;
   const o = v as Record<string, unknown>;
   const date = (x: unknown) => typeof x === "string" && ISO_DATE.test(x);
-  return date(o.today) && date(o.earliest) && date(o.latest) && (o.beforeRenewal === null || date(o.beforeRenewal)) && typeof o.zone === "string" && String(o.earliest) <= String(o.latest);
+  return date(o.today) && date(o.earliest) && date(o.latest) && (o.beforeRenewal === null || date(o.beforeRenewal)) && typeof o.zone === "string" && typeof o.dueTime === "string" && typeof o.latestReason === "string" && String(o.earliest) <= String(o.latest);
 }
 
 /** `GET /schedule-options`, read once per dialog. Anything but a well-formed window offers no date: never a guessed one. */

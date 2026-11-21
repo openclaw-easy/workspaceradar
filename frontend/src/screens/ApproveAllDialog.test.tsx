@@ -167,7 +167,7 @@ describe("ApproveAllDialog with a date", () => {
   it("offers the week before renewal when every listed release is realisable at renewal, and says what that means", async () => {
     const { onConfirm } = renderDialog({ scheduling: true, releases: annual, planType: "ANNUAL_COMMITMENT", renewalDate: "2027-06-01" });
     await userEvent.click(await screen.findByRole("radio", { name: "The week before renewal (Tuesday 25 May 2027)" }));
-    expect(screen.getByText(/^Radar releases these 2 licences on Tuesday 25 May 2027 at 06:00 \(Europe\/Berlin\)\./)).toBeVisible();
+    expect(screen.getByText(/^I'll release these 2 licences on Tuesday 25 May 2027 at 06:00 \(Europe\/Berlin\)\./)).toBeVisible();
     expect(screen.getByText("The seats are paid until 1 June 2027 either way. Lower your licence count for the renewal in the Admin console.")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Schedule 2 releases" }));
     expect(onConfirm).toHaveBeenCalledWith(["a", "b"], "2027-05-25");
@@ -208,4 +208,37 @@ describe("ApproveAllDialog with a date", () => {
     await userEvent.click(screen.getByRole("button", { name: "Schedule 3 releases" }));
     expect(onConfirm).toHaveBeenCalledWith(["a", "b", "c"], "2026-12-15");
   });
+
+// Review item 2: on an annual plan the Workspace seats are paid until renewal either way; only add-ons cost money while waiting.
+describe("ApproveAllDialog, what waiting costs on an annual plan", () => {
+  const OPTIONS = { today: "2026-11-21", earliest: "2026-11-22", latest: "2027-05-31", latestReason: "RENEWAL", beforeRenewal: null, zone: "Europe/Berlin", dueTime: "06:00" };
+  beforeEach(() => vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(200, OPTIONS))));
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function pickDate() {
+    await userEvent.click(await screen.findByRole("radio", { name: "On a date" }));
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-15" } });
+  }
+
+  it("sums only the add-on lines", async () => {
+    renderDialog({
+      scheduling: true,
+      planType: "ANNUAL_COMMITMENT",
+      releases: [
+        proposalDto({ id: "a", monthlyMinor: 1440, realisable: "AT_RENEWAL" }),
+        proposalDto({ id: "x", addOn: true, skuName: "AppSheet", monthlyMinor: 1000, realisable: "UNKNOWN_PLAN" }),
+      ],
+    });
+    await pickDate();
+    expect(screen.getByText("Until then the licence stays assigned and may be billed as now (about 10.00 EUR a month).")).toBeVisible();
+    expect(screen.queryByText(/24.40 EUR a month\)/)).toBeNull();
+  });
+
+  it("says nothing when no add-on is listed", async () => {
+    renderDialog({ scheduling: true, planType: "ANNUAL_COMMITMENT", releases: [proposalDto({ id: "a", realisable: "AT_RENEWAL" }), proposalDto({ id: "b", realisable: "AT_RENEWAL" })] });
+    await pickDate();
+    expect(screen.getByText(/^I'll release these 2 licences on/)).toBeVisible();
+    expect(screen.queryByText(/Until then the licence/)).toBeNull();
+  });
+});
 });

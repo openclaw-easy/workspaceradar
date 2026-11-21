@@ -37,6 +37,7 @@ import {
   grantRetryUrl,
   isScheduled,
   keepsCard,
+  waitsForDate,
   proposalResult,
   type Said,
   saidOf,
@@ -166,7 +167,7 @@ export default function AgentPanel({ jobId, status, openProposalId = null, planT
   };
   // Worth saying only if something can actually run on it: a hold for the rate, or a stale scan, still waits.
   // One waiting for its date does not run now (spec §3.1); one held for the permission is already due.
-  const canRunNow = approved.items.some((p) => (p.holdReason === null && !p.schedule) || p.holdReason === "SCOPE_REQUIRED");
+  const canRunNow = approved.items.some((p) => (p.holdReason === null && !waitsForDate(p)) || p.holdReason === "SCOPE_REQUIRED");
 
   const notice = grantNotice && (
     <Alert
@@ -481,8 +482,8 @@ function PendingOnly({
   const { billing } = useBilling();
   const locked = isLocked(billing);
   const all = approved.items.filter((p) => !decided.ids.includes(p.id));
-  const pending = all.filter((p) => !p.schedule);
-  const scheduled = all.filter((p) => p.schedule);
+  const pending = all.filter((p) => !waitsForDate(p));
+  const scheduled = all.filter(waitsForDate);
   // The opened one first, so it is never behind "Show all".
   const ordered = [...pending.filter((p) => p.id === openProposalId), ...pending.filter((p) => p.id !== openProposalId)];
   const openedShown = all.some((p) => p.id === openProposalId);
@@ -594,12 +595,15 @@ function Proposals({
     el.focus({ preventScroll: true });
   }, [openProposalId, targetShown]);
 
-  const listed = home.proposals.filter((p) => !decided.ids.includes(p.id) && p.id !== extra?.id);
-  const shown = [...listed, ...kept.filter((k) => !listed.some((p) => p.id === k.id) && k.id !== extra?.id)];
+  // Review item 3: a proposal the approved read already has waiting for its date is listed under Scheduled only, even while Home's
+  // own read still lists it as open, so no card (and no element id) is shown twice.
+  const scheduledIds = new Set(approved.items.filter(waitsForDate).map((p) => p.id));
+  const listed = home.proposals.filter((p) => !decided.ids.includes(p.id) && p.id !== extra?.id && !scheduledIds.has(p.id));
+  const shown = [...listed, ...kept.filter((k) => !listed.some((p) => p.id === k.id) && k.id !== extra?.id && !scheduledIds.has(k.id))];
   // A card with a copy of its own already says all this, and holds a poll that must not be remounted.
   const waitingNow = approved.items.filter((p) => !decided.ids.includes(p.id) && !kept.some((k) => k.id === p.id) && p.id !== extra?.id);
-  const pending = waitingNow.filter((p) => !p.schedule);
-  const scheduled = waitingNow.filter((p) => p.schedule);
+  const pending = waitingNow.filter((p) => !waitsForDate(p));
+  const scheduled = waitingNow.filter(waitsForDate);
   const total =
     home.releaseCount > 0 && home.releaseMonthlyMinor !== null && home.number
       ? figureText({

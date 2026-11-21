@@ -36,7 +36,7 @@ describe("schedule copy", () => {
   it("words the dialog's choice and the date it adds as the spec does", () => {
     expect(beforeRenewalLabel("2027-06-01")).toBe("The week before renewal (Tuesday 1 June 2027)");
     expect(scheduledExplanation("RELEASE_LICENCE", "2026-12-15", "06:00", "Europe/Berlin")).toBe(
-      "Radar releases this licence on Tuesday 15 December 2026 at 06:00 (Europe/Berlin). Until then nothing changes, and you can change the date or withdraw it. On the day it runs only if the account is still idle, the licence is still assigned, and your plan and renewal date are as they are now.",
+      "I'll release this licence on Tuesday 15 December 2026 at 06:00 (Europe/Berlin). Until then nothing changes, and you can change the date or withdraw it. On the day it runs only if the account is still idle, the licence is still assigned, and your plan and renewal date are as they are now.",
     );
     expect(renewalSuggestionText("2027-06-08")).toBe("The seat is paid until 8 June 2027 either way. Lower your licence count for the renewal in the Admin console.");
     expect(scheduleButton("RELEASE_LICENCE")).toBe("Schedule release");
@@ -44,7 +44,7 @@ describe("schedule copy", () => {
 
   it("words a scheduled suspension without a licence", () => {
     const text = scheduledExplanation("SUSPEND_USER", "2026-12-15", "06:00", "Europe/Berlin");
-    expect(text).toMatch(/^Radar suspends this account on Tuesday 15 December 2026 at 06:00 \(Europe\/Berlin\)\./);
+    expect(text).toMatch(/^I'll suspend this account on Tuesday 15 December 2026 at 06:00 \(Europe\/Berlin\)\./);
     expect(text).not.toMatch(/licence/);
     expect(scheduleButton("SUSPEND_USER")).toBe("Schedule suspension");
   });
@@ -60,7 +60,7 @@ describe("schedule copy", () => {
   });
 
   it("words approve all with one date", () => {
-    expect(scheduledAllExplanation(3, "2026-12-15", "06:00", "Europe/Berlin")).toMatch(/^Radar releases these 3 licences on Tuesday 15 December 2026 at 06:00 \(Europe\/Berlin\)\./);
+    expect(scheduledAllExplanation(3, "2026-12-15", "06:00", "Europe/Berlin")).toMatch(/^I'll release these 3 licences on Tuesday 15 December 2026 at 06:00 \(Europe\/Berlin\)\./);
     expect(scheduledAllExplanation(1, "2026-12-15", "06:00", "Europe/Berlin")).toBe(scheduledExplanation("RELEASE_LICENCE", "2026-12-15", "06:00", "Europe/Berlin"));
     expect(scheduleReleasesButton(1)).toBe("Schedule 1 release");
     expect(scheduleReleasesButton(4)).toBe("Schedule 4 releases");
@@ -76,11 +76,11 @@ describe("schedule copy", () => {
 
   it("words a scheduled card in the zone it was scheduled in", () => {
     expect(scheduledChip("2026-12-15")).toBe("Scheduled · 15 Dec 2026");
-    expect(scheduledLine("RELEASE_LICENCE", s)).toBe("Radar releases this on Tuesday 15 December 2026 at 06:00 (Europe/Berlin).");
+    expect(scheduledLine("RELEASE_LICENCE", s)).toBe("I'll release this on Tuesday 15 December 2026 at 06:00 (Europe/Berlin).");
     expect(scheduledLine("RELEASE_LICENCE", { ...s, zone: "America/New_York", dueAt: "2026-12-15T11:00:00Z" })).toBe(
-      "Radar releases this on Tuesday 15 December 2026 at 06:00 (America/New_York).",
+      "I'll release this on Tuesday 15 December 2026 at 06:00 (America/New_York).",
     );
-    expect(scheduledText("RELEASE_LICENCE", s)).toBe("Scheduled. Radar releases this on Tuesday 15 December 2026 at 06:00 (Europe/Berlin). Nothing changes until then.");
+    expect(scheduledText("RELEASE_LICENCE", s)).toBe("Scheduled. I'll release this on Tuesday 15 December 2026 at 06:00 (Europe/Berlin). Nothing changes until then.");
     expect(suspendedOnText("2026-10-02")).toBe("Suspended on 2 October 2026 (Google's admin log).");
   });
 

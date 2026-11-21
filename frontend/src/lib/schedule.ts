@@ -3,7 +3,14 @@
  * the server's (`GET /schedule-options`), and nothing here guesses one.
  */
 import type { ScheduleOptions } from "../api/client";
-import type { ScheduleOptionsDto } from "../api/types";
+import type { ProposalDto, ScheduleOptionsDto } from "../api/types";
+import { formatMoney } from "../format/money";
+
+/** "14.40 EUR", or null with no figure: the cost-of-waiting sentence needs one (ruling 608). */
+export function monthlyFigure(p: Pick<ProposalDto, "monthlyMinor" | "currency" | "realisable">): string | null {
+  if (p.monthlyMinor === null || p.currency === null || p.realisable === "NONE") return null;
+  return `${formatMoney({ minorUnits: p.monthlyMinor, currency: p.currency })} ${p.currency}`;
+}
 
 /** What the admin chose; null is nothing chosen yet (the confirm button waits). */
 export type When = { kind: "now" } | { kind: "beforeRenewal" } | { kind: "date"; date: string } | null;

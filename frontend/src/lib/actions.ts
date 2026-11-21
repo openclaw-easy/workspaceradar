@@ -242,13 +242,25 @@ export const STILL_RUNNING: ApproveResult = { state: "APPROVED", holdReason: nul
 /** How a proposal ended (or that it is held), from its state, its hold and its newest action. */
 export function proposalResult(p: ProposalDto): ApproveResult {
   const result: ApproveResult = { state: p.state, holdReason: p.holdReason, outcome: p.latestAction?.outcome ?? null, reason: p.latestAction?.reason ?? null };
-  // Only an approval still waits for a date (ruling 639 sends it only then; this does not trust an older answer to agree).
-  return p.state === "APPROVED" && p.schedule ? { ...result, schedule: p.schedule } : result;
+  // Only an approval still waiting for its date carries it: not a row that ran, nor one whose call has started on the day.
+  return waitsForDate(p) ? { ...result, schedule: p.schedule } : result;
+}
+
+/** An outcome that means the call to Google has started: the row is under way, not waiting for a date. */
+const STARTED: ReadonlyArray<ActionDto["outcome"] | null | undefined> = ["RUNNING", "UNKNOWN_OUTCOME"];
+
+/**
+ * An approval that waits for its date (spec §3.1): approved with a schedule, and nothing started on the day yet. A row whose call
+ * is running, or whose outcome Google did not confirm, is under way: it shows no date and offers neither Change date nor Run now.
+ * The one predicate for the card, Home's split, `settled`, `isScheduled` and Activity (Batch C review item 1).
+ */
+export function waitsForDate(p: Pick<ProposalDto, "state" | "holdReason" | "schedule" | "latestAction">): boolean {
+  return p.state === "APPROVED" && p.schedule != null && p.holdReason !== "UNKNOWN_OUTCOME" && !STARTED.includes(p.latestAction?.outcome);
 }
 
 /** An approval that waits for its date: nothing ran, so the card goes and the row is listed under Scheduled instead. */
 export function isScheduled(r: ApproveResult | undefined): boolean {
-  return r !== undefined && r.state === "APPROVED" && r.schedule != null;
+  return r !== undefined && r.state === "APPROVED" && r.schedule != null && r.holdReason !== "UNKNOWN_OUTCOME" && !STARTED.includes(r.outcome);
 }
 
 /**
@@ -407,8 +419,8 @@ export function approveSeverity(r: ApproveResult): "success" | "warning" | "erro
 }
 
 /** An approved proposal has nothing more to wait for here: it ran, it is held, or it waits for its date (nothing runs before it). */
-export function settled(p: Pick<ProposalDto, "state" | "holdReason" | "schedule">): boolean {
-  return p.state !== "APPROVED" || p.holdReason !== null || p.schedule != null;
+export function settled(p: Pick<ProposalDto, "state" | "holdReason" | "schedule" | "latestAction">): boolean {
+  return p.state !== "APPROVED" || p.holdReason !== null || waitsForDate(p);
 }
 
 function perMonth(p: ProposalDto): string | null {

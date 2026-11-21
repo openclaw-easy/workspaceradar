@@ -2,7 +2,8 @@
  * The two answers a scheduled card adds (scheduled actions spec §4.1, §5.2), each confirmed in a dialog before anything is sent:
  *
  * - **Change date**: the When group without Now. It opens on the row's own date while that date can still be chosen, so a
- *   `PLAN_CHANGED` row is confirmed by saving its own date again (spec §4.1); otherwise the admin picks another.
+ *   `PLAN_CHANGED` row is confirmed by saving its own date again (spec §4.1), and the button then says "Confirm date"; otherwise
+ *   the admin picks another. A date on Flexible or Unknown says what waiting costs, as the Approve dialog does.
  * - **Run now**: the change reaches Google within a minute, so it says what it does to the seat and the bill on the plan declared
  *   now (the sentences the Approve dialog shows), not on the plan it was scheduled under (Rule 8).
  */
@@ -14,6 +15,8 @@ import { proposalTitle, realisableOn } from "../lib/agent";
 import {
   CHANGE_DATE,
   CHANGE_DATE_TITLE,
+  CONFIRM_DATE,
+  costOfWaitingText,
   renewalSuggestionText,
   runNowConfirm,
   runNowTitle,
@@ -22,7 +25,7 @@ import {
   suspendedOnText,
 } from "../lib/scheduleCopy";
 import { useScheduleOptions } from "../hooks/useScheduleOptions";
-import { chosenDate, inWindow, type OptionsState, type When } from "../lib/schedule";
+import { chosenDate, inWindow, monthlyFigure, type OptionsState, type When } from "../lib/schedule";
 import WhenChoice from "./WhenChoice";
 
 /** The choice Change date opens on: the row's own date when it can still be chosen (as the renewal choice, if it is that one). */
@@ -46,6 +49,7 @@ export interface ChangeDateDialogProps {
 
 export function ChangeDateDialog({ proposal: p, schedule, planType, renewalDate, busy, onConfirm, onCancel }: ChangeDateDialogProps) {
   const titleId = useId();
+  const contentId = useId();
   const options = useScheduleOptions(true);
   const offerBeforeRenewal = realisableOn(p, planType) === "AT_RENEWAL";
   // Null until the admin chooses; until then the choice the options suggest (they arrive after the first render).
@@ -53,11 +57,14 @@ export function ChangeDateDialog({ proposal: p, schedule, planType, renewalDate,
   const when = picked ?? initialChoice(schedule, options, offerBeforeRenewal);
   const date = chosenDate(when, options, offerBeforeRenewal);
   const o = options.kind === "ok" ? options.options : null;
+  const waiting = p.kind === "RELEASE_LICENCE" ? costOfWaitingText(planType, p.addOn === true, monthlyFigure(p)) : null;
+  // Spec §4.1: saving a plan-changed row's own date again is confirming it, and the button says so.
+  const confirming = p.holdReason === "PLAN_CHANGED" && date === schedule.scheduledFor;
 
   return (
-    <Dialog open onClose={busy ? undefined : onCancel} aria-labelledby={titleId} fullWidth maxWidth="sm">
+    <Dialog open onClose={busy ? undefined : onCancel} aria-labelledby={titleId} aria-describedby={contentId} fullWidth maxWidth="sm">
       <DialogTitle id={titleId}>{CHANGE_DATE_TITLE}</DialogTitle>
-      <DialogContent>
+      <DialogContent id={contentId}>
         <Typography component="p" sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>
           {proposalTitle(p.kind, p.skuName)}
           {p.primaryEmail ? `: ${p.primaryEmail}` : ""}
@@ -75,6 +82,7 @@ export function ChangeDateDialog({ proposal: p, schedule, planType, renewalDate,
           <Typography component="div" role="status" sx={{ mt: 1.5, "& p + p": { mt: 1 } }}>
             <Typography component="p">{scheduledExplanation(p.kind, date, o.dueTime, o.zone)}</Typography>
             {when?.kind === "beforeRenewal" && renewalDate && <Typography component="p">{renewalSuggestionText(renewalDate)}</Typography>}
+            {waiting && <Typography component="p">{waiting}</Typography>}
           </Typography>
         )}
       </DialogContent>
@@ -83,7 +91,7 @@ export function ChangeDateDialog({ proposal: p, schedule, planType, renewalDate,
           Cancel
         </Button>
         <Button variant="contained" disabled={busy || typeof date !== "string"} onClick={() => typeof date === "string" && onConfirm(date)}>
-          {CHANGE_DATE}
+          {confirming ? CONFIRM_DATE : CHANGE_DATE}
         </Button>
       </DialogActions>
     </Dialog>

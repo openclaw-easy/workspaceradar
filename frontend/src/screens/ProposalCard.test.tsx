@@ -828,14 +828,14 @@ describe("ProposalCard and a date", () => {
     // Nothing runs before the date, so there is no poll for Google's answer.
     expect(callsTo("/proposals/p1")).toHaveLength(0);
     expect(screen.getByText("Scheduled · 15 Dec 2026")).toBeVisible();
-    expect(screen.getByText("Radar releases this on Tuesday 15 December 2026 at 06:00 (Europe/Berlin).")).toBeVisible();
+    expect(screen.getByText("I'll release this on Tuesday 15 December 2026 at 06:00 (Europe/Berlin).")).toBeVisible();
   });
 
   it("shows a scheduled card with its chip, its day and time in its zone, and the figure as priced then", () => {
     renderCard(scheduled(), { actionsEnabled: true });
     const card = screen.getByRole("article");
     expect(within(card).getByText("Scheduled · 15 Dec 2026")).toBeVisible();
-    expect(within(card).getByText("Radar releases this on Tuesday 15 December 2026 at 06:00 (Europe/Berlin).")).toBeVisible();
+    expect(within(card).getByText("I'll release this on Tuesday 15 December 2026 at 06:00 (Europe/Berlin).")).toBeVisible();
     expect(figureOf(card)).toBe("14.40 EUR a month, as priced when you scheduled it");
     expect(within(card).queryByText(/Still working on it/)).toBeNull();
     expect(within(card).getByRole("button", { name: "Change date, alex@example.com" })).toBeEnabled();
@@ -901,7 +901,8 @@ describe("ProposalCard and a date", () => {
     await userEvent.click(screen.getByRole("button", { name: /^Change date/ }));
     const dialog = await screen.findByRole("dialog", { name: "Change the date" });
     await within(dialog).findByLabelText("Date");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Change date" }));
+    // Review item 4: saving its own date again is confirming it.
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm date" }));
     expect(await screen.findByText("Date changed.")).toBeVisible();
     expect(JSON.parse(String(callsTo("/proposals/p1/schedule", "PUT")[0][1]?.body))).toEqual({ scheduledFor: "2026-12-15" });
     expect(screen.queryByText(/Your plan or renewal date changed/)).toBeNull();
@@ -912,7 +913,7 @@ describe("ProposalCard and a date", () => {
     const { unmount } = renderCard(scheduled(), { actionsEnabled: true });
     await userEvent.click(screen.getByRole("button", { name: /^Change date/ }));
     await userEvent.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: "Change date" }));
-    expect(await screen.findByText(/^That date is full: Radar makes at most 50 changes a day/)).toBeVisible();
+    expect(await screen.findByText(/^That date is full: I make at most 50 changes a day/)).toBeVisible();
     expect(screen.getByText("Scheduled · 15 Dec 2026")).toBeVisible();
     unmount();
 
@@ -1009,4 +1010,41 @@ describe("ProposalCard and a date", () => {
     expect(screen.queryByRole("radiogroup")).toBeNull();
     expect(callsTo("/schedule-options")).toHaveLength(0);
   });
+
+// Review items 1 and 4.
+describe("ProposalCard, a scheduled row that has started, and the date dialog", () => {
+  const SCHEDULE = { scheduledFor: "2026-12-15", zone: "Europe/Berlin", dueAt: "2026-12-15T05:00:00Z", runBy: "2026-12-18T05:00:00Z", scheduledAt: "2026-11-21T10:00:00Z" };
+  const OPTIONS = { today: "2026-11-21", earliest: "2026-11-22", latest: "2027-02-19", latestReason: "NINETY_DAYS", beforeRenewal: null, zone: "Europe/Berlin", dueTime: "06:00" };
+  beforeEach(() => vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => (String(input) === OPTIONS_URL ? jsonResponse(200, OPTIONS) : new Response(null, { status: 404 })))));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["its call is running", { latestAction: action({ outcome: "RUNNING", finishedAt: null }) }],
+    ["Google did not confirm it", { holdReason: "UNKNOWN_OUTCOME" as const, withdrawable: false, latestAction: action({ outcome: "UNKNOWN_OUTCOME" }) }],
+  ])("no longer shows its date, Change date or Run now once %s", (_name, over) => {
+    renderCard(proposalDto({ state: "APPROVED", schedule: SCHEDULE, ...over }), { actionsEnabled: true });
+    expect(screen.queryByText("Scheduled · 15 Dec 2026")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Change date/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Run now/ })).toBeNull();
+    expect(figureOf()).toBe("14.40 EUR a month");
+  });
+
+  it("says what waiting costs in Change date, and is described by its content", async () => {
+    renderCard(proposalDto({ state: "APPROVED", schedule: SCHEDULE }), { actionsEnabled: true });
+    await userEvent.click(screen.getByRole("button", { name: /^Change date/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Change the date" });
+    expect(await within(dialog).findByText("Until then the licence stays assigned and is billed as now (about 14.40 EUR a month).")).toBeVisible();
+    expect(dialog).toHaveAccessibleDescription(/I'll release this licence on Tuesday 15 December 2026/);
+    expect(within(dialog).getByRole("button", { name: "Change date" })).toBeEnabled();
+  });
+
+  it("asks to confirm the date on a plan-changed row opened on its own date, and to change it once another is picked", async () => {
+    renderCard(proposalDto({ state: "APPROVED", schedule: SCHEDULE, holdReason: "PLAN_CHANGED" }), { actionsEnabled: true });
+    await userEvent.click(screen.getByRole("button", { name: /^Change date/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Change the date" });
+    expect(await within(dialog).findByRole("button", { name: "Confirm date" })).toBeEnabled();
+    fireEvent.change(within(dialog).getByLabelText("Date"), { target: { value: "2026-12-20" } });
+    expect(within(dialog).getByRole("button", { name: "Change date" })).toBeEnabled();
+  });
+});
 });

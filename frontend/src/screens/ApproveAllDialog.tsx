@@ -85,10 +85,12 @@ export default function ApproveAllDialog({
     .filter(Boolean)
     .join("; plus ");
   // Spec §2: what waiting costs, from the lines priced in the domain's currency (never converted); "may" when any is an add-on.
-  const pricedMinor = priced.reduce((sum, p) => sum + (p.monthlyMinor ?? 0), 0);
+  // On an annual plan the Workspace seats are paid until renewal either way, so only the add-ons count (review item 2).
+  const costly = planType === "ANNUAL_COMMITMENT" ? priced.filter((p) => p.addOn === true) : priced;
+  const costlyMinor = costly.reduce((sum, p) => sum + (p.monthlyMinor ?? 0), 0);
   const waiting =
-    dated && priced.length > 0
-      ? costOfWaitingText(planType, priced.some((p) => p.addOn === true), `${formatMoney({ minorUnits: pricedMinor, currency })} ${currency}`, n > 1)
+    dated && costly.length > 0
+      ? costOfWaitingText(planType, costly.some((p) => p.addOn === true), `${formatMoney({ minorUnits: costlyMinor, currency })} ${currency}`, costly.length > 1)
       : null;
 
   return (

@@ -88,12 +88,23 @@ class HttpGoogleWorkspaceClientMobileDevicesTest {
     @Test
     fun `ruling 1003 - the recorded body keeps only the allowed fields, even when Google ignores the mask, and never the resource id`() {
         answer(json(200, page(item("r-secret", extra = ""","imei":"$CANARY_IMEI","serialNumber":"$CANARY_SERIAL","wifiMacAddress":"aa:bb","networkOperator":"Op","otherAccountsInfo":["x@gmail.com"]"""))))
-        val l = client().getMobileDevices(MobileDeviceRead.BUDGET)
+        val l = client().getMobileDevices(MobileDeviceRead.BUDGET, setOf("a@d.example"))
         assertThat(l.devices).hasSize(1)
         val body = recorded.single().second
         assertThat(recorded.single().first).isEqualTo("mobiledevices.list")
         assertThat(body).contains("Pixel 8", "a@d.example").doesNotContain(CANARY_IMEI, CANARY_SERIAL, "aa:bb", "Op\"", "x@gmail.com", "r-secret", "resourceId")
         assertThat(l.devices.single().toString()).doesNotContain(CANARY_IMEI, CANARY_SERIAL)
+    }
+
+    @Test
+    fun `ruling 1028 - an owner address that is none of the scan's users is recorded as its domain only, and still parsed in full`() {
+        answer(json(200, page(item("r1", "a@d.example"), item("r2", "Outside.Person@Other.example"))))
+        val l = client().getMobileDevices(MobileDeviceRead.BUDGET, setOf("a@d.example"))
+        assertThat(l.devices.map { it.emails.single() }).containsExactly("a@d.example", "outside.person@other.example")
+        val body = recorded.single().second
+        assertThat(body).contains("\"a@d.example\"", "\"***@other.example\"").doesNotContainIgnoringCase("outside.person")
+        assertThat(MobileDeviceParsing.maskAddress(" X@Y.example ", setOf("x@y.example"))).isEqualTo("x@y.example")
+        assertThat(MobileDeviceParsing.maskAddress("nobody", emptySet())).isEqualTo("***@")
     }
 
     @Test

@@ -1487,7 +1487,7 @@ class HttpGoogleWorkspaceClient(
      * error body keeps codes only. Never throws for Google's answers. GET only: no device is ever approved, blocked, wiped or
      * deleted (ruling 1017).
      */
-    override fun getMobileDevices(budget: Duration): MobileDeviceListing {
+    override fun getMobileDevices(budget: Duration, ownAddresses: Set<String>): MobileDeviceListing {
         val deadline = now().plus(budget)
         val devices = LinkedHashMap<String, MobileDevice>()
         val unkeyed = mutableListOf<MobileDevice>()
@@ -1510,7 +1510,7 @@ class HttpGoogleWorkspaceClient(
                 "fields" to MobileDeviceRead.FIELDS, "pageToken" to pageToken,
             )
             val page = try {
-                fetchLogPage("mobiledevices.list", requestParams, url, deadline, api = "directory") { MobileDeviceParsing.forRecord(json, it) }
+                fetchLogPage("mobiledevices.list", requestParams, url, deadline, api = "directory") { MobileDeviceParsing.forRecord(json, it, ownAddresses) }
             } catch (e: LogBudgetSpent) {
                 return stop(MobileDeviceRead.TIME_BUDGET)
             } catch (e: RetryableGoogleException) {

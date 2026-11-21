@@ -153,11 +153,18 @@ object MobileDeviceParsing {
         encryption = encryption(node["encryptionStatus"].str()),
     )
 
+    /** Ruling 1028: an address that is not one of [own] (lower-cased) is kept only as `***@domain`. */
+    fun maskAddress(raw: String, own: Set<String>): String {
+        val a = raw.trim().lowercase()
+        return if (a in own) a else "***@" + a.substringAfterLast('@', "")
+    }
+
     /**
      * Ruling 1003: the body as recorded. Only `kind`, `nextPageToken` and each device's [MobileDeviceRead.RECORDED_FIELDS]; if
-     * Google ignored the mask, nothing else reaches the evidence. A body that is not an object is recorded as `{}`.
+     * Google ignored the mask, nothing else reaches the evidence. Owner addresses that are none of [own] (the scan's users) are
+     * reduced to `***@domain` (ruling 1028). A body that is not an object is recorded as `{}`.
      */
-    fun forRecord(json: ObjectMapper, body: String): String {
+    fun forRecord(json: ObjectMapper, body: String, own: Set<String> = emptySet()): String {
         val root = runCatching { json.readTree(body) }.getOrNull()?.takeIf { it.isObject } ?: return "{}"
         val out = json.createObjectNode()
         root["kind"]?.takeIf { it.isTextual }?.let { out.put("kind", it.asText()) }
@@ -168,7 +175,13 @@ object MobileDeviceParsing {
             for (item in items) {
                 if (!item.isObject) continue
                 val kept: ObjectNode = arr.addObject()
-                for (f in MobileDeviceRead.RECORDED_FIELDS) item[f]?.let { kept.set<JsonNode>(f, it.deepCopy()) }
+                for (f in MobileDeviceRead.RECORDED_FIELDS) {
+                    val v = item[f] ?: continue
+                    if (f == "email" && v.isArray) {
+                        val list = kept.putArray("email")
+                        v.forEach { e -> if (e.isTextual) list.add(maskAddress(e.asText(), own)) }
+                    } else kept.set<JsonNode>(f, v.deepCopy())
+                }
             }
         }
         return json.writeValueAsString(out)

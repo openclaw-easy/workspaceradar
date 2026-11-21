@@ -51,7 +51,7 @@ class MobileDeviceStage(
             log.info("mobile devices for scan {} tenant {}: status=NOT_GRANTED, no request", job.id, tenant.id)
             return
         }
-        val listing = client.getMobileDevices(MobileDeviceRead.BUDGET)
+        val listing = client.getMobileDevices(MobileDeviceRead.BUDGET, roster.users.map { it.primaryEmail.trim().lowercase() }.toSet())
         val (rows, unmatched) = match(tenant, listing, roster)
         val record = MobileDeviceScanRecord(status(listing), listing.reason, now(), listing.devices.size, listing.pages, unmatched)
         repo.save(tenant.id, job.id, record, if (record.shown) rows else emptyList())

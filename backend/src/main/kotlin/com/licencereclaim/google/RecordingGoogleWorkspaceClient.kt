@@ -134,8 +134,8 @@ class RecordingGoogleWorkspaceClient(
         }
 
     /** Mobile devices spec §2: the parsed view's state, reason and counts only, never a device or an address. */
-    override fun getMobileDevices(budget: java.time.Duration): MobileDeviceListing =
-        delegate.getMobileDevices(budget).also { l ->
+    override fun getMobileDevices(budget: java.time.Duration, ownAddresses: Set<String>): MobileDeviceListing =
+        delegate.getMobileDevices(budget, ownAddresses).also { l ->
             record(
                 "directory", "mobiledevices.list", mapOf("projection" to MobileDeviceRead.PROJECTION, "fields" to MobileDeviceRead.FIELDS),
                 mapOf("state" to l.state.name, "reason" to l.reason, "pages" to l.pages, "devices" to l.devices.size),

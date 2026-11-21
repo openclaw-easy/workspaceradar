@@ -64,8 +64,10 @@ class MobileDeviceStageTest : ApiTestBase() {
 
     private class DevicesOnly(private val listing: MobileDeviceListing) : GoogleWorkspaceClient by FixtureDomain.client {
         val calls = AtomicInteger()
-        override fun getMobileDevices(budget: Duration): MobileDeviceListing {
+        var own: Set<String> = emptySet()
+        override fun getMobileDevices(budget: Duration, ownAddresses: Set<String>): MobileDeviceListing {
             calls.incrementAndGet()
+            own = ownAddresses
             assertThat(budget).isEqualTo(MobileDeviceRead.BUDGET)
             return listing
         }
@@ -97,6 +99,7 @@ class MobileDeviceStageTest : ApiTestBase() {
         )
         val client = DevicesOnly(listing)
         stage().run(t, job, client, roster())
+        assertThat(client.own).describedAs("the scan's users, for what the evidence keeps verbatim").contains(email("bs-active-0")).hasSize(roster().users.size)
         val scan = repo.scan(t.id, job.id)!!
         assertThat(scan.status).isEqualTo(MobileDeviceScanStatus.READ)
         assertThat(scan.devicesSeen).isEqualTo(4)
@@ -188,7 +191,7 @@ class MobileDeviceStageTest : ApiTestBase() {
         seedPrices()
         val t = tenant("throws")
         val throwing = object : GoogleWorkspaceClient by FixtureDomain.client {
-            override fun getMobileDevices(budget: Duration): MobileDeviceListing = throw IllegalStateException("simulated bug in the device read")
+            override fun getMobileDevices(budget: Duration, ownAddresses: Set<String>): MobileDeviceListing = throw IllegalStateException("simulated bug in the device read")
         }
         val job = orchestrator(stage()).runNow(t.id, FixtureDomain.THRESHOLD_DAYS, throwing, FixtureDomain.TODAY)
         assertThat(job.status).isEqualTo(ScanStatus.COMPLETE)

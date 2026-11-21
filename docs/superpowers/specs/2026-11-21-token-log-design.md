@@ -3,7 +3,7 @@
 Research item #21 of `reports/Competitor feature gap analysis.md`, "Token log: apps users asked for, apps still pulling data".
 It extends should-have #9, the app list on Security (`getAuthorizedApps`, spec 2026-11-20 §7). Design decisions are the
 owner's delegation to me; the bar is robustness and correctness, and where evidence is touched the conservative option wins.
-Branch `token-log-2026-11`. Amended by the fix wave of 2026-11-21 (rulings 827 to 836). Rulings 800 to 849 (`docs/decisions/2026-11-21-token-log-rulings.md`). Nothing deploys without
+Branch `token-log-2026-11`. Amended by the fix wave of 2026-11-21 (rulings 827 to 836; re-review rulings 837, 838). Rulings 800 to 849 (`docs/decisions/2026-11-21-token-log-rulings.md`). Nothing deploys without
 the owner, and the flag stays off until the live checks in §8.
 
 **No new OAuth scope, no consent-screen change, no Google write.** The read is the Reports API `activities.list` for

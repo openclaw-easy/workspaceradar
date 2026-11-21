@@ -539,7 +539,7 @@ does Business Starter get the log) come before the flag goes on.
 
 ### 25. App requests and recent access changes — built 2026-11-21 on `token-log-2026-11`, not merged, not deployed, off
 
-Behind `TOKEN_LOG_ENABLED` (default off) ([spec](superpowers/specs/2026-11-21-token-log-design.md), rulings 800 to 836 in
+Behind `TOKEN_LOG_ENABLED` (default off) ([spec](superpowers/specs/2026-11-21-token-log-design.md), rulings 800 to 838 in
 `docs/decisions/2026-11-21-token-log-rulings.md`; research item #21). **No new scope:** each scan reads Google's `token` audit log
 under the held, verified `admin.reports.audit.readonly`, three event names one request each (`request`, `revoke`, `authorize`), the
 last 30 days (5 pages a name, 12 a scan, 60 s). Security's "App requests and recent access changes", right after the app list,

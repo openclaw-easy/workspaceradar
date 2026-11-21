@@ -45,8 +45,8 @@ whether a transfer still works once the source's licence is removed (ruling 1071
 - **Activity → Actions:** the row "Asked Google to transfer the files" with the transfer's status in place of "Done", Details
   showing every Google call (the leaver's read, the recipient's, the applications list, the transfer list, the request, and any
   later list read that settled it). Undo is never offered.
-- **A release of the same seat** says, in its approval dialog, "A transfer of this person's files has not finished yet. Wait
-  until it shows Completed…" while one is not over (ruling 1071). It does not block.
+- **A release of the same seat** is held (`TRANSFER_UNFINISHED`) while its transfer is not over, however it was approved, and runs
+  on its own once Google says the transfer ended; its approval dialog says so beforehand (ruling 1093, replacing 1071's warning).
 
 Not in Home's cards, Approve all, the weekly's proposals, the email's approve links or Activity's Proposals tab (ruling 1073).
 
@@ -57,7 +57,8 @@ Under the tenant lock, in order: actions on and the gate on for the tenant (`ACT
 suspended on it (`NOT_A_LEAVER`), the recipient is on it and neither suspended nor archived (`RECIPIENT_NOT_ELIGIBLE`), no other
 transfer of this leaver is waiting, asked for, under way or unconfirmed (`IN_PROGRESS`, ruling 1055). Then one
 `agent_proposal` row of kind `TRANSFER_DATA`, inserted **already APPROVED** by the admin who pressed the button (as an undo is;
-ruling 1078), key `TRANSFER_DATA|{seat}||` (one open per leaver), no finding, no figure, expiry 14 days, and its `data_transfer`
+ruling 1078), key `TRANSFER_DATA|{seat}||` (one open per leaver), no finding, no figure, expiry **2 days** (ruling 1095: an approval
+that has not reached Google by then lapses, and the row says when), and its `data_transfer`
 row with the recipient and the calendar choice. The runner is woken after the commit. The generic approve, approve-all and the
 signed email link refuse a transfer (`NOT_APPROVABLE`, ruling 1064). A transfer cannot be scheduled (ruling 1075).
 
@@ -103,27 +104,38 @@ block of releases does not apply: a suspended admin's files may be transferred (
    "transferred"), 4xx FAILED, 5xx or no answer UNKNOWN_OUTCOME and held. The writer retries only what provably never left.
 
 Evidence: identity = call 1, precheck = call 4, write = call 5, `more_calls` (V54) = calls 2 and 3 (and later a settling read).
-`CLAIM_TIMEOUT` goes from 30 to 60 minutes: five calls' worst case is 22.5 minutes and the reaper needs twice that (ruling 1068).
+The claim timeout is per kind: 60 minutes for a transfer (five calls' worst case is 22.5 minutes and the reaper needs twice that),
+30 for every other action as before (rulings 1068, 1087). Right before call 5 the run checks its claim is still its own; a claim the
+reaper already took ends `CLAIM_LOST` with nothing sent (ruling 1089). An archived leaver is skipped `SOURCE_ARCHIVED` (N-6).
+The transfer row is then written apart from the evidence: Google accepted it, its id and first status; a 4xx `REFUSED`; no request
+made `NOT_SENT`; no answer `UNCONFIRMED` (ruling 1086). A row whose update was lost is rebuilt by the poll (ruling 1092).
 
 ### 4.4 Where it stands (`refreshTransfers`, the poll)
-`DataTransferPoller` runs every 2 minutes (`agent.transfer-poll-interval-ms`), reads only: for each transfer due, `transfers.get`
+`DataTransferPoller` runs every 2 minutes (`agent.transfer-poll-interval-ms`), on its own thread with a running guard and a
+five-minute round budget, never on the shared scheduler thread (ruling 1094), and does nothing while no tenant can have the feature.
+It reads only: for each transfer due, `transfers.get`
 by its id (or the leaver's list when Google's first answer gave none), and stores Radar's status, Google's codes verbatim and the
 answer. Due: every 5 minutes for the first hour, every 30 up to two days, every 6 hours up to 14 days, then never (ruling 1063).
-Status mapping (ruling 1062): `completed` COMPLETED, `failed` FAILED, `new`/`pending` REQUESTED, `inProgress` IN_PROGRESS, anything
-else or a 404 UNRECOGNISED. A final row is never moved back. A weekly scan is not used: a week is too long to say "requested".
+Status mapping (ruling 1062): `completed` COMPLETED (only when every requested application's own status agrees, ruling 1090),
+`failed` FAILED, `new`/`pending` REQUESTED, `inProgress` IN_PROGRESS, anything else UNRECOGNISED. A later read with no code did not
+answer and only defers. A 404 is UNRECOGNISED with no code and ends the reads. A final row is never moved back; an UNRECOGNISED row
+whose reads ended no longer blocks its leaver (ruling 1088). A weekly scan is not used: a week is too long to say "requested".
 
 ### 4.5 An unknown request (`settleUnknownTransfers`, ruling 1066)
 Never resent, and a scan does not settle it (`settleUnknown` excludes the kind: a scan measures nothing a transfer changes). At
 least 10 minutes after it ended, the poll reads the leaver's transfer list: a transfer to the same recipient requested no
-earlier than the claim less 5 minutes means it landed (DONE `SETTLED_BY_TRANSFER_LIST`, proposal EXECUTED, its id kept); none on
-a one-page list means it did not (FAILED `UNKNOWN_OUTCOME_UNSETTLED`, proposal FAILED, the admin may approve again); a list that
-did not answer or has more pages settles nothing yet. Google's original answer stays on the row; the list read is appended.
+earlier than the claim less 5 minutes, and not an id Radar holds under another approval, means it landed (DONE
+`SETTLED_BY_TRANSFER_LIST`, proposal EXECUTED, its id kept); none on a one-page list that dates every transfer to that recipient
+means Google does not list it (FAILED `UNKNOWN_OUTCOME_UNSETTLED`, proposal FAILED, the row `NOT_LISTED`, the admin may approve
+again); a list that did not answer, has more pages, or holds an undated transfer to that recipient settles nothing yet (ruling 1091). Google's original answer stays on the row; the list read is appended.
 
 ## 5. Storage (V54, expand-only)
 
 ### 5.1 `data_transfer`, one row per approved transfer
-Tenant, proposal (PK with tenant), source and recipient seat ids, `include_calendar`, `status`, the action id, Google's transfer
-id, Google's overall, Drive and Calendar status codes (short), Google's last `transfers.get` answer verbatim, requested, checked,
+Tenant, proposal (PK with tenant), source and recipient seat ids, `include_calendar`, `status` (WAITING, REQUESTED, IN_PROGRESS,
+COMPLETED, FAILED, NOT_SENT, REFUSED, NOT_LISTED, UNCONFIRMED, UNRECOGNISED), the action id, Google's transfer id, Google's
+overall, Drive and Calendar status codes (short), Google's last status answer verbatim (a `transfers.get`, the request's own
+answer, or the leaver's `transfers.list` page when the status was read through the list), requested, checked,
 next-check and finished times. No file, folder, event or calendar name: Google's answers name the users by Google id, the
 applications by id, and statuses. Cascades from its proposal, from either seat and from the tenant. Seats it names are kept by
 retention while it exists (`SEAT_REFERENCES`).
@@ -153,6 +165,8 @@ now shows its own transfers' outcome beside it (ruling 1082).
 
 ## 8. API
 - `GET /api/v1/agent/transfers/options?seatId=` → `{unavailable, recipients[{seatId,email}], needsGrant, paid}`; 404 when off.
+- `GET /api/v1/agent/transfers?seatId=` → the leaver's `{offer, latest?}`, which the row polls for about a minute after an approval
+  or a return from Google (ruling 1098); 404 when off.
 - `POST /api/v1/agent/transfers` `{seatId, recipientSeatId, includeCalendar, confirmed}` → 200 `{transfer, grantUrl}`; 400
   `SEAT_REQUIRED` / `RECIPIENT_REQUIRED` / `CONFIRMATION_REQUIRED`; 402; 404; 409 `{reason}`; 404 when off.
 - Leaver DTO `dataTransfer: {offer, latest?}`, action DTO `transfer` and (one action) `moreCalls`, release proposal
@@ -200,7 +214,9 @@ the transfer and answers 503. `GET /__stub/transfers` lists what it holds.
    complete? The answer becomes a ruling: if it fails, the release warning becomes a block.
 4. **Calendar:** the same with the calendar ticked, on a test user with one future event with a guest and one private event:
    confirm the private one is cancelled and the other moves, as Google says.
-5. Then `DATA_TRANSFER_PREVIEW_CUSTOMER_IDS` for the owner's customer id, the film, the submission, and only after Google's
+5. **The transfer list after a request (ruling 1091):** right after check 2's insert, `transfers.list?oldOwnerUserId=`: how soon the
+   new transfer appears, and whether it carries `requestTime` and `newOwnerUserId` (the 10-minute settle and its match rest on it).
+6. Then `DATA_TRANSFER_PREVIEW_CUSTOMER_IDS` for the owner's customer id, the film, the submission, and only after Google's
    verification `DATA_TRANSFER_ENABLED=true`.
 
 ## Decided against
@@ -210,8 +226,7 @@ the transfer and answers 503. `GET /__stub/transfers` lists what it holds.
   the admin's decision, and a wrong suggestion one click from an irreversible change is the worst default (ruling 1051).
 - **Approving from the email.** It cannot choose a recipient (ruling 1064).
 - **Scheduling a transfer.** A date adds nothing a transfer needs and a stale recipient choice weeks later (ruling 1075).
-- **Blocking a release until the transfer completes.** Google does not document that the licence is needed; a warning says so
-  until the live check settles it (ruling 1071).
+- **Skipping a release while the transfer runs.** It is held instead, and runs once the transfer is over (ruling 1093).
 - **Shared drives, Looker Studio (Data Studio `810260081642`), secondary calendars.** Not what item #19 asks (ruling 1059).
 - **Transferring from an archived or deleted account.** Deleted needs a restore; archived is a different offboarding (rulings
   1079, 1080).

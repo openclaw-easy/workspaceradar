@@ -577,8 +577,8 @@ Research item #19, extending the leaver checklist (#6 of the gap analysis; admin
 - **How:** the fourth Google write. `ActionExecutor` reads both people by Google id, the applications the domain can transfer and
   the leaver's transfer list, then makes one `transfers.insert`; every call verbatim in `action_evidence` (V54 `more_calls`). A light
   poll (`DataTransferPoller`, every 2 minutes) reads each transfer's status; an unknown outcome is settled from Google's transfer
-  list, never resent. No undo, no scheduling, no email approval, not a proposal card. A release of the same seat warns while the
-  transfer is not over.
+  list, never resent. No undo, no scheduling, no email approval, not a proposal card. A release of the same seat is held while the
+  transfer is not over, and runs once it is (ruling 1093). The poll runs on its own thread with a round budget.
 - **Flags:** `DATA_TRANSFER_ENABLED` (default off) and `DATA_TRANSFER_PREVIEW_CUSTOMER_IDS`, only with `AGENT_ACTIONS_ENABLED`. Scope
   `admin.datatransfer`, incremental (`/oauth2/grant?feature=DATA_TRANSFER`), not yet verified by Google.
 - **E2E:** `docs/E2E.md` step 21 (`E2E_DATA_TRANSFER`).

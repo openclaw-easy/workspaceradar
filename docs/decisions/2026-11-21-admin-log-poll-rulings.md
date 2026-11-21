@@ -1,0 +1,58 @@
+# Daily admin-log poll — rulings, preserved
+
+Research item #24 of `reports/Competitor feature gap analysis.md`
+([spec](../superpowers/specs/2026-11-21-admin-log-poll-design.md)), on branch `admin-poll-2026-11`. Numbered from 850 so they
+never clash with a parallel record. The format follows [the Drive sharing record](2026-11-21-drive-sharing-rulings.md).
+
+## Scope and route
+
+850. **One flag, `ADMIN_LOG_POLL_ENABLED` (`licencereclaim.admin-log-poll.enabled`, default false), and off means byte-identical.** No scheduler work, no Google request, no row, no email, no routine offered, and no new JSON key (the new DTO fields are omitted when null, `@JsonInclude(NON_NULL)`). Pinned by `AdminLogPollFlagOffTest`. Costs if wrong: none; the flag is the first rollback.
+851. **The read is the scan's own `getAdminLogEvents`, the same 52 names, over a short window, and nothing else.** Re-using the client keeps one request shape, one redaction and one parser, all checked live on 2026-11-19. No Directory, Licensing or usage read: the brief's "light". Costs if wrong: the settings names are read daily although only the timeline uses them; on a quiet domain that is 7 empty requests.
+852. **No new scope, no Google write, no new paid service; SES only through `AgentMessageSender`.** `ArchitectureTest` is untouched. Costs if wrong: none.
+
+## When, who, how often
+
+853. **Once per tenant-local day, at or after 07:00 local, swept every 15 minutes, at most 20 tenants a sweep.** 07:00 is `RoutineClock.SEND_FROM`, the hour every routine already waits for, so an alert reaches the admin at the start of their day and never at night. A fixed UTC time would mail half the world at night and put every tenant's 52 requests in one minute. Costs if wrong: an event at 08:00 is seen the next morning, within a day as the brief asks.
+854. **The day is claimed before any request, by a conditional upsert of `admin_log_poll.poll_date`; there is no retry that day.** The code base has no ShedLock; every single-run guarantee is a database row (`agent_message`'s unique period, `createIfIdle`'s lock). A claim before the call makes "one call set per tenant per day" hold across two instances, a crash and a failed read. The weekly scan re-reads the whole window, so a lost day loses nothing but its earliness. Costs if wrong: an outage at 07:00 delays that day's alert to the next morning.
+855. **Who is read: connected, audit scope granted, monitoring on and an admin seen in 90 days, paid, latest finished scan under 14 days old, latest scan not `AUTH_FAILED`, no scan in flight.** The monitoring sweep's own conditions, so a paused, lapsed or revoked tenant is not read daily either; and the stale limit of routines, so a poll never speaks from a scan too old to quote. Costs if wrong: a tenant whose scans paused gets no daily read, which is the point of the pause.
+856. **One tenant's failure never stops the sweep; the read itself never throws.** Each tenant runs in its own try/catch, logged by type and place only (a Postgres error repeats values). `getAdminLogEvents` turns every failure into unread names (admin-log §1.2). Costs if wrong: none.
+
+## Storage and the scan
+
+857. **The window starts at the base scan's start minus one hour, not at its admin-log read.** The hour is `AdminLogNews.LAG`. Starting before the roster read lets the address guard (ruling 860) see every rename or deletion since the seats were listed. The events between scan start and its read are already stored, so insert-only makes them free. Costs if wrong: a few extra events per request.
+858. **Insert-only, `first_scan_job_id` = the base scan, `first_seen_at` = the poll's read time.** A poll never changes a stored row, so it can never alter a scan's view, counts or matches. The base scan satisfies the column's foreign key and its cascade (a pruned scan takes events long past their window). Costs if wrong: none known; nothing reads `first_scan_job_id` but the cascade.
+859. **The save takes the tenant's advisory lock and requires no scan in flight and the base scan still the latest finished; otherwise the read is discarded.** `createIfIdle` takes the same lock, so no scan can start between the check and the commit, and every later scan's read ends after the poll's `first_seen_at`. That is what makes ruling 863 hold. A scan that finished meanwhile read everything the poll did. Costs if wrong: a discarded read is a wasted call set, on the rare day a Rescan races 07:00.
+860. **Addresses are matched only against the base scan's roster, and not at all when `RENAME_USER`, `DELETE_USER` or `UNDELETE_USER` was unread or happened in the window.** The scan only fills a null seat (admin-log §1.3), so a wrong match by a poll would last. Since the roster, a rename moves an address, and a deletion frees one for a new account the poll cannot see; either could put an event on the wrong seat. Unknown is never guessed (ruling 206). Costs if wrong: on a day with a rename or deletion, the "since this scan" rows name nobody until the next scan, and a 2-step change on an admin is not alerted that day (the weekly still counts it).
+861. **Poll evidence is recorded under the base scan as `daily check activities.list {log} {name}`, after the scan's redaction.** Rule 9: an alert's claim traces to Google's response, kept 30 days like every evidence row, and Google's own ids in `event_key` let the admin find the event in the console after that. The prefix keeps the scan's evidence link to its own responses. Costs if wrong: 52 small rows a day per tenant for 30 days.
+862. **`admin_log_poll` keeps one row per tenant, the latest read; nothing else of a poll is kept.** Only the latest read is ever shown (ruling 866). Costs if wrong: no history of daily reads beyond the evidence rows.
+
+## Exactly once (the key risk)
+
+863. **A poll is never an earlier read for "new on S", and an event the poll stores first is new on the next finished scan that reads its name, exactly once.** `earlierReads` reads finished scans' `admin_log_scan` rows only; a poll writes none. With P.end < `first_seen_at` ≤ S.end (ruling 859), `AdminLogNews.isNew` reports it on S and on no other scan, also when it occurred in the hour before P.end and also when S could not read its name (the scan after S then does). No change to `AdminLogNews`. Pinned by `AdminLogPollExactlyOnceTest`. Costs if wrong: none known.
+864. **The weekly briefing does not mark poll-seen or alerted events; it counts every event once, on its scan.** The weekly, `CHANGES`, `ADMIN_LOG`, `FLAGGED` and Home's scan lines are the record. An alert is a heads-up that may have bounced, been off that day or gone to another admin; a weekly whose counts depended on delivery would understate. Costs if wrong: an admin who read the alert reads the same fact again in the weekly, as one count among the week's.
+865. **The base scan's view gains the poll's events of the hour before its read, its news does not.** They are Google's facts and true on the timeline and the leaver checklist; `first_seen_at` after its read keeps them out of its news (ruling 245). Finding dates were fixed at the scan's hook and are not recomputed. Costs if wrong: none.
+
+## What the admin sees
+
+866. **"Since this scan" is shown on the latest finished scan only, and only from the poll whose base is that scan.** The next scan reads it all and the block goes, so nothing is shown twice. An older scan's sections are its own record and do not move. Costs if wrong: none.
+867. **A poll row with no match reads "an account Radar matches at the next scan", not "an account Radar has no record of".** Under ruling 860 an unmatched target is usually a known account Radar declined to guess. Costs if wrong: none.
+868. **Home's `dailyCheckLine` uses the briefing's bits and counting rules, in its own sentence.** The same words as the weekly, so the two never disagree on what a bit means, and a different opening, so it never reads as the scan's line. Costs if wrong: none.
+
+## The same-day alert
+
+869. **A routine of its own, `ADMIN_ALERT`, default off (no row), switched on from Settings like the other routines.** That gives the weekly's rules without new machinery: paid to switch on, free to switch off, addressed to the signed-in admin, off with the one-click unsubscribe (`disableAllFor`), checked again at send time. Offered only with the flag and the agent on. Costs if wrong: none.
+870. **The high-risk list is fixed and short (spec §4.3): admin grants, 2-step verification off for an admin, an email monitor, a mailbox export, domain-wide access for an API client, and Google's hijacked, password-leak and government-attack warnings.** Each is a takeover or data-access pattern an admin must act on the same day; everything else waits for the weekly. Domain-wide delegation is added to the brief's examples: it gives an app every user's data. Costs if wrong: none known; the list is one table in code.
+871. **"An admin" for the 2-step bit is a seat the Directory lists as admin at the last scan, or one given admin rights in the same alert; an unmatched target is not alerted.** No guess (ruling 860). 2-step turned off for an ordinary user is help-desk routine and would make the alert noise. Costs if wrong: a 2-step change on an admin made the same day as a rename is not alerted.
+872. **Automated admin-log events are not alerted; Google's warnings always are.** Ruling 231's counting: a `KEY` caller is the domain's own provisioning, which would alert daily. Google's warnings are Google's (ruling 424). Costs if wrong: a stolen service key granting admin rights is not alerted. It is on Security that day and in the weekly.
+873. **Candidates: high-risk events stored by a scan or a poll, occurred in the 48 hours up to the check, never alerted.** Who stored an event first must not decide whether it is alerted, or a Rescan the evening before would swallow it. 48 hours tolerate one missed day. Costs if wrong: an event first seen after 48 hours (Google's lag is minutes) is not alerted.
+874. **At most one alert per tenant per local day, and each event in at most one alert.** The day is `agent_message`'s unique period; `alerted_on` is set in the same transaction as the enqueue, so a crash leaves both or neither. Costs if wrong: none.
+875. **Template only, counts only.** No address, name, app or client name: the email names nobody, as the briefing's admin-log part, whatever the names-in-email setting says (that setting is for approve links). Security names them. Costs if wrong: the admin opens the app to see who.
+876. **The sender drops an alert still waiting after 24 hours (`ALERT_TOO_OLD`) and any alert while the flag is off (`ADMIN_ALERTS_OFF`); it never renders one again from facts.** A same-day alert that lands days later is worse than none, the renewal countdown's reasoning. Its facts are not a briefing's, so `renderAgain` would fail on them; its body has no seat names to remove. Costs if wrong: an SES outage over a day loses that alert; the weekly still counts its events.
+
+## Rollback
+
+877. **V50 is expand-only; rolling back past it needs `infra/lightsail/rollback-admin-log-poll.sql` first.** An older build reads `ADMIN_ALERT` with `RoutineKind.valueOf` and throws on Settings, Home, Activity and the sender's sweep. The file deletes those routine rows and messages, nothing else, and is safe to run twice (`RollbackAdminLogPollTest`). Poll-stored events are ordinary events to the older build. Costs if wrong: none.
+
+## Not built
+
+878. **No push channel, no second daily read, no poll-made finding, no Ask Radar answer from the poll.** See the spec's "Decided against". Costs if wrong: hours of delay, not days.

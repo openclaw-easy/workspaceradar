@@ -233,6 +233,8 @@ price) at more of the Workspace bill.
   are paid with the employee's own payment method: not company spend to recover.
 - **7. Content features.** Reading Gmail or Drive content (sharing audits, DLP) needs restricted
   scopes and an annual CASA assessment ($500–4,500), and competes with GAT's full suite.
+  Sharing *history* is read from the Drive audit log under the held audit scope (feature 24), with no Drive scope and no file
+  names; a current sharing inventory still needs a restricted scope.
 - **8. Automated removal / offboarding.** Requires write scopes, contradicts Rule 8, and is
   CloudM's, Patronum's and GAT Flow's territory.
 - **9. Other platforms.** Reach Seats' path. A different product and company, and it dilutes the
@@ -496,6 +498,22 @@ and never touch a verdict, price or total (ruling 512); nothing is written to Go
 action was dropped** (ruling 513), so `admin.directory.user` stays out. Google has not verified the three scopes: the submission
 package, first preview run and rollback SQL are in `OAUTH-VERIFICATION.md`, "Third submission"; walked on the local harness as
 `docs/E2E.md` step 13.
+
+### 24. Files shared outside the domain — built 2026-11-21 on `drive-sharing-2026-11`, not deployed, off
+
+Behind `DRIVE_SHARING_ENABLED` (default off) ([spec](superpowers/specs/2026-11-21-drive-sharing-design.md), rulings 650 to 739 in
+`docs/decisions/2026-11-21-drive-sharing-rulings.md`). **No new scope:** each scan reads Google's `drive` audit log under the held,
+verified `admin.reports.audit.readonly`, eight sharing event names one request each, for the last 30 days (10 pages a name, 40 a
+scan, 120 s), and probes at most 9 seats' own Drive events to tell whether Google logs their edition at all. Security's "Files shared
+outside your domain" lists, per file owner (or, for shared drives, the account that changed the sharing), files made public on the
+web, published, made shareable with anyone who has the link, or shared outside with the outside domains, and outside people added
+to shared drives; Home gets a "What changed" line and a chip, the briefing a counts-only `DRIVE_SHARING` part that names nobody and
+no outside domain, Ask Radar one chip. `DRIVE_FILES_PUBLIC` raises one REVIEW per seat with files still open to anyone, no figure and
+no action: Radar never changes sharing (three writes, as before). Unknown is never "none": a refused, cut-short or silent read, or an
+edition Google does not log, says which. Radar keeps no file name, no file id (raw or hashed) and no shared drive name, and keeps
+outside people as domains only; `DriveSharingPrivacyTest` and the harness's `driveSecretStored` check it. It is a history of changes,
+not the current state. Walked on the local harness as `docs/E2E.md` step 14; the owner's live checks (spec §9, check 1 the gate:
+does Business Starter get the log) come before the flag goes on.
 
 ---
 

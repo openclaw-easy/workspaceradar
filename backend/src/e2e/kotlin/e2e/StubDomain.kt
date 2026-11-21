@@ -85,6 +85,17 @@ data class StubRoleAssignment(
 data class StubLoginWarning(val qualifier: String, val name: String, val target: String, val at: Instant)
 
 /**
+ * Drive sharing spec (2026-11-21) §9: one event in the stub's `drive` log, at a fixed instant as the admin log's. [owner] is
+ * Google's `owner` parameter: an address, or for a shared drive item the shared drive's name (with [sharedDrive]). [file] is the
+ * file's number: its `doc_id` is [StubDomain.driveFileId] of it, so every id carries the canary. [params] are the event's own
+ * parameters; a `List<String>` goes as `multiValue`, as Google sends `change_user_access`'s values.
+ */
+data class StubDriveEvent(
+    val qualifier: String, val name: String, val actor: String, val at: Instant, val owner: String, val file: Int,
+    val docType: String = "document", val sharedDrive: Boolean = false, val params: List<Pair<String, Any>> = emptyList(),
+)
+
+/**
  * The fixture domain (docs/E2E.md has the table). Its dates hang on "today" as the harness's clock sees it. [State] is the whole
  * of what can change: the scenario controls move it, and an approved release or its undo moves the licences.
  */
@@ -144,6 +155,88 @@ object StubDomain {
         StubLoginWarning("w01", "suspicious_login", e("bob"), at(day, 4)),
         StubLoginWarning("w02", "account_disabled_password_leak", e("small"), at(day, 20)),
     )
+
+    // ---- the Drive log (Drive sharing spec 2026-11-21 §9) ----
+
+    /** The canaries: on every Drive event, and never in a table, an evidence row, a log line or an answer (`driveSecretStored`). */
+    const val DRIVE_CANARY_TITLE = "CANARY-TITLE-7f3a"
+    const val DRIVE_CANARY_ID = "CANARYDOCID7f3a"
+    const val DRIVE_CANARY_SHARED_DRIVE = "CANARY-SHARED-DRIVE"
+    /** The outside people the fixture shares with: only their domains may be kept. */
+    val DRIVE_OUTSIDE_PEOPLE = listOf("client@partner-outside.example", "someone@gmail.com", "contractor@agency-outside.example")
+
+    /** A file's `doc_id`: the canary followed by its number, 40 characters as Google's ids (file 0 is the spec's canary id). */
+    fun driveFileId(file: Int): String = DRIVE_CANARY_ID + file.toString().padStart(25, '0')
+
+    /** The eight names the app may ask the Drive log for (spec §2.1); anything else is unrecognised. */
+    val DRIVE_EVENT_NAMES = listOf(
+        "publish_change", "shared_drive_membership_change", "change_document_visibility", "change_document_access_scope", "change_user_access",
+        "change_document_visibility_hierarchy_reconciled", "change_document_access_scope_hierarchy_reconciled", "change_user_access_hierarchy_reconciled",
+    )
+
+    /** What `scenario/drive-unknown-event` makes Google refuse with a 400: name 7. */
+    const val DRIVE_UNKNOWN_NAME = "change_document_access_scope_hierarchy_reconciled"
+    /** What `scenario/drive-flood` floods: 12 pages at the app's 1,000 a page. */
+    const val DRIVE_FLOOD_NAME = "change_user_access"
+    const val DRIVE_FLOOD_EVENTS = 11_500
+
+    /**
+     * Spec §9's fixture, anchored to the day the state was made at 09:30 UTC (the numbers are days back). Files: 1 alice@'s doc,
+     * public (a visibility and an access-scope event, one file); 2 her folder and 3, 4 its children (alice@'s and bob@'s), shareable
+     * with anyone who has the link; 5, 6 bob@'s sheet and doc, shared with two outside people; 7 bob@'s doc shared with carol@
+     * (internal); 8 carol@'s doc, published; 9 dave@'s file, link-shared then restricted again; 10 the shared drive (membership);
+     * 11 a file in it, link-shared by alice@; 12 a file owned outside the domain; 13 alice@'s, 40 days back, outside every window.
+     */
+    fun driveEvents(day: LocalDate): List<StubDriveEvent> {
+        fun at(daysAgo: Long, minutes: Long = 0) = at(day, daysAgo).plusSeconds(minutes * 60)
+        val vis = "change_document_visibility"
+        fun link(old: String, new: String, visibility: String = new) = listOf("old_value" to old, "new_value" to new, "visibility" to visibility, "old_visibility" to old)
+        val external = listOf("visibility_change" to "external")
+        return listOf(
+            StubDriveEvent("d01", vis, e("alice"), at(5), e("alice"), 1, params = link("private", "public_on_the_web") + external),
+            StubDriveEvent("d02", "change_document_access_scope", e("alice"), at(5), e("alice"), 1,
+                params = listOf("old_value" to "none", "new_value" to "can_view", "visibility" to "public_on_the_web")),
+            StubDriveEvent("d03", vis, e("alice"), at(3), e("alice"), 2, docType = "folder", params = link("private", "people_with_link") + external),
+            StubDriveEvent("d04", "change_document_visibility_hierarchy_reconciled", e("alice"), at(3, 1), e("alice"), 3, params = link("private", "people_with_link")),
+            StubDriveEvent("d05", "change_document_visibility_hierarchy_reconciled", e("alice"), at(3, 1), e("bob"), 4, params = link("private", "people_with_link")),
+            StubDriveEvent("d06", "change_user_access", e("bob"), at(10), e("bob"), 5, docType = "spreadsheet", params = listOf(
+                "target_user" to DRIVE_OUTSIDE_PEOPLE[0], "old_value" to listOf("none"), "new_value" to listOf("can_edit"),
+                "visibility" to "shared_externally", "old_visibility" to "private", "visibility_change" to "external", "primary_event" to true,
+            )),
+            StubDriveEvent("d07", "change_user_access", e("bob"), at(9), e("bob"), 6, params = listOf(
+                "target_user" to DRIVE_OUTSIDE_PEOPLE[1], "old_value" to listOf("none"), "new_value" to listOf("can_view"),
+                "visibility" to "shared_externally", "old_visibility" to "private", "visibility_change" to "external", "primary_event" to true,
+            )),
+            StubDriveEvent("d08", "change_user_access", e("bob"), at(8), e("bob"), 7, params = listOf(
+                "target_user" to e("carol"), "old_value" to listOf("none"), "new_value" to listOf("can_edit"),
+                "visibility" to "shared_internally", "old_visibility" to "private", "visibility_change" to "none", "primary_event" to true,
+            )),
+            StubDriveEvent("d09", "publish_change", e("carol"), at(12), e("carol"), 8, params = listOf(
+                "old_publish_visibility" to "nobody", "new_publish_visibility" to "public_on_the_web", "old_value" to "none", "new_value" to "auto",
+            )),
+            StubDriveEvent("d10", vis, e("dave"), at(20), e("dave"), 9, params = link("private", "people_with_link") + external),
+            StubDriveEvent("d11", vis, e("dave"), at(19), e("dave"), 9, params = link("people_with_link", "private") + listOf("visibility_change" to "internal")),
+            StubDriveEvent("d12", "shared_drive_membership_change", ADMIN_EMAIL, at(8), DRIVE_CANARY_SHARED_DRIVE, 10, docType = "shared_drive", sharedDrive = true,
+                params = listOf("membership_change_type" to "add_to_shared_drive", "added_role" to "writer", "removed_role" to "none", "target_user" to DRIVE_OUTSIDE_PEOPLE[2])),
+            StubDriveEvent("d13", vis, e("alice"), at(6), DRIVE_CANARY_SHARED_DRIVE, 11, sharedDrive = true, params = link("private", "people_with_link") + external),
+            // Someone else's file: never counted (spec §2.3).
+            StubDriveEvent("d14", vis, e("alice"), at(7), "owner@other-company.example", 12, params = link("private", "people_with_link")),
+            // Outside every window: it must never be asked for.
+            StubDriveEvent("d15", vis, e("alice"), at(40), e("alice"), 13, params = link("private", "public_on_the_web") + external),
+        )
+    }
+
+    /** `scenario/next`: bob@ makes a file public now, once, for the second scan's briefing line. */
+    fun driveNext(now: Instant) = StubDriveEvent("d-next-bob", "change_document_visibility", e("bob"), now, e("bob"), 14,
+        params = listOf("old_value" to "private", "new_value" to "public_on_the_web", "visibility" to "public_on_the_web", "old_visibility" to "private", "visibility_change" to "external"))
+
+    /** `scenario/drive-flood`: bob@ sharing with carol@, file after file, internal and so never counted, older than the fixture's. */
+    fun driveFlood(day: LocalDate): List<StubDriveEvent> = (0 until DRIVE_FLOOD_EVENTS).map { i ->
+        StubDriveEvent("flood-$i", DRIVE_FLOOD_NAME, e("bob"), at(day, 15).minusSeconds(i.toLong()), e("bob"), 1000 + i, params = listOf(
+            "target_user" to e("carol"), "old_value" to listOf("none"), "new_value" to listOf("can_view"),
+            "visibility" to "shared_internally", "visibility_change" to "none", "primary_event" to true,
+        ))
+    }
 
     /**
      * Spec §10: each admin's `login_success` events in the last 30 days, as (days back, `login_challenge_method` values, sent as
@@ -333,6 +426,17 @@ object StubDomain {
         @Volatile var bandsRefused: Boolean = false
         /** `POST /__stub/scenario/dns-clean` and `dns-unknown`: what [FixtureDnsResolver] answers. */
         @Volatile var dns: DnsFixture = DnsFixture.GAPS
+        /** Google's `drive` log (Drive sharing spec §9), anchored as the admin log. */
+        val driveEvents: MutableList<StubDriveEvent> = java.util.concurrent.CopyOnWriteArrayList(driveEvents(adminLogDay))
+        /** `scenario/drive-refused`: every Drive log request answers 403 `forbidden`. */
+        @Volatile var driveRefused: Boolean = false
+        /** `scenario/drive-flood`: [DRIVE_FLOOD_NAME] serves 12 pages. */
+        @Volatile var driveFlood: Boolean = false
+        val driveFloodEvents: List<StubDriveEvent> by lazy { driveFlood(adminLogDay) }
+        /** `scenario/drive-silent`: every Drive name and every probe answers no events. */
+        @Volatile var driveSilent: Boolean = false
+        /** `scenario/drive-unknown-event`: Google answers 400 for [DRIVE_UNKNOWN_NAME]. */
+        @Volatile var driveUnknown: Boolean = false
         /** `POST /__stub/scenario/admin-log-refused`: every admin log request answers 403. */
         @Volatile var adminLogRefused: Boolean = false
         /** `POST /__stub/scenario/admin-log-flood`: `CHANGE_APPLICATION_SETTING` has six pages. */
@@ -390,7 +494,9 @@ object StubDomain {
             if (loginWarnings.none { it.qualifier == "w-next-alice" }) {
                 loginWarnings += StubLoginWarning("w-next-alice", "gov_attack_warning", "alice@$DOMAIN", now.truncatedTo(java.time.temporal.ChronoUnit.SECONDS))
             }
-            label = "second-scan: $GONE_ON_NEXT@$DOMAIN removed, a government-backed attack warning on alice@$DOMAIN"
+            // Drive sharing spec §9: a file bob@ makes public, new on the second scan. Once, as the warning.
+            if (driveEvents.none { it.qualifier == "d-next-bob" }) driveEvents += driveNext(now.truncatedTo(java.time.temporal.ChronoUnit.SECONDS))
+            label = "second-scan: $GONE_ON_NEXT@$DOMAIN removed, a government-backed attack warning on alice@$DOMAIN, a file made public by bob@$DOMAIN"
         }
 
         /** The pool Business Standard gives these seats, or Google's negative total. */

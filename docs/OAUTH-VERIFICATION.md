@@ -68,6 +68,17 @@ needs no scope. No new scope, no consent-screen change, so nothing is saved in t
 - **`admin.directory.user.readonly`**, add after its field list: "…and, for super admins only, whether a recovery email and
   phone are set (presence only, the values are never stored)".
 
+**Drive sharing, held for the next request (2026-11-21; the owner's decision of 2026-11-19 covers it).** Security's "Files
+shared outside your domain" reads the `drive` audit log under the already verified `admin.reports.audit.readonly` (spec
+`docs/superpowers/specs/2026-11-21-drive-sharing-design.md` §8). **No new scope, no Drive scope, no consent-screen change**, so
+nothing is saved in the console now; the feature ships off (`DRIVE_SHARING_ENABLED`). With the next scope request:
+
+- **`admin.reports.audit.readonly`**, add to the text above, after item (5): "(6) the `drive` log's sharing events (link sharing
+  changes, user sharing changes, publish to the web, shared drive membership), each requested by name for the last 30 days, to show
+  the administrator whose files were made public or shared outside the domain; only counts per file owner, outside domains and
+  dates are kept, never file names, identifiers or contents, and a few users' own Drive events are read to tell whether the edition
+  logs them."
+
 **Third submission (settings audit, three read scopes): drafted 2026-11-20, not submitted.** See "Third submission" below:
 scopes, texts, console steps, the first preview run, rolling back and the film.
 

@@ -14,10 +14,11 @@ import { useHashScroll } from "../hooks/useHashScroll";
 import {
   askedText,
   CHANGES_HEADING,
-  CHANGES_NONE,
   CHANGES_NONE_SEEN,
   CHANGES_NOTE,
   CHANGES_PARTIAL,
+  changesNone,
+  changesUnattributed,
   clientIdText,
   COL_APP,
   COL_ASKED,
@@ -33,10 +34,11 @@ import {
   removedText,
   REQUESTS_HEADING,
   REQUESTS_HOW_TO_ANSWER,
-  REQUESTS_NONE,
   REQUESTS_NONE_SEEN,
   REQUESTS_PARTIAL,
   REQUESTS_UNREAD,
+  requestsNone,
+  requestsUnattributed,
   TABLE_CHANGES,
   TABLE_REQUESTS,
   TOKEN_HEADING,
@@ -46,8 +48,8 @@ import {
   TOKEN_UNREAD,
   TOKEN_WAITING,
   tokenRefused,
-  unattributedText,
   UNNAMED_APP,
+  windowText,
 } from "../lib/tokenLog";
 
 const NAME_READS: readonly TokenNameRead[] = ["READ", "PARTIAL", "UNREAD", "NOT_READABLE"];
@@ -62,6 +64,7 @@ function shaped(v: unknown): TokenLogDto | null {
   return {
     state: d.state,
     windowStart: typeof d.windowStart === "string" ? d.windowStart : null,
+    windowEnd: typeof d.windowEnd === "string" ? d.windowEnd : null,
     requestsRead: nameRead(d.requestsRead),
     grantsRead: nameRead(d.grantsRead),
     revokesRead: nameRead(d.revokesRead),
@@ -69,6 +72,8 @@ function shaped(v: unknown): TokenLogDto | null {
     changed: Array.isArray(d.changed) ? d.changed : [],
     moreApps: count(d.moreApps),
     unattributed: count(d.unattributed),
+    unattributedRequests: count(d.unattributedRequests),
+    unattributedChanges: count(d.unattributedChanges),
     refusedReason: typeof d.refusedReason === "string" ? d.refusedReason : null,
   };
 }
@@ -134,13 +139,16 @@ function Body({ data }: { data: TokenLogDto }) {
     case "PARTIAL":
       return (
         <>
+          {windowText(data.windowStart, data.windowEnd) && (
+            <Typography component="p" variant="body2" sx={{ mb: 1.5 }}>
+              {windowText(data.windowStart, data.windowEnd)}
+            </Typography>
+          )}
           <Requests data={data} />
           <Changes data={data} />
-          {(data.moreApps > 0 || data.unattributed > 0) && (
+          {data.moreApps > 0 && (
             <Typography component="p" variant="caption" sx={{ display: "block", color: "text.secondary", mt: 1 }}>
-              {[data.moreApps > 0 ? moreAppsText(data.moreApps) : null, data.unattributed > 0 ? unattributedText(data.unattributed) : null]
-                .filter(Boolean)
-                .join(" ")}
+              {moreAppsText(data.moreApps)}
             </Typography>
           )}
         </>
@@ -193,9 +201,14 @@ function Requests({ data }: { data: TokenLogDto }) {
               {REQUESTS_PARTIAL}
             </Alert>
           )}
-          {data.requested.length === 0 ? (
+          {data.requested.length === 0 && data.unattributedRequests > 0 ? (
+            // Ruling 830 (review I1): requests Google logged without an app are never "Nobody asked".
+            <Alert severity="info" variant="outlined">
+              {requestsUnattributed(data.unattributedRequests, false)}
+            </Alert>
+          ) : data.requested.length === 0 ? (
             <Typography component="p" variant="body2">
-              {atLeast ? REQUESTS_NONE_SEEN : REQUESTS_NONE}
+              {atLeast ? REQUESTS_NONE_SEEN : requestsNone(data.windowStart, data.windowEnd)}
             </Typography>
           ) : (
             <TableContainer component={Paper} variant="outlined">
@@ -214,6 +227,11 @@ function Requests({ data }: { data: TokenLogDto }) {
                 </TableBody>
               </Table>
             </TableContainer>
+          )}
+          {data.requested.length > 0 && data.unattributedRequests > 0 && (
+            <Typography component="p" variant="caption" sx={{ display: "block", color: "text.secondary", mt: 1 }}>
+              {requestsUnattributed(data.unattributedRequests, true)}
+            </Typography>
           )}
           <Typography component="p" variant="caption" sx={{ display: "block", color: "text.secondary", mt: 1 }}>
             {REQUESTS_HOW_TO_ANSWER}
@@ -270,9 +288,13 @@ function Changes({ data }: { data: TokenLogDto }) {
               {CHANGES_PARTIAL}
             </Alert>
           )}
-          {data.changed.length === 0 ? (
+          {data.changed.length === 0 && data.unattributedChanges > 0 ? (
+            <Alert severity="info" variant="outlined">
+              {changesUnattributed(data.unattributedChanges, false)}
+            </Alert>
+          ) : data.changed.length === 0 ? (
             <Typography component="p" variant="body2">
-              {complete ? CHANGES_NONE : CHANGES_NONE_SEEN}
+              {complete ? changesNone(data.windowStart, data.windowEnd) : CHANGES_NONE_SEEN}
             </Typography>
           ) : (
             <TableContainer component={Paper} variant="outlined">
@@ -291,6 +313,11 @@ function Changes({ data }: { data: TokenLogDto }) {
                 </TableBody>
               </Table>
             </TableContainer>
+          )}
+          {data.changed.length > 0 && data.unattributedChanges > 0 && (
+            <Typography component="p" variant="caption" sx={{ display: "block", color: "text.secondary", mt: 1 }}>
+              {changesUnattributed(data.unattributedChanges, true)}
+            </Typography>
           )}
         </>
       )}

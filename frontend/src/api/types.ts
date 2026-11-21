@@ -1843,6 +1843,8 @@ export interface TokenRequestDto {
   people: number;
   requests: number;
   lastOn: string;
+  /** Some requests named nobody, so `people` is a floor (ruling 831). Absent from an older server: exact. */
+  peopleAtLeast?: boolean;
 }
 
 /** One app whose access was given or removed. `people` counts who gave access; removals have no people count (ruling 810). */
@@ -1854,12 +1856,16 @@ export interface TokenChangeDto {
   lastGivenOn: string | null;
   removals: number;
   lastRemovedOn: string | null;
+  /** Some grants named nobody, so `people` is a floor (ruling 831). */
+  peopleAtLeast?: boolean;
 }
 
 /** `GET /api/v1/scans/{id}/token-log` (api/dto/TokenLogDto.kt, token log spec §5). */
 export interface TokenLogDto {
   state: TokenLogState;
   windowStart: string | null;
+  /** The last day the read covers, the scan's day (ruling 833). */
+  windowEnd: string | null;
   requestsRead: TokenNameRead | null;
   grantsRead: TokenNameRead | null;
   revokesRead: TokenNameRead | null;
@@ -1867,5 +1873,8 @@ export interface TokenLogDto {
   changed: TokenChangeDto[];
   moreApps: number;
   unattributed: number;
+  /** Per part, events that named no app: above zero, the part never says "Nobody" (ruling 830). */
+  unattributedRequests: number;
+  unattributedChanges: number;
   refusedReason: string | null;
 }

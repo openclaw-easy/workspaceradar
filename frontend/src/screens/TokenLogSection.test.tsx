@@ -19,8 +19,8 @@ function change(over: Partial<TokenChangeDto> = {}): TokenChangeDto {
 
 function token(over: Partial<TokenLogDto> = {}): TokenLogDto {
   return {
-    state: "READ", windowStart: "2026-10-22", requestsRead: "READ", grantsRead: "READ", revokesRead: "READ", requested: [], changed: [],
-    moreApps: 0, unattributed: 0, refusedReason: null, ...over,
+    state: "READ", windowStart: "2026-10-22", windowEnd: "2026-11-21", requestsRead: "READ", grantsRead: "READ", revokesRead: "READ",
+    requested: [], changed: [], moreApps: 0, unattributed: 0, unattributedRequests: 0, unattributedChanges: 0, refusedReason: null, ...over,
   };
 }
 
@@ -34,8 +34,8 @@ async function show() {
   });
 }
 
-const REQUESTS_NONE = "Nobody asked for an app in the last 30 days, as far as Google's token log shows.";
-const CHANGES_NONE = "Nobody gave or removed access to an app in the last 30 days, as far as Google's token log shows.";
+const REQUESTS_NONE = "Nobody asked for an app from 22 October 2026 to 21 November 2026, as far as Google's token log shows.";
+const CHANGES_NONE = "Nobody gave or removed access to an app from 22 October 2026 to 21 November 2026, as far as Google's token log shows.";
 
 describe("TokenLogSection", () => {
   beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
@@ -49,14 +49,15 @@ describe("TokenLogSection", () => {
     expect(section).toHaveAttribute("id", "app-requests");
     expect(
       screen.getByText(
-        "From Google's token log, the last 30 days: apps people in your domain asked to use, and apps people gave or removed access to. Radar never sees who asked, and changes no app access.",
+        "From Google's token log, the 30 days before this scan: apps people in your domain asked to use, and apps people gave or removed access to. Radar never keeps or shows who asked, and changes no app access.",
       ),
     ).toBeVisible();
   });
 
-  it("READ with nothing says nobody for each part, with how to answer and what the log cannot show", async () => {
+  it("READ with nothing says nobody for each part, dated by the read's window, with how to answer and what the log cannot show", async () => {
     route(() => json(200, token()));
     await show();
+    expect(screen.getByText("From 22 October 2026 to 21 November 2026, the day of this scan.")).toBeVisible();
     expect(screen.getByText(REQUESTS_NONE)).toBeVisible();
     expect(screen.getByText(CHANGES_NONE)).toBeVisible();
     expect(screen.queryByRole("table")).toBeNull();
@@ -94,7 +95,7 @@ describe("TokenLogSection", () => {
     expect(changes.getAllByText("On 15 November 2026").length).toBeGreaterThan(0);
     expect(changes.getAllByText("2 people, last on 1 November 2026").length).toBeGreaterThan(0);
     expect(changes.getAllByText("3 times, last on 12 November 2026").length).toBeGreaterThan(0);
-    expect(screen.getByText("2 more apps are not shown. 1 more event in the log named no app.")).toBeVisible();
+    expect(screen.getByText("2 more apps are not shown.")).toBeVisible();
     expect(screen.queryByText(REQUESTS_NONE)).toBeNull();
     expect(document.body.textContent).not.toMatch(/@/);
   });
@@ -134,17 +135,52 @@ describe("TokenLogSection", () => {
     expect(screen.queryByText(REQUESTS_NONE)).toBeNull();
   });
 
-  it("REFUSED names Google's answer, UNREAD and unknown states claim nothing, WAITING waits, OFF renders nothing", async () => {
+  it("REFUSED names Google's answer and never says nobody", async () => {
     route(() => json(200, token({ state: "REFUSED", refusedReason: "403 forbidden" })));
     await show();
     expect(screen.getByText(/^Google did not return its token log for your domain \(Google's answer: 403 forbidden\)\./)).toBeVisible();
     expect(screen.queryByText(REQUESTS_NONE)).toBeNull();
   });
 
-  it("UNREAD and an unknown state say nothing could be read", async () => {
+  it("UNREAD says nothing could be read", async () => {
+    route(() => json(200, token({ state: "UNREAD", requestsRead: null, grantsRead: null, revokesRead: null })));
+    await show();
+    expect(screen.getByText(/^Google's token log could not be read on this scan/)).toBeVisible();
+    expect(screen.queryByText(REQUESTS_NONE)).toBeNull();
+  });
+
+  it("an unknown state says nothing could be read", async () => {
     route(() => json(200, token({ state: "SOMETHING_NEW" as TokenLogDto["state"] })));
     await show();
     expect(screen.getByText(/^Google's token log could not be read on this scan/)).toBeVisible();
+  });
+
+  it("ruling 830 (review I1): every part read in full but events that named no app is never 'Nobody'", async () => {
+    route(() => json(200, token({ unattributed: 5, unattributedRequests: 3, unattributedChanges: 2 })));
+    await show();
+    expect(screen.queryByText(REQUESTS_NONE)).toBeNull();
+    expect(screen.queryByText(CHANGES_NONE)).toBeNull();
+    expect(screen.getByText("Google's token log has 3 requests that named no app, so Radar cannot say which apps were asked for.")).toBeVisible();
+    expect(screen.getByText("Google's token log has 2 changes of access that named no app, so Radar cannot say which apps they were.")).toBeVisible();
+  });
+
+  it("ruling 830: rows and events that named no app say both", async () => {
+    route(() => json(200, token({ requested: [req()], unattributedRequests: 1, changed: [change({ removals: 1, lastRemovedOn: "2026-11-15" })], unattributedChanges: 1 })));
+    await show();
+    expect(screen.getByText("Google's token log also has 1 request that named no app.")).toBeVisible();
+    expect(screen.getByText("Google's token log also has 1 change of access that named no app.")).toBeVisible();
+  });
+
+  it("ruling 831 (review M3): some requests or grants that named nobody make the people count 'at least'", async () => {
+    route(() =>
+      json(200, token({
+        requested: [req({ people: 1, requests: 3, peopleAtLeast: true })],
+        changed: [change({ name: "Zoom", people: 2, grants: 4, lastGivenOn: "2026-11-01", peopleAtLeast: true })],
+      })),
+    );
+    await show();
+    expect(screen.getAllByText("at least 1 person (3 requests)").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("at least 2 people, last on 1 November 2026").length).toBeGreaterThan(0);
   });
 
   it("WAITING says the scan is running", async () => {
@@ -153,7 +189,7 @@ describe("TokenLogSection", () => {
     expect(screen.getByText("The scan is still running. App requests appear when it finishes.")).toBeVisible();
   });
 
-  it("OFF and an answer of the wrong shape render nothing; a failed load says so, never none", async () => {
+  it("OFF renders nothing", async () => {
     route(() => json(200, { state: "OFF" }));
     await show();
     expect(screen.queryByRole("region")).toBeNull();

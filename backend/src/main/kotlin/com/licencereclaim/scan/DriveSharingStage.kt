@@ -77,7 +77,7 @@ class DriveSharingStage(
         val events = listing.events.filter { it.name in readNames || it.name in partialNames }
         val aggregate = if (fetched) DriveAggregator.owners(events, seatIndex, own) else null
         val ownersSeen = events.filter { !it.ownerIsSharedDrive }.mapNotNull { it.owner }.toSet()
-        val coverage = seatsBySku.keys.associateWith { sku ->
+        val allCoverage = seatsBySku.keys.associateWith { sku ->
             when {
                 !fetched -> SkuCoverage.UNREAD
                 sku in loggedSkus(ownersSeen) -> SkuCoverage.LOGGED
@@ -93,6 +93,10 @@ class DriveSharingStage(
                 }
             }
         }
+        // Final review 10 (ruling 753): the coverage column keeps 40 SKUs; the seats of the rest, and of no licence, are counted.
+        val coverage = allCoverage.toSortedMap().entries.take(DriveSharingRepository.MAX_COVERAGE_SKUS).associate { it.key to it.value }
+        val licencedSkus = roster.licences.groupBy({ it.userId }, { it.skuId })
+        val uncoveredSeats = roster.users.count { u -> licencedSkus[u.id].orEmpty().let { skus -> skus.isEmpty() || skus.any { it !in coverage } } }
         val notCovered = coverage.filterValues { it == SkuCoverage.SILENT || it == SkuCoverage.UNREAD }.keys.sorted()
         val (keys, complete) = if (aggregate != null) DriveAggregator.boundary(aggregate.counted, windowEnd) else emptyList<String>() to true
         val news = if (aggregate != null) {
@@ -111,7 +115,7 @@ class DriveSharingStage(
             unread = listing.names(DriveNameRead.UNREAD) + (DriveLogEvents.NAMES - listing.readByName.keys),
             notReadable = listing.names(DriveNameRead.NOT_READABLE),
             eventsSeen = events.size, outsideOwnerEvents = aggregate?.outsideOwnerEvents ?: 0,
-            coverage = coverage, news = news, boundaryKeys = keys, boundaryComplete = complete,
+            coverage = coverage, news = news, boundaryKeys = keys, boundaryComplete = complete, uncoveredSeats = uncoveredSeats,
         )
         repo.save(tenant.id, job.id, record, aggregate?.rows.orEmpty())
         logRead(tenant, job, record, listing, aggregate?.counted?.groupingBy { it.event.name }?.eachCount().orEmpty(), aggregate?.rows?.size ?: 0)

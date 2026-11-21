@@ -88,6 +88,28 @@ describe("DriveSharingSection", () => {
     ).toBeVisible();
   });
 
+  it("READ with nothing but accounts on no licence Radar could check: never 'No files', says how many, no green border (ruling 753)", async () => {
+    const tone = () => screen.getByRole("region", { name: "Files shared outside your domain" }).getAttribute("data-tone");
+    route(() => json(200, drive({ uncoveredAccounts: 1 })));
+    const one = await show();
+    expect(screen.queryByText(NOTHING)).toBeNull();
+    expect(screen.getByText(/^Google's Drive log, as far as Radar could read it, shows no file made public/)).toBeVisible();
+    expect(
+      screen.getByText(
+        "1 account could not be checked on this scan, since it holds no licence Radar could check: files it owns may have been shared without Radar seeing it.",
+      ),
+    ).toBeVisible();
+    expect(tone()).toBe("divider");
+    one.unmount();
+    route(() => json(200, drive({ uncoveredAccounts: 3 })));
+    await show();
+    expect(
+      screen.getByText(
+        "3 accounts could not be checked on this scan, since they hold no licence Radar could check: files they own may have been shared without Radar seeing it.",
+      ),
+    ).toBeVisible();
+  });
+
   it("says 'none seen' for an edition nobody used Drive on, with that reason, and still says none for a full read", async () => {
     route(() => json(200, drive({ noSignal: ["Business Starter", "Business Plus"] })));
     await show();

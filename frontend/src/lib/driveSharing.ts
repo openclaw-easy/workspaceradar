@@ -65,6 +65,13 @@ export function driveUnchecked(skus: readonly string[]): string {
   return `Accounts on ${andList(skus)} could not be checked on this scan: files they own may have been shared without ${NAME} seeing it.`;
 }
 
+/** Ruling 753: accounts on no licence Radar could check against the log, the backend's words (`AskText.driveUncoveredAccounts`). */
+export function driveUncoveredAccounts(n: number): string {
+  return n === 1
+    ? `1 account could not be checked on this scan, since it holds no licence ${NAME} could check: files it owns may have been shared without ${NAME} seeing it.`
+    : `${n} accounts could not be checked on this scan, since they hold no licence ${NAME} could check: files they own may have been shared without ${NAME} seeing it.`;
+}
+
 /** Spec §3.4, ruling 725: "none seen" with its reason, the backend's words (`AskText.driveNoSignal`). */
 export function driveNoSignal(skus: readonly string[]): string {
   return `None seen for accounts on ${andList(skus)}: nobody on them used Drive in the last 30 days.`;

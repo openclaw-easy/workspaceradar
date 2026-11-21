@@ -90,6 +90,10 @@ class DriveSharingControllerTest : DriveOnTestBase() {
         assertThat(partial["unreadCoverage"].map { it.asText() }).containsExactly(names[FixtureDomain.SKU_PLUS] ?: FixtureDomain.SKU_PLUS)
         assertThat(partial["noSignal"].map { it.asText() }).containsExactly(names[FixtureDomain.SKU_FRONTLINE] ?: FixtureDomain.SKU_FRONTLINE)
         assertThat(partial["rows"]).hasSize(1)
+        assertThat(partial["uncoveredAccounts"].asInt()).isEqualTo(0)
+        // Final review 10: accounts no coverage entry speaks for are counted for the screen.
+        jdbc.sql("update drive_sharing_scan set uncovered_seats = 2 where scan_job_id = ?").param(j).update()
+        assertThat(get(t, j)["uncoveredAccounts"].asInt()).isEqualTo(2)
 
         seedDrive(t, j, fetched = false, read = emptySet(), reason = "REFUSED:HTTP_403:forbidden")
         val refused = get(t, j)
@@ -120,7 +124,7 @@ class DriveSharingControllerTest : DriveOnTestBase() {
         mockMvc.get("/api/v1/scans/$j/drive-sharing") { signedIn(other.id) }.andExpect { status { isNotFound() } }
         mockMvc.get("/api/v1/scans/$j/drive-sharing").andExpect { status { isUnauthorized() } }
         assertThat(DriveSharingDto::class.memberProperties.map { it.name }).containsExactlyInAnyOrder(
-            "state", "windowStart", "rows", "partialKinds", "notCovered", "unreadCoverage", "noSignal", "refusedReason", "settingsDriveOpen",
+            "state", "windowStart", "rows", "partialKinds", "notCovered", "unreadCoverage", "noSignal", "uncoveredAccounts", "refusedReason", "settingsDriveOpen",
         )
         assertThat(DriveOwnerDto::class.memberProperties.map { it.name }).containsExactlyInAnyOrder(
             "kind", "seatId", "email", "publicFiles", "publishedFiles", "linkFiles", "outsideFiles", "viaFolder", "folders", "restrictedAgain",

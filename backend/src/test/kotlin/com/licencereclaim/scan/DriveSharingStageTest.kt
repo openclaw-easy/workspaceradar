@@ -96,9 +96,9 @@ class DriveSharingStageTest : ApiTestBase() {
         fun use(active: Map<UUID, Instant>) = DriveUse(active, users.keys.map(::seat).toSet())
     }
 
-    private fun domain(tag: String, bySku: Map<String, List<String>>): Domain {
+    private fun domain(tag: String, bySku: Map<String, List<String>>, unlicensed: List<String> = emptyList()): Domain {
         val t = tenants.create("C-ds-$tag", "$tag.test")
-        val users = bySku.values.flatten().associateWith { user(it, "$tag.test") }
+        val users = (bySku.values.flatten() + unlicensed).associateWith { user(it, "$tag.test") }
         seats.upsertAll(t.id, users.values.toList())
         val licences = bySku.flatMap { (sku, locals) -> locals.map { LicenceAssignment(users.getValue(it).id, "Google-Apps", sku, sku) } }
         return Domain(t, users, Roster(users.values.toList(), licences))
@@ -130,6 +130,24 @@ class DriveSharingStageTest : ApiTestBase() {
         assertThat(scan.news.firstLook).isTrue()
         assertThat(scan.news.link).isEqualTo(1)
         assertThat(repo.owners(d.tenant.id, job.id).single().let { it.kind to it.seatId }).isEqualTo(DriveOwnerKind.SEAT to d.seat("a1"))
+    }
+
+    @Test
+    fun `accounts on no licence, or on a SKU past the coverage cap, are counted as not covered, never dropped (final review 10)`() {
+        val d = domain("nosku", mapOf(skuA to listOf("a1")), unlicensed = listOf("u1", "u2"))
+        val job = jobs.create(d.tenant.id, 90)
+        stage().run(d.tenant, job, DriveOnly(events = listOf(link("a1@nosku.test", now.minus(Duration.ofDays(2))))), d.roster, d.use(emptyMap()))
+        val scan = repo.scan(d.tenant.id, job.id)!!
+        assertThat(scan.coverage).containsExactlyEntriesOf(mapOf(skuA to SkuCoverage.LOGGED))
+        assertThat(scan.uncoveredSeats).isEqualTo(2)
+
+        val many = (1..42).associate { "sku-%02d".format(it) to listOf("m$it") }
+        val m = domain("manysku", many)
+        val job2 = jobs.create(m.tenant.id, 90)
+        stage().run(m.tenant, job2, DriveOnly(), m.roster, m.use(emptyMap()))
+        val scan2 = repo.scan(m.tenant.id, job2.id)!!
+        assertThat(scan2.coverage).hasSize(DriveSharingRepository.MAX_COVERAGE_SKUS).doesNotContainKeys("sku-41", "sku-42")
+        assertThat(scan2.uncoveredSeats).describedAs("the seats of the two SKUs past the cap").isEqualTo(2)
     }
 
     @Test

@@ -878,6 +878,8 @@ export interface DriveSharingDto {
   unreadCoverage: string[];
   /** SKUs nobody on whom used Drive in the window (NO_SIGNAL): "none seen", with that reason (ruling 725). Absent reads as none. */
   noSignal?: string[];
+  /** Accounts on no licence the coverage names (none, or a SKU past the 40 kept): never "none" while above zero (ruling 753). Absent reads as 0. */
+  uncoveredAccounts?: number;
   refusedReason: string | null;
   /** An open `SETTING_DRIVE_PUBLIC_LINKS` finding, sent only with the security reads on. */
   settingsDriveOpen: boolean;

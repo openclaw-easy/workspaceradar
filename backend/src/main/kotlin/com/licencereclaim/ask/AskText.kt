@@ -424,6 +424,12 @@ object AskText {
             "Files they own may have been shared without $agent seeing it."
     fun driveUnchecked(skus: String, agent: String) =
         "Accounts on $skus could not be checked on this scan: files they own may have been shared without $agent seeing it."
+    /** Final review 10 (ruling 753): accounts on no licence the coverage names (none, or one past the 40 kept). */
+    fun driveUncoveredAccounts(n: Int, agent: String) = if (n == 1) {
+        "1 account could not be checked on this scan, since it holds no licence $agent could check: files it owns may have been shared without $agent seeing it."
+    } else {
+        "$n accounts could not be checked on this scan, since they hold no licence $agent could check: files they own may have been shared without $agent seeing it."
+    }
     fun driveRefused(reason: String?, agent: String) =
         "Google did not return its Drive log for your domain${reason?.let { " (Google's answer: $it)" } ?: ""}. Your edition may not include it, " +
             "or the connected admin may not be allowed to see Drive reports. $agent cannot say whether files were shared."

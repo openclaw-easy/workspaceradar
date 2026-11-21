@@ -11,7 +11,8 @@ import java.util.UUID
  * [windowStart]: the first day the read covers, in the tenant's zone. [partialKinds]: what a PARTIAL read could not finish, in words.
  * [notCovered]: names of SKUs whose accounts' own files the log shows nothing of (SILENT); [unreadCoverage]: SKUs that could not be
  * checked (UNREAD); [noSignal]: SKUs nobody on whom used Drive in the window (NO_SIGNAL), whose "none seen" has that reason (spec
- * §3.4). [refusedReason]: Google's status and reason code, never its message. [settingsDriveOpen]: an open
+ * §3.4). [uncoveredAccounts]: accounts on no licence the coverage names, so no "none" (ruling 753). [refusedReason]: Google's
+ * status and reason code, never its message. [settingsDriveOpen]: an open
  * `SETTING_DRIVE_PUBLIC_LINKS` finding, shown only with the security reads on.
  */
 data class DriveSharingDto(
@@ -22,6 +23,7 @@ data class DriveSharingDto(
     val notCovered: List<String> = emptyList(),
     val unreadCoverage: List<String> = emptyList(),
     val noSignal: List<String> = emptyList(),
+    val uncoveredAccounts: Int = 0,
     val refusedReason: String? = null,
     val settingsDriveOpen: Boolean = false,
 )

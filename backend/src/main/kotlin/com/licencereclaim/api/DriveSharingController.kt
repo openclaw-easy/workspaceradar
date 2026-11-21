@@ -83,6 +83,7 @@ class DriveSharingController(
                 notCovered = if (read) DriveSharingView.notCovered(scan, skuNames) else emptyList(),
                 unreadCoverage = if (read) DriveSharingView.unchecked(scan, skuNames) else emptyList(),
                 noSignal = if (read) DriveSharingView.noSignal(scan, skuNames) else emptyList(),
+                uncoveredAccounts = if (read) DriveSharingView.uncovered(scan) else 0,
                 refusedReason = if (state == DriveSharingState.REFUSED) DriveSharingView.refusedReason(scan) else null,
                 settingsDriveOpen = settingsOpen,
             ),

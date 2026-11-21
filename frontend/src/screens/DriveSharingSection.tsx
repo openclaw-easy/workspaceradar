@@ -54,6 +54,7 @@ import {
   drivePartial,
   driveRefused,
   driveUnchecked,
+  driveUncoveredAccounts,
   fileDomainsText,
   hasOpenFiles,
   NEW_TAB,
@@ -81,6 +82,7 @@ function shaped(v: unknown): DriveSharingDto | null {
     notCovered: Array.isArray(d.notCovered) ? d.notCovered : [],
     unreadCoverage: Array.isArray(d.unreadCoverage) ? d.unreadCoverage : [],
     noSignal: Array.isArray(d.noSignal) ? d.noSignal : [],
+    uncoveredAccounts: typeof d.uncoveredAccounts === "number" && d.uncoveredAccounts > 0 ? d.uncoveredAccounts : 0,
     refusedReason: typeof d.refusedReason === "string" ? d.refusedReason : null,
     settingsDriveOpen: d.settingsDriveOpen === true,
   };
@@ -119,7 +121,7 @@ export default function DriveSharingSection({ jobId, scanStatus = null }: { jobI
       ? "error"
       : rows.length > 0
         ? "warning"
-        : data.state === "READ" && data.notCovered.length === 0 && data.unreadCoverage.length === 0
+        : data.state === "READ" && data.notCovered.length === 0 && data.unreadCoverage.length === 0 && !data.uncoveredAccounts
           ? "success"
           : "divider";
 
@@ -201,7 +203,8 @@ function Body({ data }: { data: DriveSharingDto }) {
 
 function Read({ data }: { data: DriveSharingDto }) {
   const atLeast = data.state === "PARTIAL";
-  const complete = !atLeast && data.notCovered.length === 0 && data.unreadCoverage.length === 0;
+  const uncovered = data.uncoveredAccounts ?? 0;
+  const complete = !atLeast && data.notCovered.length === 0 && data.unreadCoverage.length === 0 && uncovered === 0;
   return (
     <>
       {atLeast && (
@@ -217,6 +220,11 @@ function Read({ data }: { data: DriveSharingDto }) {
       {data.unreadCoverage.length > 0 && (
         <Alert severity="info" variant="outlined" sx={{ mb: 1.5 }}>
           {driveUnchecked(data.unreadCoverage)}
+        </Alert>
+      )}
+      {uncovered > 0 && (
+        <Alert severity="info" variant="outlined" sx={{ mb: 1.5 }}>
+          {driveUncoveredAccounts(uncovered)}
         </Alert>
       )}
       {(data.noSignal ?? []).length > 0 && (

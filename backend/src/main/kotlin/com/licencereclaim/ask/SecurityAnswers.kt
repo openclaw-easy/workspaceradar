@@ -90,7 +90,8 @@ object SecurityAnswers {
         val silent = com.licencereclaim.drive.DriveSharingView.notCovered(scan, i.skuNames)
         val unchecked = com.licencereclaim.drive.DriveSharingView.unchecked(scan, i.skuNames)
         val noSignal = com.licencereclaim.drive.DriveSharingView.noSignal(scan, i.skuNames)
-        val partial = cut || silent.isNotEmpty() || unchecked.isNotEmpty()
+        val uncovered = com.licencereclaim.drive.DriveSharingView.uncovered(scan)
+        val partial = cut || silent.isNotEmpty() || unchecked.isNotEmpty() || uncovered > 0
         val least = if (cut) "at least " else ""
         val rows = com.licencereclaim.drive.DriveSharingView.ordered(i.rows, i.emails)
         val seats = rows.mapNotNull { it.seatId }.toSet()
@@ -107,6 +108,7 @@ object SecurityAnswers {
             if (cut) AskText.drivePartial(s.agent, com.licencereclaim.drive.DriveSharingView.partialKinds(scan)) else null,
             silent.takeIf { it.isNotEmpty() }?.let { AskText.driveNotCovered(skus(it), s.agent) },
             unchecked.takeIf { it.isNotEmpty() }?.let { AskText.driveUnchecked(skus(it), s.agent) },
+            uncovered.takeIf { it > 0 }?.let { AskText.driveUncoveredAccounts(it, s.agent) },
             noSignal.takeIf { it.isNotEmpty() }?.let { AskText.driveNoSignal(skus(it)) },
             AskText.driveHistory(scan.windowStart.atZone(s.zone).toLocalDate()),
         )

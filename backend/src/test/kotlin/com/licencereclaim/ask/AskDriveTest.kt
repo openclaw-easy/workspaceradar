@@ -79,6 +79,18 @@ class AskDriveTest {
     }
 
     @Test
+    fun `accounts on no licence Radar could check make it PARTIAL, never none, and say how many (final review 10)`() {
+        val one = answer(scan().copy(uncoveredSeats = 1))
+        assertThat(one.state).isEqualTo(AskState.PARTIAL)
+        assertThat(one.sentence).isEqualTo("Google's Drive log, as far as Radar could read it, shows no file made public or shared outside the domain in the last 30 days.")
+        assertThat(one.notes).contains("1 account could not be checked on this scan, since it holds no licence Radar could check: files it owns may have been shared without Radar seeing it.")
+        val many = answer(scan().copy(uncoveredSeats = 3), listOf(row(DriveOwnerKind.SEAT, alice, public = 1)))
+        assertThat(many.state).isEqualTo(AskState.PARTIAL)
+        assertThat(many.sentence).startsWith("At least 1 person")
+        assertThat(many.notes).contains("3 accounts could not be checked on this scan, since they hold no licence Radar could check: files they own may have been shared without Radar seeing it.")
+    }
+
+    @Test
     fun `a read cut short or a SKU not covered is PARTIAL, at least, with Security's sentence, and never none`() {
         val cut = answer(scan(partial = setOf(DriveLogEvents.USER_ACCESS, DriveLogEvents.VISIBILITY_HR)), listOf(row(DriveOwnerKind.SEAT, alice, link = 2)))
         assertThat(cut.state).isEqualTo(AskState.PARTIAL)

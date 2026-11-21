@@ -97,6 +97,11 @@ data class DriveSharingScanRecord(
     val news: DriveNews,
     val boundaryKeys: List<String>,
     val boundaryComplete: Boolean,
+    /**
+     * Final review 10 (ruling 753): roster accounts no [coverage] entry speaks for, on no licence or on a SKU past
+     * [DriveSharingRepository.MAX_COVERAGE_SKUS]. Above zero, no tenant-wide "none" is claimed.
+     */
+    val uncoveredSeats: Int = 0,
 )
 
 /**
@@ -125,14 +130,16 @@ class DriveSharingRepository(private val jdbc: JdbcClient, private val jdbcTempl
         jdbc.sql(
             """insert into drive_sharing_scan (scan_job_id, tenant_id, fetched, unavailable_reason, window_start, window_end, read_events,
                                                partial_events, unread_events, not_readable_events, events_seen, outside_owner_events,
-                                               coverage, news, boundary_keys, boundary_complete)
-               values (?, ?, ?, ?, ?, ?, ?::text[], ?::text[], ?::text[], ?::text[], ?, ?, ?::jsonb, ?::jsonb, ?::text[], ?)""",
+                                               coverage, news, boundary_keys, boundary_complete, uncovered_seats)
+               values (?, ?, ?, ?, ?, ?, ?::text[], ?::text[], ?::text[], ?::text[], ?, ?, ?::jsonb, ?::jsonb, ?::text[], ?, ?)""",
         ).params(
             jobId, tenantId, scan.fetched, scan.unavailableReason?.take(MAX_REASON), Timestamp.from(scan.windowStart), Timestamp.from(scan.windowEnd),
             scan.read.sorted().toTypedArray(), scan.partial.sorted().toTypedArray(), scan.unread.sorted().toTypedArray(), scan.notReadable.sorted().toTypedArray(),
             scan.eventsSeen.coerceAtLeast(0), scan.outsideOwnerEvents.coerceAtLeast(0),
             mapper.writeValueAsString(coverageJson(scan.coverage)), mapper.writeValueAsString(newsJson(scan.news)),
             (if (keysKept) keys else emptyList()).toTypedArray(), scan.boundaryComplete && keysKept,
+            // A SKU the cap drops would be dropped silently: the stage caps first and counts its seats (ruling 753).
+            scan.uncoveredSeats.coerceAtLeast(0),
         ).update()
         // One row per owner key: a duplicate key would break the unique constraint, so the first is kept.
         val rows = owners.distinctBy { it.kind to it.seatId }
@@ -241,6 +248,7 @@ class DriveSharingRepository(private val jdbc: JdbcClient, private val jdbcTempl
         notReadable = texts(rs, "not_readable_events"), eventsSeen = rs.getInt("events_seen"), outsideOwnerEvents = rs.getInt("outside_owner_events"),
         coverage = coverageOf(mapper.readTree(rs.getString("coverage"))), news = newsOf(mapper.readTree(rs.getString("news"))),
         boundaryKeys = texts(rs, "boundary_keys").sorted(), boundaryComplete = rs.getBoolean("boundary_complete"),
+        uncoveredSeats = rs.getInt("uncovered_seats"),
     )
 
     /** A row's open dates as stored: both or neither, the earlier first. */
@@ -265,7 +273,7 @@ class DriveSharingRepository(private val jdbc: JdbcClient, private val jdbcTempl
         const val DRIVE_ACTIVE_KEY = "drive:timestamp_last_active_usage"
         private const val SELECT_SCAN = """select scan_job_id, fetched, unavailable_reason, window_start, window_end, read_events, partial_events,
                                                   unread_events, not_readable_events, events_seen, outside_owner_events, coverage::text as coverage,
-                                                  news::text as news, boundary_keys, boundary_complete from drive_sharing_scan"""
+                                                  news::text as news, boundary_keys, boundary_complete, uncovered_seats from drive_sharing_scan"""
 
         /** The two tables, children first: what [ScanResultRepository.deleteResults] clears for a failed scan (spec §4.5). */
         val TABLES = listOf("drive_sharing_owner", "drive_sharing_scan")

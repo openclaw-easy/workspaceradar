@@ -51,7 +51,8 @@ class BriefingDriveTest {
     @Test
     fun `the part sits between FLAGGED and PROPOSE, only with something to say, and is the template's alone`() {
         assertThat(BriefingPart.entries.indexOf(BriefingPart.DRIVE_SHARING)).isEqualTo(BriefingPart.entries.indexOf(BriefingPart.FLAGGED) + 1)
-        assertThat(BriefingPart.entries.indexOf(BriefingPart.PROPOSE)).isEqualTo(BriefingPart.entries.indexOf(BriefingPart.DRIVE_SHARING) + 1)
+        // Alert center spec §5.2: Google's alerts sit between it and PROPOSE.
+        assertThat(BriefingPart.entries.indexOf(BriefingPart.PROPOSE)).isEqualTo(BriefingPart.entries.indexOf(BriefingPart.DRIVE_SHARING) + 2)
         val f = BriefingFixtures.everything().copy(flagged = BriefingFlagged(spam = 1), drive = all)
         assertThat(f.parts()).containsSubsequence(BriefingPart.FLAGGED, BriefingPart.DRIVE_SHARING, BriefingPart.PROPOSE)
         assertThat(BriefingFixtures.everything().copy(drive = BriefingDrive(since = since, incomplete = true, unreadWhole = true)).parts()).doesNotContain(BriefingPart.DRIVE_SHARING)

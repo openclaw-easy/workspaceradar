@@ -56,6 +56,8 @@ class BriefingComposer(
     private val contexts: ProposalContexts,
     private val adminLogs: AdminLogReader,
     private val drive: DriveBriefingReader,
+    /** Alert center spec §5.2. Null: not wired (a test); then no alert part. */
+    private val alertCenter: AlertCenterBriefingReader? = null,
     private val clock: Clock = Clock.systemUTC(),
     private val gates: com.licencereclaim.config.FeatureGates = com.licencereclaim.config.FeatureGates(props),
 ) {
@@ -225,7 +227,17 @@ class BriefingComposer(
             // Ruling 459: the one sample nobody asked for carries no account warning.
             flagged = if (sample) BriefingFlagged.NONE else flaggedFacts(tenant, job),
             drive = driveFacts(tenant, job),
+            // Ruling 911: the sample nobody asked for carries no alert line.
+            alerts = if (sample) BriefingAlerts.NONE else alertFacts(tenant, job),
         )
+    }
+
+    /** Alert center spec §5.2: optional as the admin log is (ruling 271); a failure reading it leaves the part out. */
+    private fun alertFacts(tenant: Tenant, job: ScanJob): BriefingAlerts = try {
+        alertCenter?.facts(tenant, job) ?: BriefingAlerts.NONE
+    } catch (e: Exception) {
+        log.warn("alert center briefing facts could not be read for tenant {}: {}", tenant.id, e.javaClass.name)
+        BriefingAlerts.NONE
     }
 
     /** Drive sharing spec §6.3: optional as the admin log is (ruling 271); a failure reading it leaves the part out. */

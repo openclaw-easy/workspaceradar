@@ -60,6 +60,8 @@ class HttpGoogleWorkspaceClient(
      * unread (`TIME_BUDGET`) without a request. Null (a scan's read): no limit beyond the retries.
      */
     private val adminLogBudget: java.time.Duration? = null,
+    /** The Alert Center host (alert center spec 2026-11-21 §2); a parameter so tests can point it elsewhere. */
+    private val alertCenterBaseUrl: String = DEFAULT_ALERT_CENTER_BASE_URL,
 ) : GoogleWorkspaceClient {
     private val log = LoggerFactory.getLogger(HttpGoogleWorkspaceClient::class.java)
 
@@ -1454,11 +1456,81 @@ class HttpGoogleWorkspaceClient(
     }
 
     /**
+     * Alert center spec (2026-11-21) §2: Google's alerts created in the 30 days from [start], newest first, through `alerts.list`
+     * only (ruling 902): `GET /v1beta1/alerts` with the spec's filter, order and mask, at most [AlertCenterRead.MAX_PAGES] pages
+     * and no request started past [budget]. No `customerId`: Google infers it from the caller (ruling 905). Every recorded body is
+     * rebuilt first ([AlertCenterEvidence.rebuild]), so no alert's `data` or assignee reaches the evidence. Failures: ruling 906.
+     */
+    override fun getAlerts(start: Instant, budget: Duration): AlertListing {
+        val deadline = now().plus(budget)
+        val filter = "createTime >= \"${start.truncatedTo(ChronoUnit.SECONDS)}\""
+        val alerts = mutableListOf<GoogleAlert>()
+        val tokens = HashSet<String>()
+        var pageToken: String? = null
+        var pages = 0
+        var deleted = 0
+        fun cut(reason: String) = AlertListing(if (pages > 0) AlertRead.PARTIAL else AlertRead.UNREAD, reason, alerts.distinctBy { it.alertId }, pages, deletedSkipped = deleted)
+        while (true) {
+            if (pages >= AlertCenterRead.MAX_PAGES) return cut(AlertCenterRead.PAGE_CAP)
+            if (spent(deadline)) return cut(AlertCenterRead.TIME_BUDGET)
+            val url = buildString {
+                append("$alertCenterBaseUrl/v1beta1/alerts?pageSize=${AlertCenterRead.PAGE_SIZE}")
+                append("&filter=${queryValue(filter)}&orderBy=${queryValue(ALERT_ORDER)}&fields=${queryValue(AlertCenterRead.FIELDS)}")
+                if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
+            }
+            val requestParams = requestParamsOf("pageSize" to AlertCenterRead.PAGE_SIZE, "filter" to filter, "orderBy" to ALERT_ORDER, "pageToken" to pageToken)
+            val page = try {
+                fetchLogPage("alerts.list", requestParams, url, deadline, "alertcenter", AlertCenterEvidence::rebuild)
+            } catch (e: LogBudgetSpent) {
+                return cut(AlertCenterRead.TIME_BUDGET)
+            } catch (e: RetryableGoogleException) {
+                return cut(if (spent(deadline)) AlertCenterRead.TIME_BUDGET else AlertCenterRead.TRANSIENT_ERROR)
+            } catch (e: PermanentGoogleException) {
+                return cut(AlertCenterRead.UNREADABLE_RESPONSE)
+            }
+            when (page) {
+                is LogPage.Failed -> {
+                    val scope = page.status == 401 || (page.status == 403 && page.reasons.any { it in SCOPE_REASONS })
+                    val disabled = page.status == 403 && page.reasons.any { it == SERVICE_DISABLED || it == "accessNotConfigured" }
+                    val code = "HTTP_${page.status}" + (page.reasons.firstOrNull { it in SCOPE_REASONS }?.let { ":$it" } ?: "")
+                    return when {
+                        // Ruling 924 (review I-2): Google's own "not allowed", as the Drive and token reads store it, with its code;
+                        // never NOT_GRANTED, which is the stage's "asked nothing" alone.
+                        scope -> cut(AlertCenterRead.PERMISSION_DENIED).copy(refused = code)
+                        disabled -> cut(AlertCenterRead.API_DISABLED)
+                        pages == 0 && page.status == 403 -> AlertListing(
+                            AlertRead.REFUSED, AlertCenterRead.REFUSED, emptyList(), 0,
+                            refused = "HTTP_${page.status}" + (page.reasons.firstOrNull()?.let { ":$it" } ?: ""),
+                        )
+                        page.status == 403 -> cut(AlertCenterRead.PERMISSION_DENIED)
+                        pages == 0 && page.status in NOT_READABLE_STATUSES -> AlertListing(AlertRead.NOT_READABLE, "HTTP_${page.status}", emptyList(), 0)
+                        else -> cut("HTTP_${page.status}")
+                    }
+                }
+                is LogPage.Body -> {
+                    val root = runCatching { json.readTree(page.body) }.getOrNull()?.takeIf { it.isObject }
+                        ?: return cut(AlertCenterRead.UNREADABLE_RESPONSE)
+                    val (parsed, gone) = AlertCenterEvidence.alerts(root) ?: return cut(AlertCenterRead.UNREADABLE_RESPONSE)
+                    alerts += parsed
+                    deleted += gone
+                    pages++
+                    val next = root["nextPageToken"].textOrNull()
+                        ?: return AlertListing(AlertRead.READ, null, alerts.distinctBy { it.alertId }, pages, deletedSkipped = deleted)
+                    if (!tokens.add(next)) return cut(AlertCenterRead.UNREADABLE_RESPONSE)
+                    pageToken = next
+                }
+            }
+        }
+    }
+
+    /**
      * One audit-log page (the Drive and token reads, ruling 826), retried as every optional read is, but inside the read's budget:
      * no attempt starts past [deadline], and no wait runs past it. A 2xx body is recorded as [forRecord] rebuilds it; any other
      * status as [DriveSharingEvidence.errorBody] keeps it (code, status and reasons only), so no echoed field reaches the evidence.
      */
-    private fun fetchLogPage(endpoint: String, requestParams: Map<String, Any?>, url: String, deadline: Instant, forRecord: (String) -> String): LogPage =
+    private fun fetchLogPage(
+        endpoint: String, requestParams: Map<String, Any?>, url: String, deadline: Instant, api: String = "reports", forRecord: (String) -> String,
+    ): LogPage =
         GoogleRetry.withBackoff(
             maxAttempts, baseBackoffMs, maxBackoffMs, maxRetryAfterMs,
             totalWaitBudgetMs = Duration.between(now(), deadline).toMillis().coerceAtLeast(0),
@@ -1466,10 +1538,10 @@ class HttpGoogleWorkspaceClient(
             if (spent(deadline)) throw LogBudgetSpent()
             val raw = performGet(url)
             val ok = raw.status in 200..299
-            recordRaw("reports", endpoint, requestParams, raw.copy(body = if (ok) forRecord(raw.body) else DriveSharingEvidence.errorBody(raw.body)))
+            recordRaw(api, endpoint, requestParams, raw.copy(body = if (ok) forRecord(raw.body) else DriveSharingEvidence.errorBody(raw.body)))
             when {
                 ok -> LogPage.Body(raw.body)
-                isRetryable(raw) -> throw RetryableGoogleException("Google reports.$endpoint returned ${raw.status}", retryAfterMs = raw.retryAfterMs)
+                isRetryable(raw) -> throw RetryableGoogleException("Google $api.$endpoint returned ${raw.status}", retryAfterMs = raw.retryAfterMs)
                 else -> LogPage.Failed(raw.status, DriveSharingEvidence.errorReasons(raw.body))
             }
         }
@@ -1840,6 +1912,8 @@ class HttpGoogleWorkspaceClient(
         const val DEFAULT_ADMIN_BASE_URL = "https://admin.googleapis.com"
         const val DEFAULT_LICENSING_BASE_URL = "https://licensing.googleapis.com"
         const val DEFAULT_CLOUD_IDENTITY_BASE_URL = "https://cloudidentity.googleapis.com"
+        /** Alert center spec (2026-11-21) §2: the Alert Center API's host. Only `GET /v1beta1/alerts` is ever sent there (ruling 902). */
+        const val DEFAULT_ALERT_CENTER_BASE_URL = "https://alertcenter.googleapis.com"
 
         /** Settings audit spec §1.2, §2, verbatim: the masks of the three security reads (never a description or a privilege). */
         const val ORG_UNIT_FIELDS = "organizationUnits(orgUnitId,orgUnitPath,parentOrgUnitId)"
@@ -1859,6 +1933,8 @@ class HttpGoogleWorkspaceClient(
         /** Spec §2.2: on the first name's first page, the read refused as a whole. */
         private val REFUSING_STATUSES = setOf(400, 403, 404)
         private val NOT_READABLE_STATUSES = setOf(400, 404)
+        /** Ruling 904: the newest first, so a read cut short keeps the most recent alerts. */
+        private const val ALERT_ORDER = "createTime desc"
         /** After these the coverage probe is not asked: the scope is gone, Google is failing, or the time is spent. */
         private val NO_PROBE_AFTER = setOf(DriveSharingRead.PERMISSION_DENIED, DriveSharingRead.TRANSIENT_ERROR, DriveSharingRead.TIME_BUDGET)
     }

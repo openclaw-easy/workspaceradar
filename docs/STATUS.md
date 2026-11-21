@@ -10,6 +10,12 @@ This file is the **current state**. What happened each day, and why, is in
 
 ## 0. Where it stands
 
+**2026-11-21: Google's alerts (research item #18) built on branch `alert-center-2026-11`, not merged, behind `ALERT_CENTER_ENABLED` (off)**
+(and `ALERT_CENTER_PREVIEW_CUSTOMER_IDS`; spec `docs/superpowers/specs/2026-11-21-alert-center-design.md`, rulings 900 to 922, FEATURES §27).
+New sensitive scope `apps.alerts`, asked from Security only, not on the consent screen, not verified; `alerts.list` only. Migration V51;
+rollback past it needs `infra/lightsail/rollback-alert-center.sql`. Walked on the harness (`docs/E2E.md` step 18, on and off). **Before
+the flag goes on:** spec §9's live checks, check 1 first (Google's guide says a service account is required).
+
 **2026-11-21: token log merged to master and deployed 2026-11-21 (9352ac9), `TOKEN_LOG_ENABLED` ON in production since 2026-11-21** (live check 2026-11-21 in the APIs Explorer on the owner's tenant: `authorize`, `request` and `revoke` all answer 200 on Business Starter; `request` returns `{}` (no events), `id.time` is RFC 3339 with `uniqueQualifier` set, `app_name`, `client_id` and `client_type` present; Google's own clients such as APIs Explorer do appear under `authorize`, so watch the first live table for noise; checks 2 and 3 (actors of a request and a removal) still open) (research
 item #21; spec `docs/superpowers/specs/2026-11-21-token-log-design.md`, rulings 800 to 838 in
 `docs/decisions/2026-11-21-token-log-rulings.md`, 827 to 836 the review fix wave, FEATURES §25). Google's `token` audit log under the held, verified

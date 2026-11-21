@@ -210,6 +210,8 @@ class E2eController(
         "driveSecretStored" to driveSecretStored(),
         // Token log spec §7: must be false. The canary scope anywhere, or any address in the token tables or the token evidence.
         "tokenSecretStored" to tokenSecretStored(),
+        // Alert center spec §8: must be false. An alert's data, its assignee or the canary address anywhere in the schema.
+        "alertSecretStored" to alertSecretStored(),
         "dnsQueries" to dns.queries.size,
         "dnsUnrecognised" to dns.unrecognised,
     )
@@ -268,6 +270,19 @@ class E2eController(
             "select exists (select 1 from scan_evidence where endpoint like 'activities.list token%' and (response_body::text like '%@%' or request_params::text like '%@%'))",
         ).query(Boolean::class.java).single()
         return scopeStored || addressInTables || addressInEvidence
+    }
+
+    /** Alert center spec §4 (ruling 908): every table searched for the canaries Google sends in each alert's data and metadata. */
+    private fun alertSecretStored(): Boolean {
+        val tables = jdbc.sql(
+            "select table_name from information_schema.tables where table_schema = current_schema() and table_type = 'BASE TABLE'",
+        ).query(String::class.java).list()
+        val needles = listOf(StubDomain.ALERT_CANARY, StubDomain.ALERT_CANARY_EMAIL, StubDomain.ALERT_CANARY_ASSIGNEE).map { "%$it%" }
+        val clause = needles.joinToString(" or ") { "r::text ilike ?" }
+        return tables.any { table ->
+            jdbc.sql("""select exists (select 1 from "${table.replace("\"", "\"\"")}" r where $clause)""")
+                .params(needles).query(Boolean::class.java).single()
+        }
     }
 
     /** What reached the sender's hand, and the outbox behind it: a dropped message shows here with its reason. */

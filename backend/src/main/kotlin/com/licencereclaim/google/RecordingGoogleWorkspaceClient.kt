@@ -133,6 +133,15 @@ class RecordingGoogleWorkspaceClient(
             )
         }
 
+    /** Alert center spec §4.3: the parsed view's state, codes and counts only, never an alert's id, type or date. */
+    override fun getAlerts(start: Instant, budget: java.time.Duration): AlertListing =
+        delegate.getAlerts(start, budget).also { l ->
+            record(
+                "alertcenter", "alerts.list", mapOf("startTime" to start.toString()),
+                mapOf("read" to l.read.name, "reason" to l.reason, "refused" to l.refused, "alerts" to l.alerts.size, "pages" to l.pages),
+            )
+        }
+
     override fun usageAvailability(date: LocalDate, parameters: List<String>): UsageAvailability =
         delegate.usageAvailability(date, parameters)
             .also {

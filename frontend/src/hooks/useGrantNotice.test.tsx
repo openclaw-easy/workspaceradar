@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from "react-router";
 import { describe, expect, it } from "vitest";
 import { useGrantNotice } from "./useGrantNotice";
 
-function render(path: string, feature?: "SECURITY_READ") {
+function render(path: string, feature?: "SECURITY_READ" | "ALERT_CENTER") {
   const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter initialEntries={[path]}>{children}</MemoryRouter>;
   return renderHook(() => ({ notice: useGrantNotice(feature), search: useLocation().search }), { wrapper });
 }
@@ -43,6 +43,16 @@ describe("useGrantNotice", () => {
     await waitFor(() => expect(result.current.search).toBe("?tab=x"));
     // On Settings the section meant is Security's (ruling 557).
     expect(result.current.notice?.text).toBe(READ_PARTIAL.replace("The settings section", "Security's settings section"));
+  });
+
+  it("the alert grant's return trip is its section's alone, and that section answers nothing else (alert center spec §6)", async () => {
+    const other = render("/security?grant=ALERT_CENTER&granted=1", "SECURITY_READ");
+    expect(other.result.current.notice).toBeNull();
+    expect(other.result.current.search).toBe("?grant=ALERT_CENTER&granted=1");
+    const mine = render("/security?grant=ALERT_CENTER&grant_error=partial", "ALERT_CENTER");
+    await waitFor(() => expect(mine.result.current.search).toBe(""));
+    expect(mine.result.current.notice?.text).toBe("Google stored the permission without access to your domain's alerts. Allow it again and leave the box ticked.");
+    expect(render("/security?granted=1", "ALERT_CENTER").result.current.notice).toBeNull();
   });
 
   it("leaves a lone marker alone: there is no result to show", () => {

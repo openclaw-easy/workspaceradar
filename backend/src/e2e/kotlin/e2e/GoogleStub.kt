@@ -188,6 +188,9 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             req.rawPath.startsWith("/admin/directory/v1/users") -> { requireHost(req, ADMIN); directory(req, parts) }
             req.rawPath.startsWith("/admin/directory/v1/customer/") -> { requireHost(req, ADMIN); customerDirectory(req, parts) }
             req.rawPath == "/v1/policies" -> { requireHost(req, CLOUD_IDENTITY); policies(req) }
+            // Alert center spec §8: the list, and nothing else. Any other Alert Center path (one alert, delete, undelete, the
+            // batch verbs, feedback, settings) falls to "no such route" below and is unrecognised: Radar never calls one.
+            req.rawPath == "/v1beta1/alerts" -> { requireHost(req, ALERT_CENTER); alertList(req) }
             req.rawPath.startsWith("/admin/reports/v1/usage/") -> { requireHost(req, ADMIN); usage(req, parts) }
             req.rawPath.startsWith("/admin/reports/v1/activity/") -> { requireHost(req, ADMIN); activity(req, parts) }
             req.rawPath.startsWith("/apps/licensing/v1/product/") -> { requireHost(req, LICENSING); licensing(req, parts) }
@@ -763,6 +766,64 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         )),
     )
 
+    /**
+     * Alert center spec (2026-11-21) §2, §8: `alerts.list`, a GET with exactly the spec's page size, filter, order and mask, no
+     * `customerId`, a `createTime >=` 30 days back, and only with `apps.alerts` on the token (Google's 403 otherwise). The answer
+     * carries what the mask must drop (each alert's `data`, assignee, investigation link and etags) with the canaries in them.
+     */
+    private fun alertList(req: Req): Reply {
+        if (req.method != "GET") unrecognised(req, "Radar only lists alerts; nothing else is ever sent to the Alert Center")
+        requireQuery(req, setOf("pageSize", "filter", "orderBy", "fields", "pageToken"), "pageSize", "filter", "orderBy", "fields")
+        requireScope(req, ALERTS_SCOPE)
+        if (req.query["fields"] != ALERT_FIELDS) unrecognised(req, "the alert read asks for exactly the spec's mask (§2), not ${req.query["fields"]}")
+        if (req.query["orderBy"] != "createTime desc") unrecognised(req, "the alert read is newest first")
+        val filter = req.query["filter"]!!
+        val start = Regex("^createTime >= \"([^\"]+)\"$").find(filter)?.groupValues?.get(1)?.let { runCatching { Instant.parse(it) }.getOrNull() }
+            ?: unrecognised(req, "the alert read filters by createTime only, not $filter")
+        val now = clock.instant()
+        val real = Instant.now()
+        val oldest = minOf(now, real).minus(30, ChronoUnit.DAYS).minus(1, ChronoUnit.MINUTES)
+        val newest = maxOf(now, real).minus(29, ChronoUnit.DAYS)
+        if (start.isBefore(oldest) || start.isAfter(newest)) unrecognised(req, "createTime $start is not the alert read's 30-day window")
+        if (state.alertsScopeDenied) throw Refused(403, mapOf("error" to mapOf("code" to 403, "message" to "Request had insufficient authentication scopes.", "status" to "PERMISSION_DENIED",
+            "errors" to listOf(mapOf("message" to "Insufficient Permission", "domain" to "global", "reason" to "insufficientPermissions")))))
+        if (state.alertsRefused) throw Refused(403, mapOf("error" to mapOf("code" to 403, "message" to "The caller does not have permission", "status" to "PERMISSION_DENIED",
+            "errors" to listOf(mapOf("message" to "Not Authorized to access this resource/api", "domain" to "global", "reason" to "forbidden")))))
+        if (state.alertsDisabled) throw Refused(403, mapOf("error" to mapOf("code" to 403, "message" to "Google Workspace Alert Center API has not been used in project 1 before or it is disabled.", "status" to "PERMISSION_DENIED",
+            "details" to listOf(mapOf("@type" to "type.googleapis.com/google.rpc.ErrorInfo", "reason" to "SERVICE_DISABLED", "domain" to "googleapis.com")))))
+        val size = req.query["pageSize"]!!.toIntOrNull()?.takeIf { it in 1..100 } ?: throw Refused(400, errorBody(400, "Invalid page size", "invalid"))
+        val all = (state.alerts + if (state.alertsFlood) state.alertFloodList else emptyList())
+            .filter { !it.at.isBefore(start) && !it.at.isAfter(maxOf(now, real)) }.sortedByDescending { it.at }
+        val offset = req.query["pageToken"]?.let { it.removePrefix("alerts-").toIntOrNull() ?: unrecognised(req, "a page token this stub never issued") } ?: 0
+        val rows = all.drop(offset).take(size)
+        val next = (offset + size).takeIf { it < all.size }?.let { "alerts-$it" }
+        return masked(req, buildMap {
+            if (rows.isNotEmpty()) put("alerts", rows.map(::alertItem))
+            next?.let { put("nextPageToken", it) }
+        })
+    }
+
+    /** Google's Alert resource (v1beta1), with everything the mask must drop. */
+    private fun alertItem(a: StubAlert): Map<String, Any?> = buildMap {
+        put("customerId", StubDomain.CUSTOMER_ID)
+        put("alertId", a.id)
+        put("createTime", GOOGLE_TIME.format(a.at))
+        put("startTime", GOOGLE_TIME.format(a.at))
+        put("type", a.type)
+        put("source", a.source)
+        if (a.deleted) put("deleted", true)
+        put("updateTime", GOOGLE_TIME.format(a.at))
+        put("etag", "\"stub-etag\"")
+        put("securityInvestigationToolLink", "https://admin.google.com/ac/sc/investigation?q=${StubDomain.ALERT_CANARY_EMAIL}")
+        put("data", mapOf("@type" to "type.googleapis.com/google.apps.alertcenter.type.AccountWarning", "email" to StubDomain.ALERT_CANARY_EMAIL, "note" to StubDomain.ALERT_CANARY))
+        put("metadata", buildMap {
+            put("customerId", StubDomain.CUSTOMER_ID); put("alertId", a.id)
+            a.status?.let { put("status", it) }
+            put("severity", a.severity ?: "")
+            put("assignee", StubDomain.ALERT_CANARY_ASSIGNEE); put("etag", "\"stub-etag-m\"")
+        })
+    }
+
     private fun driveItems(req: Req, events: List<StubDriveEvent>, start: Instant, now: Instant): Reply {
         val inWindow = events.filter { !it.at.isBefore(start) && !it.at.isAfter(now) }.sortedByDescending { it.at }
         val (rows, next) = page(req, inWindow, 1..1000)
@@ -1012,6 +1073,10 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             method == "POST" && path == "/__stub/scenario/drive-flood" -> { state.driveFlood = true; state.label += ", Drive log sharing flood"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/drive-silent" -> { state.driveSilent = true; state.label += ", Drive log silent"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/drive-unknown-event" -> { state.driveUnknown = true; state.label += ", one Drive event name refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/alerts-refused" -> { state.alertsRefused = true; state.label += ", alert center refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/alerts-disabled" -> { state.alertsDisabled = true; state.label += ", Alert Center API disabled"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/alerts-scope-denied" -> { state.alertsScopeDenied = true; state.label += ", alerts scope refused by Google"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/alerts-flood" -> { state.alertsFlood = true; state.label += ", alert flood"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/token-refused" -> { state.tokenRefused = true; state.label += ", token log refused"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/token-flood" -> { state.tokenFlood = true; state.label += ", token log grants flood"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/token-unknown-event" -> { state.tokenUnknown = true; state.label += ", one token event name refused"; mapOf("scenario" to state.label) }
@@ -1054,6 +1119,10 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         const val LICENSING = "licensing.googleapis.com"
         const val OAUTH = "oauth2.googleapis.com"
         const val CLOUD_IDENTITY = "cloudidentity.googleapis.com"
+        const val ALERT_CENTER = "alertcenter.googleapis.com"
+        const val ALERTS_SCOPE = "https://www.googleapis.com/auth/apps.alerts"
+        /** Alert center spec §2, verbatim: what the alert read must ask for, and nothing beyond. */
+        const val ALERT_FIELDS = "nextPageToken,alerts(alertId,createTime,type,source,deleted,metadata(status,severity))"
         const val GEMINI_ACTIVE = "alice"
         const val GEMINI_IDLE = "bob"
         const val FORWARDER = "bob"

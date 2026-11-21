@@ -61,6 +61,8 @@ class TenantProvisioner(
     private val figures: OpenProposalFigures,
     /** Starts the scan a security-read grant is for (ruling 390); a no-op where a test builds this by hand. */
     private val scans: GrantScanStarter = GrantScanStarter.NONE,
+    /** Ruling 933: whether the latest scan's alert read was Google's "not allowed"; none where a test builds this by hand. */
+    private val alertReadDenied: AlertReadDenied = AlertReadDenied.NONE,
 ) {
     private val log = LoggerFactory.getLogger(TenantProvisioner::class.java)
 
@@ -136,9 +138,14 @@ class TenantProvisioner(
         val complete = feature.scopes.all { OAuthScopes.holds(token.grantedScopes, it) }
         when (feature) {
             GrantFeature.DIRECTORY_WRITE -> if (complete) runner.runSoon(tenantId)
-            GrantFeature.SECURITY_READ -> {
+            // Alert center spec §6, ruling 918: a read grant like the security reads' one, so the same rule starts a scan.
+            GrantFeature.SECURITY_READ, GrantFeature.ALERT_CENTER -> {
                 val added = feature.scopes.any { OAuthScopes.holds(token.grantedScopes, it) && !OAuthScopes.holds(heldBefore, it) }
-                if (added) scans.startAfterGrant(tenantId)
+                // Ruling 933 (re-review R-1): "Allow it again" after Google refused the alert read adds no scope, but the admin asked
+                // for a new try: a complete grant then starts a scan too, under the same rules as any grant's scan (ruling 390).
+                val retry = feature == GrantFeature.ALERT_CENTER && complete && !added &&
+                    runCatching { alertReadDenied.latestReadDenied(tenantId) }.getOrDefault(false)
+                if (added || retry) scans.startAfterGrant(tenantId)
             }
         }
         if (!complete) {
@@ -151,6 +158,15 @@ class TenantProvisioner(
 
 /** Another admin consented and Google returned no refresh token, so the stored grant stays and they cannot be signed in on it. */
 class NoGrantToReplaceWithException : RuntimeException("another admin connected and Google returned no refresh token")
+
+/** Ruling 933: whether the tenant's latest finished scan's alert read was Google's "not allowed" (ruling 924). */
+fun interface AlertReadDenied {
+    fun latestReadDenied(tenantId: UUID): Boolean
+
+    companion object {
+        val NONE = AlertReadDenied { false }
+    }
+}
 
 /** What [TenantProvisioner.extendGrant] did with an incremental grant. */
 enum class GrantResult {

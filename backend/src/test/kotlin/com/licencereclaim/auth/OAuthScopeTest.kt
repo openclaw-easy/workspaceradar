@@ -57,6 +57,16 @@ class OAuthScopeTest {
     }
 
     @Test
+    fun `the alert center grant is apps alerts alone, never on the Connect screen (alert center ruling 900)`() {
+        assertThat(OAuthScopes.ALERTS_READ).isEqualTo("https://www.googleapis.com/auth/apps.alerts")
+        assertThat(GrantFeature.ALERT_CENTER.scopes).containsExactly(OAuthScopes.ALERTS_READ)
+        assertThat(GoogleOAuthService.SCOPES).doesNotContain(OAuthScopes.ALERTS_READ)
+        assertThat(OAuthScopes.SENSITIVE + OAuthScopes.OPTIONAL).doesNotContain(OAuthScopes.ALERTS_READ)
+        assertThat(GrantFeature.fromParameter("ALERT_CENTER")).isEqualTo(GrantFeature.ALERT_CENTER)
+        assertThat(GrantFeature.fromParameter("alert_center")).isNull()
+    }
+
+    @Test
     fun `a grant link without a feature is the write grant, and an unknown feature is none`() {
         assertThat(GrantFeature.fromParameter(null)).isEqualTo(GrantFeature.DIRECTORY_WRITE)
         assertThat(GrantFeature.fromParameter("")).isEqualTo(GrantFeature.DIRECTORY_WRITE)

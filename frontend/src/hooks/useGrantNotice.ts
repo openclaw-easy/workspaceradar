@@ -16,9 +16,13 @@ type Notice = NonNullable<ReturnType<typeof grantNoticeOf>>;
 export function useGrantNotice(feature: GrantFeature = "DIRECTORY_WRITE"): Notice | null {
   const [params, setParams] = useSearchParams();
   const [notice, setNotice] = useState<Notice | null>(null);
-  const fromSettings = params.get(GRANT_MARK) === "SECURITY_READ";
+  const mark = params.get(GRANT_MARK);
+  const fromSettings = mark === "SECURITY_READ";
   const marked: GrantFeature = fromSettings ? "SECURITY_READ" : feature;
-  const fresh = grantNoticeOf(params.get("granted"), params.get("grant_error"), marked, fromSettings);
+  // Alert center spec §6: Security offers two permissions. The alert grant's return trip carries `?grant=ALERT_CENTER`, so only its
+  // own section answers it, and that section answers nothing else.
+  const mine = feature === "ALERT_CENTER" ? mark === "ALERT_CENTER" : mark !== "ALERT_CENTER";
+  const fresh = mine ? grantNoticeOf(params.get("granted"), params.get("grant_error"), marked, fromSettings) : null;
 
   // Keep what the address said once it has been taken out of it (derived while rendering, not in an effect).
   if (fresh !== null && notice?.text !== fresh.text) setNotice(fresh);

@@ -127,4 +127,11 @@ interface GoogleWorkspaceClient {
      * [budget]. Optional: the default answers UNREAD `NOT_SUPPORTED` and never throws.
      */
     fun getTokenLogEvents(start: Instant, budget: Duration): TokenLogListing = TokenLogListing.unavailable(TokenLogRead.NOT_SUPPORTED)
+
+    /**
+     * Alert center spec (2026-11-21) §2: Google's alerts created since [start], through `alerts.list` only, inside [budget].
+     * Optional: the default answers UNREAD `NOT_SUPPORTED` and never throws. There is no method to delete, restore or change an
+     * alert anywhere in Radar (ruling 902).
+     */
+    fun getAlerts(start: Instant, budget: Duration): AlertListing = AlertListing.unavailable(AlertCenterRead.NOT_SUPPORTED)
 }

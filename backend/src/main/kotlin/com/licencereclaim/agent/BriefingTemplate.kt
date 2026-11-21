@@ -34,6 +34,7 @@ object BriefingTemplate {
             !f.adminLog.empty -> adminLogHeadline(f.primaryDomain)
             !f.flagged.empty -> flaggedHeadline(f.primaryDomain)
             !f.drive.empty -> driveHeadline(f.primaryDomain)
+            !f.alerts.empty -> alertsHeadline(f.primaryDomain)
             // Scheduled actions spec §5.6: never "Nothing needs your attention" over a schedule waiting for the admin (ruling 650).
             !f.scheduled.empty -> scheduledHeadline(f)
             else -> quiet
@@ -90,6 +91,7 @@ object BriefingTemplate {
         BriefingPart.ADMIN_LOG -> adminLogLead(f.adminLog)
         BriefingPart.FLAGGED -> flaggedLead(f.flagged)
         BriefingPart.DRIVE_SHARING -> driveLead(f.drive)
+        BriefingPart.ALERT_CENTER -> alertsLead(f.alerts)
         BriefingPart.PROPOSE -> {
             val total = openProposals(f)
             val waiting = if (total == 1) "1 proposal is waiting" else "$total proposals are waiting"
@@ -240,6 +242,26 @@ object BriefingTemplate {
             g.suspicious.takeIf { it > 0 }?.let { "suspicious sign-ins on ${accounts(it)}" },
             g.suspiciousSession.takeIf { it > 0 }?.let { "${accounts(it)} signed out over a suspicious session" },
         )
+    }
+
+    /** Alert center spec §5.2, verbatim: the headline when Google's alerts are the only thing to say. */
+    fun alertsHeadline(domain: String) = "Google's alerts on $domain"
+
+    const val ALERTS_PARTIAL = "Part of the alert list could not be read on this scan, so there may be more."
+    const val ALERTS_UNREAD = "Google's alert center was not available on this scan."
+
+    /**
+     * Spec §5.2, verbatim: "In Google's alert center since {D}: {n} new alerts of {k} types, {h} of high severity. Open the alert
+     * center in the Admin console for the details." On a first look, "in the 30 days before this scan". Counts only (ruling 911).
+     */
+    fun alertsLead(a: BriefingAlerts): String {
+        val head = a.since?.takeUnless { a.firstLook }?.let { "In Google's alert center since ${it.format(SavingsLabels.longDate)}" }
+            ?: "In Google's alert center in the 30 days before this scan"
+        // Review N-7: a first look counts the window, so it says "alerts", not "new alerts".
+        val count = (if (a.partial) "at least " else "") + "${a.alerts} ${if (a.firstLook) "" else "new "}${if (a.alerts == 1) "alert" else "alerts"}" +
+            (if (a.types > 1) " of ${a.types} types" else "")
+        val high = a.high.takeIf { it > 0 }?.let { ", $it of high severity" }.orEmpty()
+        return "$head: $count$high. Open the alert center in the Admin console for the details." + (if (a.partial) " $ALERTS_PARTIAL" else "")
     }
 
     /** Drive sharing spec §6.3, verbatim: the headline when the Drive log is the only thing to say. */
@@ -426,6 +448,8 @@ object BriefingEmail {
         if (f.adminLog.unreadWhole) lines += Line(BriefingTemplate.ADMIN_LOG_UNREAD)
         // Drive sharing spec §3.5: likewise, only when the scan before read the Drive log.
         if (f.drive.unreadWhole) lines += Line(BriefingTemplate.DRIVE_UNREAD)
+        // Alert center spec §5.2: likewise, only when the scan before read the alerts.
+        if (f.alerts.unreadWhole) lines += Line(BriefingTemplate.ALERTS_UNREAD)
         if (f.quiet) return assemble(quietLines(f, lines, links), whyLine(f, routine), links, agentName, recipient, subject(f, headline, routine))
         renewalLead?.let { lines += Line(it) }
         for (part in f.parts()) {
@@ -647,6 +671,8 @@ object BriefingEmail {
         if (routine == RoutineKind.CHANGES && !f.sample && !f.quiet && headline == BriefingTemplate.flaggedHeadline(f.primaryDomain)) return "$prefix: Google's account warnings"
         // Drive sharing spec §6.3: likewise for the Drive log alone.
         if (routine == RoutineKind.CHANGES && !f.sample && !f.quiet && headline == BriefingTemplate.driveHeadline(f.primaryDomain)) return "$prefix: Drive sharing"
+        // Alert center spec §5.2: likewise for Google's alerts alone.
+        if (routine == RoutineKind.CHANGES && !f.sample && !f.quiet && headline == BriefingTemplate.alertsHeadline(f.primaryDomain)) return "$prefix: Google's alerts"
         // A headline that is the prefix itself (the changes-only template, a countdown with nothing else to say): say it once.
         return if (headline == prefix || f.quiet) headline else "$prefix: $headline"
     }

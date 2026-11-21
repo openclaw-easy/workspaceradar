@@ -85,6 +85,9 @@ data class HomeDto(
     val flaggedLine: String? = null,
     /** Drive sharing spec §6.4: the DRIVE_SHARING lead (counts only), or null. */
     val driveLine: String? = null,
+    /** Alert center spec §5.3: the ALERT_CENTER lead (counts only); absent when none, so the flag off adds no key (review M-5). */
+    @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    val alertsLine: String? = null,
     /** Admin-log poll spec (2026-11-21) §4.2: what the daily read found since the scan (counts only); absent (not null) when none. */
     @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     val dailyCheckLine: String? = null,

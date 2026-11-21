@@ -24,6 +24,12 @@ data class SessionDto(
     val driveSharingEnabled: Boolean = false,
     /** Token log spec §5: whether Security shows "App requests and recent access changes" for this tenant. */
     val tokenLogEnabled: Boolean = false,
+    /**
+     * Alert center spec §5: true when Security's "Google's alerts", its grant, the briefing part and Home's line exist for this tenant;
+     * absent otherwise, so the flag off adds no key to the session (review M-5).
+     */
+    @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    val alertCenterEnabled: Boolean? = null,
     /** The agent's persona name; null while it is switched off. */
     val agentName: String?,
 )

@@ -155,6 +155,56 @@ class ArchitectureTest {
         assertThat(asked.filter { DRIVE_API.containsMatchIn(it) || "/auth/drive" in it }).describedAs("a Drive scope Radar asks for").isEmpty()
     }
 
+    /**
+     * Alert center spec §6, ruling 902: `apps.alerts` lets an app delete and restore alerts, and Google offers no read-only variant.
+     * Radar only lists them. No source in main may name a path of a method that changes an alert (`delete`, `undelete`,
+     * `batchDelete`, `batchUndelete`, `feedback`, the customer `settings`) or that reaches one alert by id (`get`, `getMetadata`
+     * are not used either, so `/v1beta1/alerts/` never appears); the Alert Center host lives in the read client alone, and every use of
+     * its base URL is the list path. The guard is proven on synthetic offenders below.
+     */
+    private fun alertCenterOffenders(files: List<File>): List<String> = files.flatMap { file ->
+        val text = file.readText()
+        buildList {
+            if (ALERT_MUTATION.containsMatchIn(text)) add("${file.name}: a path that changes an alert or reads one by id")
+            if ("alertcenter.googleapis.com" in text && file.name != "HttpGoogleWorkspaceClient.kt") add("${file.name}: names the Alert Center host")
+            Regex("""\$\{?alertCenterBaseUrl\}?([^"]*)""").findAll(text).forEach { m ->
+                if (!m.groupValues[1].startsWith("/v1beta1/alerts?")) add("${file.name}: the Alert Center base URL used for ${m.groupValues[1]}")
+            }
+            if ("auth/apps.alerts" in text && file.name != "OAuthScopes.kt") add("${file.name}: names the alerts scope outside OAuthScopes")
+        }
+    }
+
+    @Test
+    fun `no source can delete, restore or change one of Google's alerts, and the alert read is the list alone`() {
+        assertThat(alertCenterOffenders(mainSources)).describedAs("an Alert Center call beyond alerts.list").isEmpty()
+        val client = mainSources.single { it.name == "HttpGoogleWorkspaceClient.kt" }.readText()
+        assertThat(Regex("""\$\{?alertCenterBaseUrl\}?/v1beta1/alerts\?""").findAll(client).count()).describedAs("exactly one Alert Center URL").isEqualTo(1)
+    }
+
+    @Test
+    fun `the alert guard catches every shape it is there for`() {
+        val dir = kotlin.io.path.createTempDirectory("alert-guard").toFile()
+        try {
+            listOf(
+                "val u = \"\$alertCenterBaseUrl/v1beta1/alerts/\$id\"",
+                "val u = \"\$alertCenterBaseUrl/v1beta1/alerts/\$id:undelete\"",
+                "val u = \"https://alertcenter.googleapis.com/v1beta1/alerts:batchDelete\"",
+                "val u = \"\$alertCenterBaseUrl/v1beta1/alerts:batchUndelete\"",
+                "val u = \"\$alertCenterBaseUrl/v1beta1/alerts/\$id/feedback\"",
+                "val u = \"\$alertCenterBaseUrl/v1beta1/settings\"",
+                "val u = \"\${alertCenterBaseUrl}/v1beta1/settings\"",
+                "val s = \"https://www.googleapis.com/auth/apps.alerts\"",
+            ).forEachIndexed { i, line ->
+                val offender = File(dir, "Rogue$i.kt").apply { writeText(line) }
+                assertThat(alertCenterOffenders(listOf(offender))).describedAs(line).isNotEmpty()
+            }
+            val fine = File(dir, "HttpGoogleWorkspaceClient.kt").apply { writeText("append(\"\$alertCenterBaseUrl/v1beta1/alerts?pageSize=100\")") }
+            assertThat(alertCenterOffenders(listOf(fine))).isEmpty()
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test
     fun `the Drive guard catches every shape it is there for, and not the audit log's own path`() {
         listOf(
@@ -351,12 +401,14 @@ class ArchitectureTest {
         assertThat(flagRead.containsMatchIn(gates.single().readText())).describedAs("the rule matches the gate's own read").isTrue()
         val offenders = mainSources.filter { it.name != "FeatureGates.kt" }.filter { f ->
             val text = f.readText()
-            flagRead.containsMatchIn(text) || "security-reads." in text || "drive-sharing." in text
+            flagRead.containsMatchIn(text) || "security-reads." in text || "drive-sharing." in text || "alert-center." in text
         }
         assertThat(offenders.map { it.path }).describedAs("a gated flag read outside FeatureGates").isEmpty()
     }
 
     private companion object {
+        /** Ruling 902: any Alert Center path but the list: one alert by id, a `:verb`, `settings` or `feedback`. */
+        val ALERT_MUTATION = Regex("""v1beta1/alerts/|v1beta1/alerts:|v1beta1/settings|:(undelete|batchDelete|batchUndelete)\b|alerts/[^"]*/feedback""")
         /**
          * Ruling 677: a Drive API host, or a Drive scope (`drive`, `drive.readonly`, `drive.metadata`, `drive.metadata.readonly`, ...);
          * final review 7: the Drive Activity and Drive Labels hosts too.

@@ -104,6 +104,14 @@ data class StubTokenEvent(
 )
 
 /**
+ * Alert center spec (2026-11-21) §8: one alert in the stub's alert center. Every alert also carries the canaries in its `data`, its
+ * assignee and its investigation link, which the mask drops and nothing may keep.
+ */
+data class StubAlert(
+    val id: String, val type: String, val source: String, val at: Instant, val status: String?, val severity: String?, val deleted: Boolean = false,
+)
+
+/**
  * The fixture domain (docs/E2E.md has the table). Its dates hang on "today" as the harness's clock sees it. [State] is the whole
  * of what can change: the scenario controls move it, and an approved release or its undo moves the licences.
  */
@@ -232,6 +240,42 @@ object StubDomain {
             // Outside every window: it must never be asked for.
             StubDriveEvent("d15", vis, e("alice"), at(40), e("alice"), 13, params = link("private", "public_on_the_web") + external),
         )
+    }
+
+    // ---- the alert center (alert center spec 2026-11-21 §8) ----
+
+    /** In every alert's `data`, assignee and investigation link; never in a table, an evidence row, a log line or an answer. */
+    const val ALERT_CANARY = "CANARY-alert-data"
+    const val ALERT_CANARY_EMAIL = "canary.victim@outside.example"
+    const val ALERT_CANARY_ASSIGNEE = "canary.assignee@$DOMAIN"
+    /** What `scenario/alerts-flood` serves: 6 pages at the app's 100 a page, one more than it reads. */
+    const val ALERT_FLOOD = 600
+
+    /**
+     * Two device alerts (one closed), a leaked password and a government-backed attack warning (said under Google's account warnings
+     * too, ruling 910), an admin's own change, an Apps outage with no severity, one deleted alert (never counted) and one 40 days back.
+     */
+    fun alerts(day: LocalDate): List<StubAlert> {
+        fun at(daysAgo: Long) = at(day, daysAgo)
+        return listOf(
+            StubAlert("al-01", "Suspicious activity", "Mobile device management", at(2), "NOT_STARTED", "MEDIUM"),
+            StubAlert("al-02", "Suspicious activity", "Mobile device management", at(9), "CLOSED", "LOW"),
+            StubAlert("al-03", "Leaked password", "Google identity", at(3), "IN_PROGRESS", "HIGH"),
+            StubAlert("al-04", "Government attack warning", "State Sponsored Attack", at(12), "NOT_STARTED", "HIGH"),
+            StubAlert("al-05", "User granted Admin privilege", "User Changes", at(5), null, "LOW"),
+            StubAlert("al-06", "Apps outage", "Apps outage", at(1), "CLOSED", null),
+            StubAlert("al-07", "Customer takeout initiated", "Domain wide takeout", at(4), "NOT_STARTED", "HIGH", deleted = true),
+            StubAlert("al-08", "Device compromised", "Mobile device management", at(40), "NOT_STARTED", "HIGH"),
+            // Ruling 923: a User Changes type no other part reports, so it is counted in the briefing and not marked.
+            StubAlert("al-09", "Users password changed", "User Changes", at(6), "NOT_STARTED", "MEDIUM"),
+        )
+    }
+
+    /** New on the second scan: a domain data export, high. */
+    fun alertNext(now: Instant) = StubAlert("al-next", "Customer takeout initiated", "Domain wide takeout", now, "NOT_STARTED", "HIGH")
+
+    fun alertFlood(day: LocalDate): List<StubAlert> = (0 until ALERT_FLOOD).map { i ->
+        StubAlert("al-flood-$i", "User reported phishing", "Gmail phishing", at(day, 15).minusSeconds(i.toLong()), "NOT_STARTED", "MEDIUM")
     }
 
     // ---- the token log (token log spec 2026-11-21 §7) ----
@@ -490,6 +534,18 @@ object StubDomain {
         @Volatile var driveSilent: Boolean = false
         /** `scenario/drive-unknown-event`: Google answers 400 for [DRIVE_UNKNOWN_NAME]. */
         @Volatile var driveUnknown: Boolean = false
+        /** Google's alert center (alert center spec §8), anchored as the admin log. */
+        val alerts: MutableList<StubAlert> = java.util.concurrent.CopyOnWriteArrayList(alerts(adminLogDay))
+        /** `scenario/alerts-refused`: alerts.list answers 403 `forbidden` (the connected admin lacks the alert center privilege). */
+        @Volatile var alertsRefused: Boolean = false
+        /** `scenario/alerts-disabled`: alerts.list answers 403 `SERVICE_DISABLED` (the API is off in Radar's Cloud project). */
+        @Volatile var alertsDisabled: Boolean = false
+        /** `scenario/alerts-scope-denied`: alerts.list answers 403 `insufficientPermissions` though the token carries the scope (ruling 924). */
+        @Volatile var alertsScopeDenied: Boolean = false
+        /** `scenario/alerts-flood`: 600 more alerts, six pages. */
+        @Volatile var alertsFlood: Boolean = false
+        val alertFloodList: List<StubAlert> by lazy { alertFlood(adminLogDay) }
+
         /** Google's `token` log (token log spec §7), anchored as the admin log. */
         val tokenEvents: MutableList<StubTokenEvent> = java.util.concurrent.CopyOnWriteArrayList(tokenEvents(adminLogDay))
         /** `scenario/token-refused`: every token log request answers 403 `forbidden`. */
@@ -560,7 +616,9 @@ object StubDomain {
             if (driveEvents.none { it.qualifier == "d-next-bob" }) driveEvents += driveNext(now.truncatedTo(java.time.temporal.ChronoUnit.SECONDS))
             // Token log spec §7: alice@ gives Miro access, once.
             if (tokenEvents.none { it.qualifier == "t-next-alice" }) tokenEvents += tokenNext(now.truncatedTo(java.time.temporal.ChronoUnit.SECONDS))
-            label = "second-scan: $GONE_ON_NEXT@$DOMAIN removed, a government-backed attack warning on alice@$DOMAIN, a file made public by bob@$DOMAIN, Miro given access by alice@$DOMAIN"
+            // Alert center spec §8: a domain data export alert, once.
+            if (alerts.none { it.id == "al-next" }) alerts += alertNext(now.truncatedTo(java.time.temporal.ChronoUnit.SECONDS))
+            label = "second-scan: $GONE_ON_NEXT@$DOMAIN removed, a government-backed attack warning on alice@$DOMAIN, a file made public by bob@$DOMAIN, Miro given access by alice@$DOMAIN, a data export alert"
         }
 
         /** The pool Business Standard gives these seats, or Google's negative total. */

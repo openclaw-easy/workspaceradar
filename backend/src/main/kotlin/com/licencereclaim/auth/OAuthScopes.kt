@@ -57,6 +57,13 @@ object OAuthScopes {
     val SECURITY_READ: List<String> = listOf(POLICIES_READ, ORG_UNITS_READ, ROLES_READ)
 
     /**
+     * Alert center spec (2026-11-21) §6: Google's alerts, asked in its own incremental grant ([GrantFeature.ALERT_CENTER], ruling
+     * 900), never on the Connect screen. Google describes it as "See and delete your domain's alerts" and offers no read-only
+     * variant; Radar only calls `alerts.list` (ruling 902, `ArchitectureTest`). Not on Google's restricted list (Rule 1).
+     */
+    const val ALERTS_READ = "https://www.googleapis.com/auth/apps.alerts"
+
+    /**
      * Google's token response names `email` and `profile` by their long forms, so a granted
      * scope is compared after mapping those back to the names we request. Without this every
      * real connect looked partial (pre-launch audit 2026-10-02).
@@ -84,6 +91,9 @@ enum class GrantFeature(val scopes: List<String>) {
 
     /** Settings, org units and admin roles, read only (settings audit spec §5). */
     SECURITY_READ(OAuthScopes.SECURITY_READ),
+
+    /** Google's alerts, listed only (alert center spec §6). */
+    ALERT_CENTER(listOf(OAuthScopes.ALERTS_READ)),
     ;
 
     companion object {

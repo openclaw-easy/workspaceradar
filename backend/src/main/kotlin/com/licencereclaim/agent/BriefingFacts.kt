@@ -10,7 +10,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 
-enum class BriefingPart { NUMBER, DONE, SCHEDULED, CHANGES, ADMIN_LOG, FLAGGED, DRIVE_SHARING, PROPOSE, WATCH }
+enum class BriefingPart { NUMBER, DONE, SCHEDULED, CHANGES, ADMIN_LOG, FLAGGED, DRIVE_SHARING, ALERT_CENTER, PROPOSE, WATCH }
 
 /** A counted, priced group: how many, what a month, how many unpriced, whether a list price fed it. */
 data class BriefingAmount(val count: Int, val monthlyMinor: Long?, val unpricedCount: Int, val estimated: Boolean) {
@@ -197,6 +197,27 @@ data class BriefingDrive(
 }
 
 /**
+ * Alert center spec (2026-11-21) §5.2: Google's alerts new on this scan, in counts only. **Names nobody**: no address, no alert id,
+ * no type (`BriefingPrivacyTest` serialises it). [alerts]: new alerts Google raised, leaving out the types another part already
+ * says (account warnings, an admin's own change; ruling 910); [types]: how many alert types they are; [high]: of high severity;
+ * [since]: where "new" starts, in the tenant's zone (null: a first look, the 30 days before the scan); [partial]: the read was cut
+ * short, so "at least"; [unreadWhole]: the alerts were not read on this scan, after a scan that read them.
+ */
+data class BriefingAlerts(
+    val alerts: Int = 0,
+    val types: Int = 0,
+    val high: Int = 0,
+    val since: LocalDate? = null,
+    val firstLook: Boolean = false,
+    val partial: Boolean = false,
+    val unreadWhole: Boolean = false,
+) {
+    val empty: Boolean get() = alerts == 0
+
+    companion object { val NONE = BriefingAlerts() }
+}
+
+/**
  * What one briefing says (spec §3.1), frozen when queued. Counts, figures, kinds and dates only.
  * No field may ever hold an email, a Google id, an org unit or a seat id: `BriefingPrivacyTest`
  * serialises it and looks. Seat labels for the names-in-email mode travel beside it, never in it.
@@ -251,6 +272,8 @@ data class BriefingFacts(
     val scheduled: BriefingScheduled = BriefingScheduled.NONE,
     /** Drive sharing spec §6.3; none in a message queued before this field. */
     val drive: BriefingDrive = BriefingDrive.NONE,
+    /** Alert center spec §5.2; none in a message queued before this field. */
+    val alerts: BriefingAlerts = BriefingAlerts.NONE,
 ) {
     val realisableAtRenewalOnly: Boolean get() = planType != PlanType.FLEXIBLE
 
@@ -264,7 +287,7 @@ data class BriefingFacts(
      * model again for each click and each morning. The PROPOSE lead, the ignored clause and the renewal
      * countdown are the template's, added by code ([BriefingTemplate.complete]).
      */
-    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0, watch = watch.copy(daysToRenewal = null), sample = false, cameOnWithSubscription = false, done = BriefingDone.NONE, quiet = false, quietSince = null, openProposalsMonthlyMinor = null, approveFromEmail = false, adminLog = BriefingAdminLog.NONE, flagged = BriefingFlagged.NONE, scheduled = BriefingScheduled.NONE, drive = BriefingDrive.NONE)
+    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0, watch = watch.copy(daysToRenewal = null), sample = false, cameOnWithSubscription = false, done = BriefingDone.NONE, quiet = false, quietSince = null, openProposalsMonthlyMinor = null, approveFromEmail = false, adminLog = BriefingAdminLog.NONE, flagged = BriefingFlagged.NONE, scheduled = BriefingScheduled.NONE, drive = BriefingDrive.NONE, alerts = BriefingAlerts.NONE)
 
     fun parts(): List<BriefingPart> = buildList {
         if (!idle.empty) add(BriefingPart.NUMBER)
@@ -274,6 +297,7 @@ data class BriefingFacts(
         if (!adminLog.empty) add(BriefingPart.ADMIN_LOG)
         if (!flagged.empty) add(BriefingPart.FLAGGED)
         if (!drive.empty) add(BriefingPart.DRIVE_SHARING)
+        if (!alerts.empty) add(BriefingPart.ALERT_CENTER)
         if (proposals.isNotEmpty()) add(BriefingPart.PROPOSE)
         if (!watch.empty) add(BriefingPart.WATCH)
     }
@@ -338,6 +362,8 @@ data class BriefingInputs(
     val scheduled: List<Proposal> = emptyList(),
     /** Drive sharing spec §6.3: what the Drive log shows as new on this scan ([DriveBriefingReader]). */
     val drive: BriefingDrive = BriefingDrive.NONE,
+    /** Alert center spec §5.2: Google's alerts new on this scan ([AlertCenterBriefingReader]). */
+    val alerts: BriefingAlerts = BriefingAlerts.NONE,
 )
 
 /** Pure. Builds the facts from stored findings, proposals and the scan's savings summary. */
@@ -453,6 +479,7 @@ object BriefingFactsBuilder {
             // Spec §5.6: the sample never has it.
             scheduled = if (i.sample) BriefingScheduled.NONE else scheduled(i.scheduled, i.now, i.skuNames),
             drive = i.drive,
+            alerts = i.alerts,
         )
         // Quiet: a weekly (not the first, not the sample) with nothing the reader has not already been told. CHANGES compares
         // only the last two scans, so it must reach back to the previous briefing: after a scan in between, an empty change
@@ -460,7 +487,7 @@ object BriefingFactsBuilder {
         val previous = i.previousBriefingAt
         val reachesBack = previous != null && (change == null || !change.from.startedAt.isAfter(previous))
         // Nor one with a SCHEDULED part (scheduled actions spec §5.6).
-        val quiet = !i.sample && reachesBack && facts.changes.empty && facts.done.empty && facts.adminLog.empty && facts.flagged.empty && facts.scheduled.empty && facts.drive.empty &&
+        val quiet = !i.sample && reachesBack && facts.changes.empty && facts.done.empty && facts.adminLog.empty && facts.flagged.empty && facts.scheduled.empty && facts.drive.empty && facts.alerts.empty &&
             ranked.none { it.createdAt.isAfter(previous) } && !(facts.watch.daysToRenewal != null && facts.watch.daysToRenewal <= 30)
         return if (quiet) facts.copy(quiet = true, quietSince = previous!!.atZone(i.zone).toLocalDate()) else facts
     }

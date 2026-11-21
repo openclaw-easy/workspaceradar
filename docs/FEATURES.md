@@ -562,6 +562,21 @@ for a new admin, 2-step verification off for an admin, an email monitor, a mailb
 Google's hijacked, password-leak and government-attack warnings. Migration V50; rollback past it needs
 `infra/lightsail/rollback-admin-log-poll.sql`. Walked on the local harness as `docs/E2E.md` step 17.
 
+### 27. Google's alerts — built 2026-11-21 on `alert-center-2026-11`, not merged, not deployed, off
+
+Behind `ALERT_CENTER_ENABLED` and `ALERT_CENTER_PREVIEW_CUSTOMER_IDS` (default off/empty) ([spec](superpowers/specs/2026-11-21-alert-center-design.md),
+rulings 900 to 922 in `docs/decisions/2026-11-21-alert-center-rulings.md`; research item #18). **One new sensitive scope,
+`apps.alerts`**, asked from Security only ("Allow Radar to read Google's alerts"), never at connect; Google calls it "See and delete"
+and offers no read-only one, so the offer quotes that and says Radar only reads, and `ArchitectureTest` fails the build on any Alert
+Center path but `alerts.list`. Each scan lists the alerts created in the last 30 days (5 pages, 30 s), with a mask that leaves out each
+alert's `data` and assignee. Security's "Google's alerts", after Google-flagged sign-ins: per type, count, highest severity, open or
+closed, latest day, a link to the console's alert center, and a marker on the types another part says on the same scan (account
+warnings, admin changes, ruling 923). The weekly briefing's `ALERT_CENTER` part and Home's line count the alerts new by id that no
+other part says (counts only). Not a
+finding, no Ask chip. Migration V51; rollback past it needs `infra/lightsail/rollback-alert-center.sql`. Walked on the local harness
+as `docs/E2E.md` step 18. **Google's guide says the API needs a service account with domain-wide delegation; live check 1 (spec §9)
+decides whether the admin's own grant works at all.**
+
 ---
 
 ## Around the product (not numbered features)

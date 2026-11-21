@@ -244,6 +244,8 @@ class AgentController(
                 flaggedLine = facts?.takeIf { BriefingPart.FLAGGED in it.parts() }?.let { BriefingTemplate.lead(BriefingPart.FLAGGED, it) },
                 // Drive sharing spec §6.4: the Drive lead beside the other parts, counts only, as the email says it.
                 driveLine = facts?.takeIf { BriefingPart.DRIVE_SHARING in it.parts() }?.let { BriefingTemplate.lead(BriefingPart.DRIVE_SHARING, it) },
+                // Alert center spec §5.3: the alert lead beside the other parts, counts only, as the email says it.
+                alertsLine = facts?.takeIf { BriefingPart.ALERT_CENTER in it.parts() }?.let { BriefingTemplate.lead(BriefingPart.ALERT_CENTER, it) },
                 dailyCheckLine = daily?.text,
                 dailyCheckAnchor = daily?.anchor,
                 ask = if (job != null) {
@@ -815,9 +817,9 @@ class AgentController(
          * Home's lead: the first of these the briefing has, as the template picks its headline. ADMIN_LOG last (ruling 215):
          * alone, it pairs with its own headline "Admin changes on {domain}", never "Nothing needs your attention". FLAGGED after it
          * (spec 2026-11-20 §4.2), with its own "Google's account warnings on {domain}". DRIVE_SHARING after FLAGGED (spec 2026-11-21
-         * §6.4), with "Files shared outside {domain}".
+         * §6.4), with "Files shared outside {domain}". ALERT_CENTER last (alert center spec §5.3), with "Google's alerts on {domain}".
          */
-        val LEAD_ORDER = listOf(BriefingPart.NUMBER, BriefingPart.PROPOSE, BriefingPart.CHANGES, BriefingPart.WATCH, BriefingPart.ADMIN_LOG, BriefingPart.FLAGGED, BriefingPart.DRIVE_SHARING)
+        val LEAD_ORDER = listOf(BriefingPart.NUMBER, BriefingPart.PROPOSE, BriefingPart.CHANGES, BriefingPart.WATCH, BriefingPart.ADMIN_LOG, BriefingPart.FLAGGED, BriefingPart.DRIVE_SHARING, BriefingPart.ALERT_CENTER)
         const val ALREADY_SET = "ALREADY_SET"
         /** `PUT /proposals/{id}/schedule` without `scheduledFor` (a date, or an explicit null for Run now): ruling 632. */
         const val SCHEDULED_FOR_REQUIRED = "SCHEDULED_FOR_REQUIRED"

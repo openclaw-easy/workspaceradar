@@ -1,7 +1,7 @@
 # Phones and tablets: the mobile device inventory (2026-11-21)
 
 Research item #22 of `reports/Competitor feature gap analysis.md`, "Mobile device inventory". Design decisions are the
-owner's delegation to me; the bar is robustness and correctness. Branch `mobile-devices-2026-11`. Rulings 1000 to 1028
+owner's delegation to me; the bar is robustness and correctness. Branch `mobile-devices-2026-11`. Rulings 1000 to 1037
 (`docs/decisions/2026-11-21-mobile-devices-rulings.md`). Migration V53. E2E step 20. Nothing deploys without the owner, and
 the flag stays off until Google has verified the scope and the live checks in §10 are done.
 
@@ -41,7 +41,11 @@ A section on Security, **"Phones and tablets"**, anchor `#phones`, after the app
    no finding (ruling 1014). A stale entry is console tidying, approval is the console's own workflow, and encryption is not
    reported for many devices.
 4. **A count per person** on People, beside the seat ("2 phones or tablets"), only when the count is above zero and the read
-   was made; never "0" (ruling 1018).
+   was made; never "0" (ruling 1018); wiped devices are not counted (review N-3).
+5. **The leaver checklist** (People) says what the read saw for a leaver it lists ("Google lists 1 phone or tablet for this
+   account that was not wiped."), and no longer that devices are not read (ruling 1032). Its leavers are the seats with an open
+   `SUSPENDED_STILL_LICENSED` or `USER_GONE` finding; the device finding's leaver is any suspended or archived seat, licensed or
+   not (ruling 1012), so a device finding can name a seat that has no checklist.
 
 Not built: a briefing part, an Ask Radar chip, a Home line (ruling 1019). Admin seats are not excluded (ruling 1025). The findings reach Home's lists, the briefing's
 finding counts and Activity the way every finding does.
@@ -99,9 +103,11 @@ stored on the row, from the roster the scan read, so the finding needs no later 
   tenant's zone, absent when none has one), `models` (up to three), `state`, `atLeast` (a PARTIAL read).
 - `DEVICE_COMPROMISED`, SEAT, no figure: the seat is ACTIVE and at least one device is COMPROMISED with a status that is not
   WIPING or WIPED. Details: `devices`, `models`, `lastSyncOn`, `atLeast`.
-- **Unknown keeps open (ruling 1016):** a scan whose device read is not READ (no row, NOT_GRANTED, PARTIAL, REFUSED, FAILED), or
-  a READ that listed no device at all (mobile management off, ruling 1008), cannot resolve either kind: both are in
-  `unavailableKinds`. A PARTIAL read still raises and updates from what it read.
+- **Unknown keeps open (ruling 1016):** a scan whose device read is not READ (no row, NOT_GRANTED, PARTIAL, REFUSED, FAILED), a
+  READ that listed no device at all (mobile management off, ruling 1008), or one in which no device matched a seat (ruling 1029),
+  cannot resolve either kind: both are in `unavailableKinds`. Per seat, a device of UNKNOWN status (leaver kind) or UNKNOWN
+  status or compromised flag (compromised kind) keeps that seat's finding open (ruling 1030). A PARTIAL read still raises and
+  updates from what it read.
 - **Reviews (ruling 1015):** one SEAT REVIEW per open finding, raised once per finding, rewritten each scan, linking
   `https://admin.google.com/ac/devices/list?category=mobile` (ruling 1024). Text (`ProposalText.deviceOnLeaver`), leaver:
   "Google still lists 1 phone or tablet (Pixel 7) for {address}, a suspended account, and the account was not wiped from it. It
@@ -172,7 +178,8 @@ tables (dated 2026-11-21; re-date them on the day it ships).
 > domain's mobile devices with the Directory API (`mobiledevices.list`, read-only, with a field mask) to show which phones and
 > tablets still hold the work account of a suspended or archived user, which ones Google reports as compromised, and which
 > have not synced for 90 days, next to each user's licence. It reads only each device's type, model, operating system, status,
-> last sync time, compromised and encryption status and owner address. It never reads IMEI, serial number, MAC address, phone
+> last sync time, compromised and encryption status and owner address, and Google's id for the device, used in memory only to
+> count it once and never stored. It never reads IMEI, serial number, MAC address, phone
 > number or installed apps, and it never approves, blocks, wipes or deletes a device: the administrator does that in the Admin
 > console. The read-only scope is the narrowest that permits `mobiledevices.list`.
 
@@ -186,7 +193,8 @@ tables (dated 2026-11-21; re-date them on the day it ships).
    same device and its last sync.
 3. The leaver's review on Home → its console link opens Devices; the narration says Radar never wipes or blocks.
 4. People: the "2 phones or tablets" line beside the leaver's seat.
-5. Settings → Permissions: the scope listed; myaccount.google.com/permissions showing it.
+5. myaccount.google.com/permissions: WorkspaceRadar's access, the mobile device permission listed (Radar's own Settings card
+   lists the settings read and the write permission only).
 
 **Live checks on the owner's tenant before switching on** (APIs Explorer, read-only, `customerId=my_customer`):
 1. `mobiledevices.list` with `projection=BASIC` and then `FULL`: which of `lastSync`, `email`, `os`, `deviceCompromisedStatus`,

@@ -753,7 +753,7 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
 
 20. **Phones and tablets (spec 2026-11-21 mobile devices).** Walk it on a fresh start (`scripts/e2e-server.sh stop`, `start`; the
    banner says "Mobile devices: on"), signed in at `/__e2e/login?next=/security#phones`; run the first scan. The sentences are the
-   ones in `frontend/src/lib/mobileDevices.ts` and `ProposalText.deviceOnLeaver` / `deviceCompromised` (rulings 1000 to 1028); a
+   ones in `frontend/src/lib/mobileDevices.ts` and `ProposalText.deviceOnLeaver` / `deviceCompromised` (rulings 1000 to 1037); a
    mismatch means read the code, not the doc. Days are counted back from the day the harness started. Walked on 2026-11-21 (ports
    8680/8689) with the results below.
    - **Before the grant.** The first scan's token has no device scope: `/__stub/log?contains=devices/mobile` has no entry, the app's
@@ -776,15 +776,17 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      figure, `reviewUrl` `https://admin.google.com/ac/devices/list?category=mobile`, starting "Google still lists 1 phone or tablet
      (Pixel 7) for leaver@e2e.example, a suspended account, …" and "Google reports 1 device (Galaxy S9) of bob@e2e.example as
      compromised …", both ending "Radar never wipes or blocks a device."
-   - **People** (`/seats`, both pages): `devicesRead` `READ`; `leaver@` 2, `alice@`, `bob@`, `carol@`, `dave@`, `small@` 1 each; nobody
-     else.
+   - **People** (`/seats`, both pages): `devicesRead` `READ`; `leaver@`, `alice@`, `bob@`, `carol@`, `dave@` 1 each (wiped devices are
+     not counted, so not `small@`, and `leaver@`'s iPad not); nobody else. `leaver@`'s checklist ends "Google lists 1 phone or tablet
+     for this account that was not wiped." and "Groups, Gmail delegates and files shared with others are not in what Radar reads.
+     Phones and tablets are on the Security screen. …" (ruling 1032).
    - `POST /__stub/scenario/next`, force a rescan: `leaver@`'s Pixel is WIPED, `onLeavers` 0, `DEVICE_ON_LEAVER` resolved and its
-     review gone; `bob@`'s stays.
+     review gone, `leaver@` has no People line and the checklist only the second sentence; `bob@`'s stays.
    - **Each scenario**, then force a rescan (wait on the job the POST returns), read the endpoint and Home, then
      `POST /__stub/scenario/reset`:
      - `devices-refused`: one request, 403; `REFUSED`, reason `REFUSED:HTTP_403:forbidden`, no rows; both findings kept open.
-     - `devices-empty`: one request; `READ`, every count 0 (the section's "Google lists no phones or tablets … not proof …"); both
-       findings kept open (an empty list resolves nothing, ruling 1016).
+     - `devices-empty`: one request; `READ`, every count 0 and `devicesSeen` 0 (the section's "Google lists no phones or tablets …
+       not proof …"); both findings kept open (an empty list resolves nothing, ruling 1016); the seat page has no `devices` key.
      - `devices-flood`: 30 requests (the page cap); `PARTIAL`, reason `PAGE_CAP`, `atLeast` true, 2,999 devices for 7 people
        ("At least …"); both findings kept open and updated.
      - `devices-ignore-mask`: Google sends every field; the answer is the first read's, and `deviceSecretStored` stays false.

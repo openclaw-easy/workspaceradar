@@ -17,7 +17,8 @@ calendar events); **the fourth Google write** (`transfers.insert`), which cannot
 `admin.datatransfer` asked at the first approval. `ArchitectureTest` now allow-lists exactly four writes. Also needs
 `AGENT_ACTIONS_ENABLED`; `DATA_TRANSFER_PREVIEW_CUSTOMER_IDS` for the owner's film. Migration V54 (rollback past it:
 `infra/lightsail/rollback-data-transfer.sql`). A transfer's claim timeout is 60 minutes, every other action's still 30. A release
-of a seat whose transfer is not over is held until it is. Review fix wave done (rulings 1086 to 1099). Before the flag goes on: spec §11's live checks,
+of a seat whose transfer is not over is held until it is. Review fix wave done (rulings 1086 to 1099); re-review fixes (1100 to 1103): no unfinished transfer blocks or holds past 14 days,
+and a lapsed approval is expired where it is read. Before the flag goes on: spec §11's live checks,
 then Google's verification of the scope (spec §10, for the consolidated submission).
 
 **2026-11-21: token log merged to master and deployed 2026-11-21 (9352ac9), `TOKEN_LOG_ENABLED` ON in production since 2026-11-21** (live check 2026-11-21 in the APIs Explorer on the owner's tenant: `authorize`, `request` and `revoke` all answer 200 on Business Starter; `request` returns `{}` (no events), `id.time` is RFC 3339 with `uniqueQualifier` set, `app_name`, `client_id` and `client_type` present; Google's own clients such as APIs Explorer do appear under `authorize`, so watch the first live table for noise; checks 2 and 3 (actors of a request and a removal) still open) (research

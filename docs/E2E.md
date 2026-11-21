@@ -788,10 +788,18 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
    7. **Refused and failed.** `scenario/transfer-refused`, approve `leaver@` to `bob@`: the action FAILED `HTTP_400`, the row `REFUSED`
       with `reason` `HTTP_400` (never "nothing was asked"), the checklist offers it again. `scenario/reset`, `scenario/transfer-fails`, approve `leaver@` to `alice@`, poll twice with the clock
       moved: `IN_PROGRESS`, then `FAILED` with `finishedAt` set, never "Completed".
-   8. `/__e2e/status`: `outboundRefused` empty; `/__stub/log`: `unrecognised` empty; no `ERROR` line in the server log.
-   9. **The rollback SQL** against the harness database (the container whose `data_transfer` table exists): `docker exec -i <id> psql
-      -U test -d test -v ON_ERROR_STOP=1 -1 < infra/lightsail/rollback-data-transfer.sql` answers `INSERT 0 4` three times, `DELETE 4`
-      twice (four approvals walked) and `UPDATE 0` (no release still held); a second run `INSERT 0 0`, `DELETE 0` and `UPDATE 0`; `rollback_data_transfer_evidence` keeps 4 rows of each
+   8. **Lapsed and unresolved** (rulings 1100, 1101), walked 2026-11-22: approve `leaver@` before the permission is granted (held
+      `SCOPE_REQUIRED`), then in the harness database (the container whose `data_transfer` table exists) set its proposal's
+      `expires_at` to a minute ago: within a minute the runner's sweep makes it `EXPIRED`, with no scan; the leaver endpoint answers
+      `offer: true`, `NOT_SENT`, `reason` `LAPSED` ("The approval lapsed before it could run."). Approve again, grant, let it reach
+      `IN_PROGRESS`, approve `leaver@`'s release: held `TRANSFER_UNFINISHED`. Age the `IN_PROGRESS` row by 15 days (`created_at`,
+      `requested_at`) and run the poll: the row `UNRESOLVED` with no next read, its proposal still `EXECUTED`, the checklist offers a
+      transfer again, and within a minute the held release runs (one `DELETE`). `GET /api/v1/agent/transfers?seatId={random uuid}` is 404.
+   9. `/__e2e/status`: `outboundRefused` empty; `/__stub/log`: `unrecognised` empty; no `ERROR` line in the server log.
+   10. **The rollback SQL** against the harness database (the container whose `data_transfer` table exists): `docker exec -i <id> psql
+      -U test -d test -v ON_ERROR_STOP=1 -1 < infra/lightsail/rollback-data-transfer.sql` answers one `INSERT` per transfer action, proposal and
+      row walked (a lapsed approval has a proposal and a row but no action: 3, 4, 4 on the 2026-11-22 walk), the same two `DELETE`s and
+      `UPDATE 0` (no release still held); a second run `INSERT 0 0`, `DELETE 0` and `UPDATE 0`; `rollback_data_transfer_evidence` keeps one row per row it copied, for each
       source.
    - **The flag off** (on its own start, `E2E_DATA_TRANSFER=false`; the banner says "Data transfers: off"): after the first scan the
      seats page has no `dataTransfer` key; `options` and `POST /transfers` 404; `/oauth2/grant?feature=DATA_TRANSFER` 404; no

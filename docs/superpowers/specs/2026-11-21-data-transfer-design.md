@@ -1,6 +1,6 @@
 # Transfer a leaver's Drive and calendar, as an approved step (research item #19)
 
-Branch `data-transfer-2026-11`, behind `DATA_TRANSFER_ENABLED` (default off) and `AGENT_ACTIONS_ENABLED`. Rulings 1050 to 1099
+Branch `data-transfer-2026-11`, behind `DATA_TRANSFER_ENABLED` (default off) and `AGENT_ACTIONS_ENABLED`. Rulings 1050 to 1103
 in [`docs/decisions/2026-11-21-data-transfer-rulings.md`](../../decisions/2026-11-21-data-transfer-rulings.md). Extends the
 leaver checklist (#6, [admin-log spec](2026-11-19-admin-log-design.md) §3) and the approved-action path
 ([agent spec](2026-10-28-workspace-agent-design.md) §4, [step 2 rulings](../../decisions/2026-10-31-agent-step2-rulings.md)).
@@ -46,7 +46,9 @@ whether a transfer still works once the source's licence is removed (ruling 1071
   showing every Google call (the leaver's read, the recipient's, the applications list, the transfer list, the request, and any
   later list read that settled it). Undo is never offered.
 - **A release of the same seat** is held (`TRANSFER_UNFINISHED`) while its transfer is not over, however it was approved, and runs
-  on its own once Google says the transfer ended; its approval dialog says so beforehand (ruling 1093, replacing 1071's warning).
+  on its own once Google says the transfer ended, or at the latest 14 days after it was requested (ruling 1100); its approval dialog
+  says so beforehand (ruling 1093, replacing 1071's warning). A scheduled release held past its `run_by` ends `SCHEDULE_MISSED` and
+  waits for the admin's new date (R-3). A release after a transfer closed `UNRESOLVED` says to check the Admin console first.
 
 Not in Home's cards, Approve all, the weekly's proposals, the email's approve links or Activity's Proposals tab (ruling 1073).
 
@@ -119,7 +121,10 @@ answer. Due: every 5 minutes for the first hour, every 30 up to two days, every 
 Status mapping (ruling 1062): `completed` COMPLETED (only when every requested application's own status agrees, ruling 1090),
 `failed` FAILED, `new`/`pending` REQUESTED, `inProgress` IN_PROGRESS, anything else UNRECOGNISED. A later read with no code did not
 answer and only defers. A 404 is UNRECOGNISED with no code and ends the reads. A final row is never moved back; an UNRECOGNISED row
-whose reads ended no longer blocks its leaver (ruling 1088). A weekly scan is not used: a week is too long to say "requested".
+whose reads ended no longer blocks its leaver (ruling 1088). **No unfinished transfer blocks for ever (ruling 1100):** 14 days after
+its request (or approval) it stops blocking and holding, and the poll closes it `UNRESOLVED` (final; an approval still open on it
+ends FAILED). A row that cannot be read for want of the permission offers the grant (ruling 1102). A lapsed approval is expired where
+it is read, never left to the weekly scan (ruling 1101). A weekly scan is not used: a week is too long to say "requested".
 
 ### 4.5 An unknown request (`settleUnknownTransfers`, ruling 1066)
 Never resent, and a scan does not settle it (`settleUnknown` excludes the kind: a scan measures nothing a transfer changes). At

@@ -105,6 +105,27 @@ class GroupsAuditStageTest : ApiTestBase() {
     }
 
     @Test
+    fun `a group an open finding names that the complete list no longer has is recorded as absent, and only from a complete list (ruling 994)`() {
+        val t = tenant("C-ga-absent")
+        val finding = com.licencereclaim.agent.Finding(
+            UUID.randomUUID(), t, com.licencereclaim.agent.FindingKind.GROUP_OPEN_TO_INTERNET, com.licencereclaim.agent.SubjectType.DOMAIN, null, null, "k",
+            null, null, null, com.licencereclaim.dormancy.Confidence.HIGH, mapOf("allGroups" to listOf("open@fixture.example", "gone@fixture.example")),
+            java.time.Instant.EPOCH, java.time.Instant.EPOCH, UUID.randomUUID(), UUID.randomUUID(), null, null, com.licencereclaim.agent.AdminState.OPEN, null, null,
+        )
+        val findings = org.mockito.Mockito.mock(com.licencereclaim.persistence.FindingRepository::class.java)
+        org.mockito.Mockito.`when`(findings.openOfKind(t, com.licencereclaim.agent.FindingKind.GROUP_OPEN_TO_INTERNET)).thenReturn(listOf(finding))
+        val withFindings = GroupsAuditStage(repo, FeatureGates(agentProps, groupsAuditEnabled = true), credentials, findings = findings)
+        val job = jobs.create(t, 90)
+        val complete = GroupsClient().getGroupsAudit(Duration.ZERO, true).copy(listedEmails = setOf("open@fixture.example"))
+        withFindings.run(tenants.find(t)!!, job, GroupsClient(listing = complete), roster())
+        assertThat(repo.scan(t, job.id)!!.absentGroups).containsExactly("gone@fixture.example")
+
+        val job2 = jobs.create(t, 90)
+        withFindings.run(tenants.find(t)!!, job2, GroupsClient(listing = complete.copy(listComplete = false)), roster())
+        assertThat(repo.scan(t, job2.id)!!.absentGroups).describedAs("a cut list says nothing is gone").isEmpty()
+    }
+
+    @Test
     fun `without the group scope nothing is asked, and without the settings scope the settings are not`() {
         val none = tenant("C-ga-none", OAuthScopes.SENSITIVE)
         val job = jobs.create(none, 90)

@@ -12,8 +12,8 @@ object GroupsRead {
     /** Ruling 954: the whole read stops starting requests after this; what was not read is unread, never "none". */
     val BUDGET: Duration = Duration.ofSeconds(120)
 
-    /** Fix wave M-3 (ruling 979): the longest one call's retries may wait in all. */
-    const val MAX_RETRY_WAIT_MS = 5_000L
+    /** Fix wave M-3 (ruling 979), re-review R-4 (ruling 997): the longest one call's retries may wait in all. */
+    const val MAX_RETRY_WAIT_MS = 15_000L
 
     /** Directory pages are at most 200 (Directory API limits page, fetched 2026-11-21). */
     const val PAGE_SIZE = 200
@@ -114,6 +114,8 @@ data class GroupsListing(
     /** Fix wave M-6 (ruling 984): every listed group's id and address domain, in memory only, so a member group of ours is never outside. */
     val listedIds: Set<String> = emptySet(),
     val listedDomains: Set<String> = emptySet(),
+    /** Ruling 994: every listed group's address (lower case), in memory only, so a named group that no longer exists can drop out. */
+    val listedEmails: Set<String> = emptySet(),
 ) {
     /** Whether the list itself could be read: without it nothing is known of any group. */
     val fetched: Boolean get() = listReason == null || listed > 0

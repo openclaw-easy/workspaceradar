@@ -6,6 +6,8 @@
 -- One row per scan whose groups read ran. Each status: READ, PARTIAL, NOT_GRANTED, NOT_ENABLED (the Groups Settings API is off in
 -- our Google Cloud project), PERMISSION_DENIED or FAILED. list_status: the group list; settings_status and members_status: what was
 -- read of the examined groups (the first 200 by address, ruling 953). reason: codes only (TIME_BUDGET, PAGE_CAP, HTTP_404, ...).
+-- absent_groups: group addresses an open groups finding named that this scan's complete group list no longer has (ruling 994): they
+-- drop out of the finding. Organisation data, at most 500.
 create table groups_audit_scan (
     scan_job_id      uuid        not null primary key,
     tenant_id        uuid        not null references tenant(id) on delete cascade,
@@ -19,6 +21,7 @@ create table groups_audit_scan (
     settings_read    int         not null default 0,
     members_read     int         not null default 0,
     members_partial  int         not null default 0,
+    absent_groups    text[]      not null default '{}',
     read_at          timestamptz not null,
     constraint groups_audit_scan_status_ck check (
         list_status in ('READ', 'PARTIAL', 'NOT_GRANTED', 'NOT_ENABLED', 'PERMISSION_DENIED', 'FAILED')
@@ -26,6 +29,7 @@ create table groups_audit_scan (
         and members_status in ('READ', 'PARTIAL', 'NOT_GRANTED', 'NOT_ENABLED', 'PERMISSION_DENIED', 'FAILED')
     ),
     constraint groups_audit_scan_reason_ck check (reason is null or char_length(reason) <= 120),
+    constraint groups_audit_scan_absent_ck check (cardinality(absent_groups) <= 500),
     constraint groups_audit_scan_counts_ck check (
         groups_listed >= 0 and groups_examined >= 0 and groups_examined <= groups_listed and settings_read between 0 and groups_examined
         and members_read >= 0 and members_partial >= 0 and members_read + members_partial <= groups_examined

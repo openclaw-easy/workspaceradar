@@ -21,7 +21,10 @@ import com.licencereclaim.persistence.GroupAuditRow
 object GroupsFindings {
     /** Spec §4: a finding names at most this many groups in its text; [ALL_KEPT] are kept to carry them across scans. */
     const val MAX_NAMED = 10
-    const val ALL_KEPT = 200
+    /** Re-review R-5 (ruling 998): names kept to carry; past it the oldest carried ones drop out and are counted. */
+    const val ALL_KEPT = 500
+    /** Re-review R-1 (ruling 994): a group carried, unread, for more than this many scans in a row drops out of the finding. */
+    const val MAX_CARRY_SCANS = 4
 
     data class Outcome(val candidates: List<FindingCandidate>, val resolvable: Set<FindingKind>)
 
@@ -48,6 +51,10 @@ object GroupsFindings {
     fun named(f: Finding?): List<String> =
         ((f?.details?.get("allGroups") ?: f?.details?.get("groups")) as? List<*>).orEmpty().filterIsInstance<String>()
 
+    /** How many scans in a row each carried group has gone unread (ruling 994). */
+    fun carriedScans(f: Finding?): Map<String, Int> =
+        (f?.details?.get("carriedScans") as? Map<*, *>).orEmpty().mapNotNull { (k, v) -> (k as? String)?.let { it to ((v as? Number)?.toInt() ?: 0) } }.toMap()
+
     fun evaluate(g: GroupsFacts, open: Map<FindingKind, Finding>): Outcome {
         val candidates = mutableListOf<FindingCandidate>()
         val resolvable = mutableSetOf<FindingKind>()
@@ -57,15 +64,27 @@ object GroupsFindings {
             val flagged = g.rows.filter(rule.flagged)
             val flaggedEmails = flagged.map { it.email }.toSet()
             val checked = g.rows.filter(rule.checked).map { it.email }.toSet()
-            val carried = if (complete) emptyList() else (named(open[rule.kind]) - checked - flaggedEmails).sorted()
+            val previous = open[rule.kind]
+            val before = named(previous) - checked - flaggedEmails
+            // Ruling 994: a named group the complete list no longer has is gone; one carried unread too long drops out.
+            val absent = before.filter { it in g.scan.absentGroups }
+            val carriedFor = carriedScans(previous)
+            val stillUnread = (before - absent.toSet()).sorted()
+            val stale = if (complete) emptyList() else stillUnread.filter { (carriedFor[it] ?: 0) + 1 > MAX_CARRY_SCANS }
+            val carriedAll = if (complete) emptyList() else stillUnread - stale.toSet()
+            val room = (ALL_KEPT - flaggedEmails.size).coerceAtLeast(0)
+            val carried = carriedAll.take(room)
+            val overflow = carriedAll.size - carried.size
             val names = (flaggedEmails.sorted() + carried)
             if (names.isEmpty()) {
-                if (!complete && open[rule.kind] != null) resolvable += rule.kind
+                if (!complete && previous != null) resolvable += rule.kind
                 continue
             }
             val details = mapOf(
                 "groups" to names.take(MAX_NAMED), "moreGroups" to (names.size - MAX_NAMED).coerceAtLeast(0), "count" to names.size,
-                "allGroups" to names.take(ALL_KEPT), "atLeast" to !complete, "notRechecked" to carried.size,
+                "allGroups" to names, "atLeast" to !complete, "notRechecked" to carried.size,
+                "carriedScans" to carried.associateWith { (carriedFor[it] ?: 0) + 1 },
+                "droppedAbsent" to if (complete) 0 else absent.size, "droppedStale" to stale.size + overflow,
             ) + rule.extra(flagged)
             candidates += FindingCandidate(rule.kind, SubjectType.DOMAIN, null, null, null, null, null, Confidence.HIGH, details)
         }

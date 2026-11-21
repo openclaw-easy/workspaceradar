@@ -577,7 +577,10 @@ object StubDomain {
         @Volatile var groupsSettingsDisabled: Boolean = false
         @Volatile var groupsFlood: Boolean = false
         @Volatile var groupsClosed: Boolean = false
-        fun allGroups(): List<StubGroup> = (groups(groupsClosed) + if (groupsFlood) bulkGroups() else emptyList()).sortedBy { it.email }
+        /** Ruling 994: `scenario/groups-forum-deleted` takes `public-forum@` out of the domain. */
+        @Volatile var forumDeleted: Boolean = false
+        fun allGroups(): List<StubGroup> = (groups(groupsClosed) + if (groupsFlood) bulkGroups() else emptyList())
+            .filterNot { forumDeleted && it.id == "g-forum" }.sortedBy { it.email }
         /** Google documents a negative total for some customers; `POST /__stub/scenario/negative-total-quota` answers as one. */
         @Volatile var negativeTotalQuota: Boolean = false
         /** `POST /__stub/scenario/reject-mail-app-keys`: Google answers 400 to any request naming a mail-app key. */

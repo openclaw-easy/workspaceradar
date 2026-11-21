@@ -97,7 +97,7 @@ describe("GroupsAuditSection", () => {
       route(() => json(200, dto({ state, settingsStatus: "NOT_GRANTED", settingsRead: 0, groups: [group({ settingsRead: false, whoCanJoin: null, whoCanViewGroup: null })] })));
       await show();
       expect(screen.queryByText(/None of the groups read is open/)).toBeNull();
-      expect(screen.getAllByText("Radar looked at your one group. It read none of their settings. The rest is unknown, not fine.").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("Radar looked at your one group. It read none of its settings. The rest is unknown, not fine.").length).toBeGreaterThan(0);
       expect(screen.getAllByText("Settings not read").length).toBeGreaterThan(0);
     }
   });

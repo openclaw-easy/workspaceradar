@@ -17,18 +17,18 @@ abstract class GroupsOnTestBase : AgentTestBase() {
     protected fun seedGroups(
         tenantId: UUID, job: UUID, rows: List<GroupAuditRow>,
         list: GroupsReadStatus = GroupsReadStatus.READ, settings: GroupsReadStatus = GroupsReadStatus.READ, members: GroupsReadStatus = GroupsReadStatus.READ,
-        listed: Int = rows.size, complete: Boolean = true, reason: String? = null,
+        listed: Int = rows.size, complete: Boolean = true, reason: String? = null, absent: Set<String> = emptySet(),
     ) {
         jdbc.sql("delete from groups_audit_group where tenant_id = ? and scan_job_id = ?").params(tenantId, job).update()
         jdbc.sql("delete from groups_audit_scan where tenant_id = ? and scan_job_id = ?").params(tenantId, job).update()
         jdbc.sql(
             """insert into groups_audit_scan (scan_job_id, tenant_id, list_status, settings_status, members_status, reason, groups_listed,
-                                              list_complete, groups_examined, settings_read, members_read, members_partial, read_at)
-               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                              list_complete, groups_examined, settings_read, members_read, members_partial, read_at, absent_groups)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::text[])""",
         ).params(
             job, tenantId, list.name, settings.name, members.name, reason, listed, complete, rows.size, rows.count { it.settingsRead },
             rows.count { it.membersRead == com.licencereclaim.google.GroupPartRead.READ }, rows.count { it.membersRead == com.licencereclaim.google.GroupPartRead.PARTIAL },
-            Timestamp.from(Instant.parse("2026-11-21T08:00:00Z")),
+            Timestamp.from(Instant.parse("2026-11-21T08:00:00Z")), absent.toTypedArray(),
         ).update()
         rows.forEach { r ->
             jdbc.sql(

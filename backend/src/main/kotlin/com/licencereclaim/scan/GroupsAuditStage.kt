@@ -32,6 +32,8 @@ class GroupsAuditStage(
     private val gates: FeatureGates,
     private val credentials: CredentialRepository,
     private val clock: Clock = Clock.systemUTC(),
+    /** Ruling 994: the open groups findings, so a group they name that the complete list no longer has is recorded as absent. */
+    private val findings: com.licencereclaim.persistence.FindingRepository? = null,
 ) {
     fun enabled(tenant: Tenant): Boolean = gates.groupsAudit(tenant)
 
@@ -52,7 +54,13 @@ class GroupsAuditStage(
         val listing = if (groupsGranted) client.getGroupsAudit(GroupsRead.BUDGET, settingsGranted) else null
         val seats = roster.users.associate { it.id to GroupSeat(ReclamationCalculator.seatIdFor(tenant.id, it.id), it.suspended || it.archived) }
         val own = DriveAggregator.ownDomains(tenant.primaryDomain, roster.users.map { it.primaryEmail })
-        val (scan, rows) = GroupsAuditor.reduce(listing, seats, own, groupsGranted, settingsGranted, clock.instant().truncatedTo(ChronoUnit.SECONDS))
+        val (reduced, rows) = GroupsAuditor.reduce(listing, seats, own, groupsGranted, settingsGranted, clock.instant().truncatedTo(ChronoUnit.SECONDS))
+        // Ruling 994: only a list that ended can say a group is gone; the names compared are the findings' own, never a member's.
+        val absent = if (listing != null && listing.fetched && listing.listComplete && findings != null) {
+            com.licencereclaim.agent.FindingKind.GROUPS_KINDS.flatMap { k -> findings.openOfKind(tenant.id, k) }
+                .flatMap(com.licencereclaim.groups.GroupsFindings::named).toSet() - listing.listedEmails
+        } else emptySet()
+        val scan = reduced.copy(absentGroups = absent)
         repo.save(tenant.id, job.id, scan, rows)
         log.info(
             "groups audit for scan {} tenant {}: list={} settings={} members={} listed={} complete={} examined={} settingsRead={} membersRead={} partial={} reason={} open={} outside={} leaverOwned={}",

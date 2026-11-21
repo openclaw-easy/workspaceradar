@@ -97,6 +97,44 @@ class GroupsFindingsTest : GroupsOnTestBase() {
     }
 
     @Test
+    fun `a named group the complete list no longer has drops out with a plain line, and one carried too long too (re-review R-1)`() {
+        val (t, j1) = runFixtureScan("groups-bounded")
+        seedGroups(t, j1, listOf(openGroup("a@fixture.example"), openGroup("b@fixture.example"), openGroup("c@fixture.example")))
+        hook.afterScan(t, jobs.find(t, j1)!!)
+        fun rescan(rows: List<com.licencereclaim.persistence.GroupAuditRow>, absent: Set<String> = emptySet()) {
+            val j = orchestrator.runNow(t, com.licencereclaim.google.FixtureDomain.THRESHOLD_DAYS, com.licencereclaim.google.FixtureDomain.client, com.licencereclaim.google.FixtureDomain.TODAY).id
+            seedGroups(t, j, rows, listed = 265, absent = absent)
+            hook.afterScan(t, jobs.find(t, j)!!)
+        }
+        fun review() = proposals.open(t, Instant.now(), java.time.LocalDate.now()).single { ProposalKey.about(it.key) == FindingKind.GROUP_OPEN_TO_INTERNET }.explanation
+        // a deleted: gone from the complete list. b and c not examined: carried.
+        rescan(listOf(openGroup("z@fixture.example").copy(whoCanJoin = "INVITED_CAN_JOIN")), absent = setOf("a@fixture.example"))
+        var f = openKinds(t).getValue(FindingKind.GROUP_OPEN_TO_INTERNET)
+        assertThat(f.details["allGroups"]).isEqualTo(listOf("b@fixture.example", "c@fixture.example"))
+        assertThat(review()).contains("1 group named before no longer exists in Google and is left out.").doesNotContain("a@fixture.example")
+        // b is re-read open each time (kept); c stays unread: carried for scans 1..4, dropped on the 5th unread scan.
+        repeat(3) { rescan(listOf(openGroup("b@fixture.example"))) }
+        f = openKinds(t).getValue(FindingKind.GROUP_OPEN_TO_INTERNET)
+        assertThat(f.details["allGroups"]).isEqualTo(listOf("b@fixture.example", "c@fixture.example"))
+        rescan(listOf(openGroup("b@fixture.example")))
+        f = openKinds(t).getValue(FindingKind.GROUP_OPEN_TO_INTERNET)
+        assertThat(f.details["allGroups"]).isEqualTo(listOf("b@fixture.example"))
+        assertThat(review()).contains("1 group Radar could not check for several scans in a row is left out.")
+    }
+
+    @Test
+    fun `a finding with groups read and groups carried says whose count it is (re-review R-3)`() {
+        val f = Finding(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), FindingKind.GROUP_OUTSIDE_MEMBERS, SubjectType.DOMAIN, null, null, "k", null, null, null,
+            com.licencereclaim.dormancy.Confidence.HIGH,
+            mapOf("groups" to listOf("a@x.test", "b@x.test"), "count" to 2, "outsideMembers" to 3, "domains" to listOf("p.test"), "notRechecked" to 1, "atLeast" to true),
+            Instant.EPOCH, Instant.EPOCH, java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), null, null, AdminState.OPEN, null, null)
+        assertThat(ProposalText.groups(f)).isEqualTo(
+            "At least 2 groups have members outside your domain: a@x.test, b@x.test. 3 outside members in the groups Radar read this scan (from p.test). " +
+                "Check that each still needs to be there. Radar could not check 1 of them again on this scan.",
+        )
+    }
+
+    @Test
     fun `a part not read at all keeps the finding and its review says this scan could not check (fix wave N-7)`() {
         val (t, j1) = runFixtureScan("groups-unchecked")
         seedGroups(t, j1, listOf(openGroup()))

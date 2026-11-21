@@ -49,8 +49,10 @@ export function coverageText(listed: number, listComplete: boolean, examined: nu
       ? `${NAME} looked at your one group.`
       : `${NAME} looked at all ${listed} groups.`;
   const parts: string[] = [];
-  if (settingsRead < examined) parts.push(settingsRead === 0 ? "none of their settings" : `the settings of ${settingsRead} of them`);
-  if (membersRead < examined) parts.push(`every member of ${membersRead} of them`);
+  // Re-review R-6 (ruling 999): one group is "its", never "their".
+  const one = examined === 1;
+  if (settingsRead < examined) parts.push(settingsRead === 0 ? (one ? "none of its settings" : "none of their settings") : `the settings of ${settingsRead} of them`);
+  if (membersRead < examined) parts.push(one ? "not every one of its members" : `every member of ${membersRead} of them`);
   return parts.length === 0 ? head : `${head} It read ${parts.join(" and ")}. The rest is unknown, not fine.`;
 }
 

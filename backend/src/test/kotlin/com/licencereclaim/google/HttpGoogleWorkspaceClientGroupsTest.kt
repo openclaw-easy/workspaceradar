@@ -187,13 +187,18 @@ class HttpGoogleWorkspaceClientGroupsTest {
         route = { r ->
             if (r.requestUrl!!.encodedPath.startsWith("/groups/v1/groups/a")) ok("""{"whoCanJoin":"something odd","whoCanViewGroup":42,"allowExternalMembers":"maybe"}""")
             else if (r.requestUrl!!.encodedPath.startsWith("/groups/v1/groups/b")) ok("""{"whoCanJoin":"anyone_can_join","whoCanViewGroup":"ALL_MEMBERS_CAN_VIEW"}""")
+            else if (r.requestUrl!!.encodedPath.startsWith("/groups/v1/groups/c")) ok("""{"whoCanJoin":"anyone_can_join","whoCanViewGroup":"all_members_can_view","allowExternalMembers":false}""")
             else standard(r)
         }
-        val (a, b) = client().getGroupsAudit(GroupsRead.BUDGET, true).groups
+        route.let { prev -> route = { r -> if (r.requestUrl!!.encodedPath == "/admin/directory/v1/groups") ok(groupsPage("a@acme.test", "b@acme.test", "c@acme.test")) else prev(r) } }
+        val (a, b, c) = client().getGroupsAudit(GroupsRead.BUDGET, true).groups
+        assertThat(c.settings!!.whoCanJoin).describedAs("lower case is read").isEqualTo("ANYONE_CAN_JOIN")
+        assertThat(c.settings!!.allowExternalMembers).isFalse()
         assertThat(a.settings).isNull()
         assertThat(a.settingsReason).isEqualTo(GroupsRead.UNREADABLE_RESPONSE)
-        assertThat(b.settings!!.whoCanJoin).isEqualTo("ANYONE_CAN_JOIN")
-        assertThat(b.settings!!.allowExternalMembers).isNull()
+        // Re-review R-2 (ruling 995): anyone can join without a readable allowExternalMembers is not read either.
+        assertThat(b.settings).isNull()
+        assertThat(b.settingsReason).isEqualTo(GroupsRead.UNREADABLE_RESPONSE)
         val (scan, rows) = com.licencereclaim.groups.GroupsAuditor.reduce(client().getGroupsAudit(GroupsRead.BUDGET, true), emptyMap(), setOf("acme.test"), true, true, clock.get())
         assertThat(rows.first().settingsRead).isFalse()
         assertThat(scan.settingsStatus).isEqualTo(com.licencereclaim.persistence.GroupsReadStatus.PARTIAL)
@@ -231,5 +236,6 @@ class HttpGoogleWorkspaceClientGroupsTest {
         val l = client().getGroupsAudit(GroupsRead.BUDGET, true)
         assertThat(l.listedIds).containsExactlyInAnyOrder("id-a", "id-b")
         assertThat(l.listedDomains).containsExactlyInAnyOrder("acme.test", "alias.test")
+        assertThat(l.listedEmails).containsExactlyInAnyOrder("a@acme.test", "b@alias.test")
     }
 }

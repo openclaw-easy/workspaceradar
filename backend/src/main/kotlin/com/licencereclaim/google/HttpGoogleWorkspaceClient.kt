@@ -1236,6 +1236,7 @@ class HttpGoogleWorkspaceClient(
         return GroupsListing(
             distinct.size, listComplete, listReason, examined, readSettings, settingsStop, membersStop,
             listedIds = distinct.map { it.id }.toSet(), listedDomains = distinct.mapNotNull { GroupsEvidence.domainOf(it.email) }.toSet(),
+            listedEmails = distinct.map { it.email }.toSet(),
         )
     }
 
@@ -1266,7 +1267,12 @@ class HttpGoogleWorkspaceClient(
                     }
                     val values = GroupSettingsValues(word("whoCanJoin"), word("whoCanViewGroup"), word("whoCanViewMembership"), word("whoCanPostMessage"), external)
                     // Fix wave I-3 (ruling 980): the two values the finding rests on, or the settings are not read (never "closed").
-                    if (values.whoCanJoin == null || values.whoCanViewGroup == null) null to GroupsRead.UNREADABLE_RESPONSE else values to null
+                    // Re-review R-2 (ruling 995): "anyone can join" is decided by `allowExternalMembers` too, so without it the group is not read.
+                    when {
+                        values.whoCanJoin == null || values.whoCanViewGroup == null -> null to GroupsRead.UNREADABLE_RESPONSE
+                        values.whoCanJoin == GroupsRead.ANYONE_CAN_JOIN && values.allowExternalMembers == null -> null to GroupsRead.UNREADABLE_RESPONSE
+                        else -> values to null
+                    }
                 }
             }
         }

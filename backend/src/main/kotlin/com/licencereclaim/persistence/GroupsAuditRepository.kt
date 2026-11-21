@@ -29,6 +29,8 @@ data class GroupsAuditScanRecord(
     val membersRead: Int,
     val membersPartial: Int,
     val readAt: Instant,
+    /** Ruling 994: addresses an open groups finding named that this scan's complete list no longer has. */
+    val absentGroups: Set<String> = emptySet(),
 ) {
     /** Every listed group was examined: the list ended and nothing was left past the cap. */
     val everyGroupExamined: Boolean get() = listComplete && groupsExamined == groupsListed
@@ -75,13 +77,14 @@ class GroupsAuditRepository(private val jdbc: JdbcClient, private val jdbcTempla
         val examined = maxOf(scan.groupsExamined, rows.size)
         jdbc.sql(
             """insert into groups_audit_scan (scan_job_id, tenant_id, list_status, settings_status, members_status, reason, groups_listed,
-                                              list_complete, groups_examined, settings_read, members_read, members_partial, read_at)
-               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                              list_complete, groups_examined, settings_read, members_read, members_partial, read_at, absent_groups)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::text[])""",
         ).params(
             jobId, tenantId, scan.listStatus.name, scan.settingsStatus.name, scan.membersStatus.name, scan.reason?.take(MAX_REASON),
             maxOf(scan.groupsListed, examined), scan.listComplete, examined,
             scan.settingsRead.coerceIn(0, examined), scan.membersRead.coerceIn(0, examined),
             scan.membersPartial.coerceIn(0, examined - scan.membersRead.coerceIn(0, examined)), Timestamp.from(scan.readAt),
+            scan.absentGroups.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct().sorted().take(MAX_ABSENT).toTypedArray(),
         ).update()
         if (rows.isEmpty()) return
         jdbcTemplate.batchUpdate(
@@ -103,13 +106,14 @@ class GroupsAuditRepository(private val jdbc: JdbcClient, private val jdbcTempla
     fun scan(tenantId: UUID, jobId: UUID): GroupsAuditScanRecord? =
         jdbc.sql(
             """select list_status, settings_status, members_status, reason, groups_listed, list_complete, groups_examined, settings_read,
-                      members_read, members_partial, read_at
+                      members_read, members_partial, read_at, absent_groups
                from groups_audit_scan where tenant_id = ? and scan_job_id = ?""",
         ).params(tenantId, jobId).query { rs, _ ->
             GroupsAuditScanRecord(
                 status(rs.getString("list_status")), status(rs.getString("settings_status")), status(rs.getString("members_status")),
                 rs.getString("reason"), rs.getInt("groups_listed"), rs.getBoolean("list_complete"), rs.getInt("groups_examined"),
                 rs.getInt("settings_read"), rs.getInt("members_read"), rs.getInt("members_partial"), rs.getTimestamp("read_at").toInstant(),
+                texts(rs, "absent_groups").toSet(),
             )
         }.optional().orElse(null)
 
@@ -166,6 +170,7 @@ class GroupsAuditRepository(private val jdbc: JdbcClient, private val jdbcTempla
         const val MAX_REASON = 120
         const val MAX_NAME = 120
         const val MAX_DOMAINS = 5
+        const val MAX_ABSENT = 500
 
         /** The two tables, children first: what [ScanResultRepository.deleteResults] clears for a failed scan. */
         val TABLES = listOf("groups_audit_group", "groups_audit_scan")

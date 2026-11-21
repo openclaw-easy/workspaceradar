@@ -671,17 +671,29 @@ object ProposalText {
                 val domains = (f.details["domains"] as? List<*>).orEmpty().filterIsInstance<String>()
                 val from = if (domains.isEmpty()) "" else " (from ${domains.joinToString(", ")})"
                 // Ruling 978: a finding that only carries groups this scan did not read again has no count of its own; none is said.
+                // Re-review R-3 (ruling 996): with groups carried, the count is of the groups read this scan, and says so.
+                val mixed = ((f.details["notRechecked"] as? Number)?.toInt() ?: 0) > 0
+                val scope = if (mixed) "in the groups Radar read this scan" else "in all"
                 val counted = when {
                     people <= 0 -> ""
-                    people == 1 -> "1 outside member in all$from. "
-                    else -> "$people outside members in all$from. "
+                    people == 1 -> "1 outside member $scope$from. "
+                    else -> "$people outside members $scope$from. "
                 }
                 "$n ${verb("has", "have")} members outside your domain: $list. ${counted}Check that each still needs to be there."
             }
             FindingKind.GROUP_OWNED_BY_LEAVERS ->
                 "$n ${verb("is", "are")} owned only by suspended or archived accounts: $list. Give each group an owner whose account is active."
             else -> "Check these groups: $list."
-        } + if (unchecked) GROUPS_NOT_RECHECKED else notRechecked((f.details["notRechecked"] as? Number)?.toInt() ?: 0)
+        } + if (unchecked) GROUPS_NOT_RECHECKED else notRechecked((f.details["notRechecked"] as? Number)?.toInt() ?: 0) +
+            dropped((f.details["droppedAbsent"] as? Number)?.toInt() ?: 0, (f.details["droppedStale"] as? Number)?.toInt() ?: 0)
+    }
+
+    /** Re-review R-1 (ruling 994): groups that dropped out of the finding on this scan, said plainly. */
+    private fun dropped(absent: Int, stale: Int): String = buildString {
+        if (absent == 1) append(" 1 group named before no longer exists in Google and is left out.")
+        if (absent > 1) append(" $absent groups named before no longer exist in Google and are left out.")
+        if (stale == 1) append(" 1 group Radar could not check for several scans in a row is left out.")
+        if (stale > 1) append(" $stale groups Radar could not check for several scans in a row are left out.")
     }
 
     /** Fix wave I-2 (ruling 978): groups a finding still names because this scan could not read them again. */

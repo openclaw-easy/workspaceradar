@@ -1076,6 +1076,7 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             method == "POST" && path == "/__stub/scenario/groups-refused" -> { state.groupsRefused = true; state.label += ", groups refused"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/groups-settings-disabled" -> { state.groupsSettingsDisabled = true; state.label += ", Groups Settings API disabled"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/groups-flood" -> { state.groupsFlood = true; state.label += ", 260 more groups"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/groups-forum-deleted" -> { state.forumDeleted = true; state.label += ", public forum deleted"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/groups-closed" -> { state.groupsClosed = true; state.label += ", public forum closed"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/reset" -> { state = StubDomain.State(); mapOf("scenario" to state.label) }
             else -> null

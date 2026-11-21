@@ -286,7 +286,8 @@ class E2eController(
             "select exists (select 1 from scan_evidence where endpoint = 'members.list' and response_body::text like '%@%')",
         ).query(Boolean::class.java).single()
         val memberAddressInScanRow = "groups_audit_scan" in tables &&
-            jdbc.sql("select exists (select 1 from groups_audit_scan r where r::text like '%@%')").query(Boolean::class.java).single()
+            // absent_groups (ruling 994) holds group addresses, organisation data: everything else on the row must hold no address.
+            jdbc.sql("select exists (select 1 from groups_audit_scan r where (to_jsonb(r) - 'absent_groups')::text like '%@%')").query(Boolean::class.java).single()
         return outsideStored || memberAddressInEvidence || memberAddressInScanRow
     }
 

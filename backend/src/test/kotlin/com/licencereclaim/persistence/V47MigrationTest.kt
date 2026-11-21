@@ -57,6 +57,7 @@ class V47MigrationTest : PostgresTestBase() {
             refused("negative events") { scanRow(", events_seen", ", ?", -1) }
             refused("a boundary over a thousand keys") { scanRow(", boundary_keys", ", ?::text[]", (1..1001).map { "k$it" }.toTypedArray()) }
             refused("coverage over 2000 bytes") { scanRow(", coverage", ", ?::jsonb", "{\"x\":\"${"y".repeat(2100)}\"}") }
+            refused("negative uncovered seats") { scanRow(", uncovered_seats", ", ?", -1) }
             refused("news over 1000 bytes") { scanRow(", news", ", ?::jsonb", "{\"x\":\"${"y".repeat(1100)}\"}") }
             refused("another tenant's scan") {
                 shared.sql("insert into $schema.drive_sharing_scan (scan_job_id, tenant_id, fetched, window_start, window_end) values (?, ?, true, now(), now())")
@@ -77,12 +78,16 @@ class V47MigrationTest : PostgresTestBase() {
             refused("a negative open-file count") { owner("SEAT", seat, ", open_files", ", ?", -1) }
             refused("a negative open folder count") { owner("SEAT", seat, ", open_via_folder", ", ?", -1) }
             refused("a negative open folders count") { owner("SEAT", seat, ", open_folders", ", ?", -1) }
+            refused("an open first date without its last") { owner("SEAT", seat, ", open_first_at", ", now()") }
+            refused("an open last date without its first") { owner("SEAT", seat, ", open_last_at", ", now()") }
+            refused("open first after open last") { owner("SEAT", seat, ", open_first_at, open_last_at", ", now(), now() - interval '1 day'") }
             refused("eleven member domains") { owner("SEAT", seat, ", member_domains", ", ?::text[]", (1..11).map { "d$it.example" }.toTypedArray()) }
             refused("a member domain over 253 characters") { owner("SEAT", seat, ", member_domains", ", ?::text[]", arrayOf("${"a".repeat(250)}.com")) }
             refused("a negative member domain count") { owner("SEAT", seat, ", more_member_domains", ", ?", -1) }
             refused("eleven domains") { owner("SEAT", seat, ", outside_file_domains", ", ?::text[]", (1..11).map { "d$it.example" }.toTypedArray()) }
             refused("a domain over 253 characters") { owner("SEAT", seat, ", outside_file_domains", ", ?::text[]", arrayOf("${"a".repeat(250)}.com")) }
             owner("SEAT", seat, ", outside_file_domains", ", ?::text[]", arrayOf("${"a".repeat(249)}.com", "b.example"))
+            owner("SHARED_DRIVE", seat, ", open_first_at, open_last_at", ", now() - interval '2 days', now()")
             refused("a seat of another tenant") {
                 shared.sql("insert into $schema.drive_sharing_owner (tenant_id, scan_job_id, owner_kind, seat_id, first_at, last_at) values (?, ?, 'SEAT', ?, now(), now())")
                     .params(otherTenant, job, seat).update()

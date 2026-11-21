@@ -12,10 +12,14 @@ This file is the **current state**. What happened each day, and why, is in
 
 **2026-11-21: daily admin-log poll built on branch `admin-poll-2026-11`, not merged, behind `ADMIN_LOG_POLL_ENABLED` (off)**
 (research item #24; spec `docs/superpowers/specs/2026-11-21-admin-log-poll-design.md`, rulings 850 to 878 in
-`docs/decisions/2026-11-21-admin-log-poll-rulings.md`, FEATURES §25). Once a tenant-local day at 07:00, the same `admin` and `login`
+`docs/decisions/2026-11-21-admin-log-poll-rulings.md`, FEATURES §26). Once a tenant-local day at 07:00, the same `admin` and `login`
 names a scan reads, over a short window, under the held audit scope: no new scope, no Google write. Security's "Since this scan"
 rows, Home's daily-check line, and an opt-in "Same-day security alerts" routine (default off, at most one email a day, counts only).
 The weekly briefing still counts every event once, on the next scan. Migration V50 (V49 is a parallel branch's). Not deployed.
+Final review's fix wave done (rulings 879 to 894): the read's own time, the last stored read kept apart from today's claim,
+provisional rows the next scan repairs, its own thread and time budget, the alert unavailable without weekly rescans or the audit
+permission; privacy policy, DPA and support page name the daily read and the alert (dated 2026-11-21).
+- **Merge order:** the token-log branch (V49) merges and deploys first; this migration stays V50 (ruling 894).
 - **Before the flag goes on, the owner's:** merge after review, deploy with the flag off, then the spec §6 live checks (a short
   `startTime` accepted; one day's read on the owner's tenant with Demo User given and removed an admin role; the alert in the inbox),
   then `ADMIN_LOG_POLL_ENABLED=true` in the instance's `.env`.

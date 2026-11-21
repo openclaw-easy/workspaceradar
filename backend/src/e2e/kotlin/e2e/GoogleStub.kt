@@ -963,6 +963,7 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             method == "POST" && path == "/__stub/scenario/drive-flood" -> { state.driveFlood = true; state.label += ", Drive log sharing flood"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/drive-silent" -> { state.driveSilent = true; state.label += ", Drive log silent"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/drive-unknown-event" -> { state.driveUnknown = true; state.label += ", one Drive event name refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/admin-log-accepted" -> { state.adminLogRefused = false; state.label += ", admin log accepted"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/admin-log-poll" -> { state.dailyCheckEvents(clock.instant()); mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/reset" -> { state = StubDomain.State(); mapOf("scenario" to state.label) }
             else -> null

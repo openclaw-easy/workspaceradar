@@ -286,7 +286,7 @@ class E2eController(
         val results = poller.runDue(clock.instant())
         val sent = sender.sendDue()
         val rows = jdbc.sql(
-            """select poll_date::text as "pollDate", base_scan_job_id::text as "baseScanJobId", fetched, unavailable_reason as "unavailableReason",
+            """select poll_date::text as "pollDate", base_scan_job_id::text as "baseScanJobId", stored_on::text as "storedOn", unavailable_reason as "unavailableReason",
                       read_from::text as "readFrom", window_end::text as "windowEnd", cardinality(read_events) as "read",
                       unread_events as "unread", not_readable_events as "notReadable" from admin_log_poll""",
         ).query().listOfRows().map { r -> r.mapValues { (_, v) -> (v as? java.sql.Array)?.let { (it.array as Array<*>).toList() } ?: v } }

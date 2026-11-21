@@ -132,8 +132,8 @@ unique (tenant, `ADMIN_ALERT`, `{date}`); the events it counts get `alerted_on` 
 **Text, template only** (no model; counts only, no address, name or app name, as the briefing's admin-log part):
 
 - Subject: "Same-day alert for {domain}: {first bit}" (one bit), or "Same-day alert for {domain}: {n} high-risk changes".
-- "High-risk changes on {domain}" (heading), then "Radar's daily check of Google's logs on {long date} found: {bits}." then
-  "If you did not expect this, check it now. Security in the app shows who and when." (link "Open Security"), then "The Admin
+- "High-risk changes on {domain}" (heading), then "At Radar's daily check on {long date}, Google's logs show: {bits}." then
+  "If you did not expect this, check it now. Security in the app has the details." (link "Open Security"), then "The Admin
   console's alert center and the account's page have Google's details." Why-line: "You're getting this because same-day security
   alerts are on for {domain}. Radar sends at most one a day." Then the usual promise, Settings and "Stop these emails" links.
 
@@ -176,3 +176,14 @@ owner's inbox; that the 52 requests a day stay far inside the Reports API quota 
 - **A finding or proposal from the poll**: findings stay the scan's (admin-log "Decided against").
 - **Marking poll-seen events "already emailed" in the weekly** (§3).
 - **Ask Radar from the poll**: it answers from a scan, which says its date.
+
+## Fix wave (final review, 2026-11-21; rulings 879 to 894)
+
+- **The read's time** is the tenant's own, after the claim (ruling 879); `store` discards a read not after the base scan's own.
+- **`admin_log_poll`** keeps today's claim and the last stored read apart (ruling 880); a failed or empty day keeps the day before,
+  and Security says the latest check did not finish. V50 changed in place (not deployed).
+- **Provisional rows** (`admin_log_event.provisional`, ruling 881): what the daily read could not match is replaced by the next
+  scan's read once. The address guard covers only the addresses a rename, deletion or undeletion touched (ruling 882).
+- **Its own thread and a 90-second budget** per tenant, 2 attempts (ruling 883).
+- **`WEEKLY_RESCANS_OFF` and `AUDIT_SCOPE_MISSING`** make the alert unavailable (ruling 884).
+- Minors: rulings 885 to 893. Legal pages (privacy §3–§4, DPA Annex 1, support) name the daily read and the alert, 2026-11-21.

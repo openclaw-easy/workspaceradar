@@ -10,6 +10,13 @@ This file is the **current state**. What happened each day, and why, is in
 
 ## 0. Where it stands
 
+**2026-11-21: phones and tablets (research item #22) built on branch `mobile-devices-2026-11`, not merged, behind `MOBILE_DEVICES_ENABLED` (off)**
+(spec `docs/superpowers/specs/2026-11-21-mobile-devices-design.md`, rulings 1000 to 1028, FEATURES §27). One new optional read-only
+scope (`admin.directory.device.mobile.readonly`, asked from Security), migration V53, e2e step 20. Before the flag goes on: the scope on
+the consent screen and in Google's review (spec §10, the "Google submission" section), the live checks there, then
+`MOBILE_DEVICES_PREVIEW_CUSTOMER_IDS` for the owner's domain first. Walked on the local harness (`docs/E2E.md` step 20, flag on and off,
+every scenario, the rollback SQL); what stayed stubbed: Google.
+
 **2026-11-21: token log merged to master and deployed 2026-11-21 (9352ac9), `TOKEN_LOG_ENABLED` ON in production since 2026-11-21** (live check 2026-11-21 in the APIs Explorer on the owner's tenant: `authorize`, `request` and `revoke` all answer 200 on Business Starter; `request` returns `{}` (no events), `id.time` is RFC 3339 with `uniqueQualifier` set, `app_name`, `client_id` and `client_type` present; Google's own clients such as APIs Explorer do appear under `authorize`, so watch the first live table for noise; checks 2 and 3 (actors of a request and a removal) still open) (research
 item #21; spec `docs/superpowers/specs/2026-11-21-token-log-design.md`, rulings 800 to 838 in
 `docs/decisions/2026-11-21-token-log-rulings.md`, 827 to 836 the review fix wave, FEATURES §25). Google's `token` audit log under the held, verified

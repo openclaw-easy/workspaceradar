@@ -750,3 +750,58 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      outbox; no `admin-log poll` line in the log.
    - **What stays stubbed:** Google, and the mail (captured by `CapturingMailSender`, never sent). Whether Google accepts a short
      `startTime` for every name, and what a live day's read and alert look like, are the spec's §6 live checks.
+
+20. **Phones and tablets (spec 2026-11-21 mobile devices).** Walk it on a fresh start (`scripts/e2e-server.sh stop`, `start`; the
+   banner says "Mobile devices: on"), signed in at `/__e2e/login?next=/security#phones`; run the first scan. The sentences are the
+   ones in `frontend/src/lib/mobileDevices.ts` and `ProposalText.deviceOnLeaver` / `deviceCompromised` (rulings 1000 to 1028); a
+   mismatch means read the code, not the doc. Days are counted back from the day the harness started. Walked on 2026-11-21 (ports
+   8680/8689) with the results below.
+   - **Before the grant.** The first scan's token has no device scope: `/__stub/log?contains=devices/mobile` has no entry, the app's
+     log has `mobile devices for scan … status=NOT_GRANTED, no request`, and `/api/v1/scans/{id}/mobile-devices` answers `OFFER`
+     with `grantUrl` `/oauth2/grant?feature=DEVICES_READ&return=%2Fsecurity%3Fgrant%3DDEVICES_READ%23phones`. Security's "Phones and
+     tablets" (last on the page) offers "Allow Radar to read phones and tablets"; People has no device line.
+   - **The grant.** Press it (from curl: follow `/oauth2/grant?feature=DEVICES_READ…`, then the consent stand-in with `&untick=none`):
+     the stand-in lists only `admin.directory.device.mobile.readonly`; the callback returns to
+     `/security?grant=DEVICES_READ&granted=1#phones` ("Permission granted." in this section only, the marker then taken out of the
+     address); the server log has `credential extended to 8 scope(s) for DEVICES_READ` and `scan … started after a security-read
+     grant` (ruling 1020; the starter's wording is shared).
+   - **The read.** One request per scan: `GET /admin/directory/v1/customer/my_customer/devices/mobile?projection=FULL&maxResults=100&fields=`
+     the spec's mask. The app's log: `status=READ reason=null pages=1 devices=8 rows=7 unmatched=1`, no address or model.
+   - **Security.** `counts`: 7 devices, 6 people, 1 on leavers, 1 compromised, 1 pending, 1 stale, 1 not encrypted, 1 unmatched:
+     "7 phones or tablets for 6 people, read on {today}." and one fact line each. Order: `leaver@` Pixel 7 (APPROVED, "Suspended
+     account, not wiped", a review), `bob@` Galaxy S9 (compromised, not encrypted, a review), `carol@` Pixel 8 (waiting for
+     approval), `dave@` Moto G (last sync 120 days back, stale), `alice@` iPhone 15, `leaver@` iPad Air (Wiped), `small@` Galaxy A54
+     (Wiped). The list opens on "Needs a look" (the first three); no button but "Show".
+   - **Findings and reviews.** Home's `findingCounts` has `DEVICE_ON_LEAVER` 1 and `DEVICE_COMPROMISED` 1; two REVIEW proposals, no
+     figure, `reviewUrl` `https://admin.google.com/ac/devices/list?category=mobile`, starting "Google still lists 1 phone or tablet
+     (Pixel 7) for leaver@e2e.example, a suspended account, …" and "Google reports 1 device (Galaxy S9) of bob@e2e.example as
+     compromised …", both ending "Radar never wipes or blocks a device."
+   - **People** (`/seats`, both pages): `devicesRead` `READ`; `leaver@` 2, `alice@`, `bob@`, `carol@`, `dave@`, `small@` 1 each; nobody
+     else.
+   - `POST /__stub/scenario/next`, force a rescan: `leaver@`'s Pixel is WIPED, `onLeavers` 0, `DEVICE_ON_LEAVER` resolved and its
+     review gone; `bob@`'s stays.
+   - **Each scenario**, then force a rescan (wait on the job the POST returns), read the endpoint and Home, then
+     `POST /__stub/scenario/reset`:
+     - `devices-refused`: one request, 403; `REFUSED`, reason `REFUSED:HTTP_403:forbidden`, no rows; both findings kept open.
+     - `devices-empty`: one request; `READ`, every count 0 (the section's "Google lists no phones or tablets … not proof …"); both
+       findings kept open (an empty list resolves nothing, ruling 1016).
+     - `devices-flood`: 30 requests (the page cap); `PARTIAL`, reason `PAGE_CAP`, `atLeast` true, 2,999 devices for 7 people
+       ("At least …"); both findings kept open and updated.
+     - `devices-ignore-mask`: Google sends every field; the answer is the first read's, and `deviceSecretStored` stays false.
+   - `/__e2e/status`: `deviceSecretStored` false (no IMEI, serial, device or resource id, carrier, other account, app or outside
+     address in any table or evidence row, and no address in the device tables; the walk first found the outside address in the
+     evidence, fixed by ruling 1028), `outboundRefused` empty; `/__stub/log`: `unrecognised` empty; none of the canaries is in an
+     API answer or in `backend/build/e2e/server.log`, which has no `ERROR` line.
+   - **The rollback SQL** against the harness database (`docker ps`, image `postgres:16-alpine`; the container whose schema has
+     `mobile_device_seen`): `docker exec -i <id> psql -U test -d test -v ON_ERROR_STOP=1 -1 < infra/lightsail/rollback-mobile-devices.sql`
+     answered `DELETE 3`, `DELETE 3`, `DELETE 0` (reviews, findings, grant marks); a second run `DELETE 0` three times; the device
+     rows stay.
+   - **The flag off** (on its own start: `scripts/e2e-server.sh stop`, then `E2E_MOBILE_DEVICES=false scripts/e2e-server.sh start`;
+     the banner says "Mobile devices: off"): the first scan finishes COMPLETE; no device request reaches the stub;
+     `/api/v1/scans/{id}/mobile-devices` answers `{"state":"OFF", …}`; `/oauth2/grant?feature=DEVICES_READ` is a 404; the session's
+     `mobileDevicesEnabled` is false; People's `devices` is empty and `devicesRead` null; `mobile_device_scan`, `mobile_device_seen`
+     and the device evidence are empty and the log has no `mobile devices for scan` line. Then stop it and start again without the
+     variable.
+   - **What stays stubbed:** Google's mobile device list itself. The value spellings, which fields `BASIC` carries, whether a
+     suspended user's phone stays listed, and the console link are the owner's live checks (spec §10), before the flag goes on.
+     Security's screen was checked through its endpoint and the Vitest suite, not in a browser.

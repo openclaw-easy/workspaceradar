@@ -73,6 +73,32 @@ class DriveSharingEvidenceTest {
     }
 
     @Test
+    fun `an outside value whose domain is no domain name keeps nothing of it, as a shared drive's name would be (final review 9)`() {
+        val body = page(
+            item("2026-11-20T10:00:00Z", "q1", "Board Room@Strategy Drive.Q4 Plans",
+                event(DriveLogEvents.USER_ACCESS, p("owner", "Finance Team Drive@Budget 2027.Secret"), p("target_user", "x@Merger Talks.Acme"),
+                    p("new_value", "can_view"), p("visibility_change", "external"))),
+            item("2026-11-20T10:01:00Z", "q2", "bob@x.test",
+                event(DriveLogEvents.USER_ACCESS, p("owner", "carol@partner.example"), p("target_user", "client@partner.example"), p("new_value", "can_view"))),
+            item("2026-11-20T10:02:00Z", "q3", "bob@x.test",
+                event(DriveLogEvents.USER_ACCESS, p("owner", "bob@x.test"), p("target_user", "Hiring Pipeline Drive"), p("new_value", "can_view"))),
+            item("2026-11-20T10:03:00Z", "q4", "bob@x.test",
+                event(DriveLogEvents.USER_ACCESS, p("owner", "bob@x.test"), p("target_user", "Partner.Example"), p("new_value", "can_view"))),
+        )
+        val out = DriveSharingEvidence.rebuild(body, DriveLogEvents.USER_ACCESS, HashMap(), own, { true })
+        assertThat(out.lowercase()).doesNotContain("strategy drive", "q4 plans", "budget 2027", "secret", "merger talks", "acme", "hiring pipeline")
+        val items = json.readTree(out)["items"]
+        fun param(i: Int, name: String) = items[i]["events"][0]["parameters"].first { it["name"].asText() == name }["value"].asText()
+        assertThat(items[0]["actor"]["email"].asText()).isEqualTo("***")
+        assertThat(param(0, "owner")).isEqualTo("***")
+        assertThat(param(0, "target_user")).isEqualTo("***")
+        assertThat(param(1, "owner")).isEqualTo("***@partner.example")
+        assertThat(param(1, "target_user")).isEqualTo("***@partner.example")
+        assertThat(param(2, "target_user")).describedAs("a bare value that is no domain name").isEqualTo("***")
+        assertThat(param(3, "target_user")).describedAs("a bare domain").isEqualTo("partner.example")
+    }
+
+    @Test
     fun `uncounted events are dropped, the page's totals are kept, and values are cut to 120 characters`() {
         val long = "v".repeat(300)
         val body = page(

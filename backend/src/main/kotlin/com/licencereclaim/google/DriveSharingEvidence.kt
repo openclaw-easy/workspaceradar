@@ -94,22 +94,28 @@ object DriveSharingEvidence {
         return params[SHARED]?.lowercase() != "true" && params[OWNER]?.trim()?.lowercase() == email.trim().lowercase()
     }
 
-    /** An address as the evidence keeps it: verbatim in an own domain, else `***@domain` (`***` for no domain at all). */
+    /**
+     * An address as the evidence keeps it: verbatim in an own domain, else `***@domain`, and `***` for no domain at all or for one
+     * that is no domain name (final review 9, ruling 752: a shared drive's name can stand where an address should).
+     */
     private fun address(value: String, ownDomains: Set<String>): String {
         val v = value.trim().lowercase()
         val domain = AdminLogParameters.domainOf(v)
         return when {
             domain != null && domain in ownDomains -> AdminLogParameters.cut(v, MAX_VALUE)
-            domain != null -> AdminLogParameters.cut("***@$domain", MAX_VALUE)
-            else -> "***"
+            else -> outside(domain)
         }
     }
 
-    /** `target_user` as the evidence keeps it, always without a local part: `***@domain`, or a bare domain. */
+    /** `***@domain` when [domain] is a domain name ([DriveClassifier.domain]), else `***`. */
+    private fun outside(domain: String?): String =
+        com.licencereclaim.drive.DriveClassifier.domain(domain)?.let { AdminLogParameters.cut("***@$it", MAX_VALUE) } ?: "***"
+
+    /** `target_user` as the evidence keeps it, always without a local part: `***@domain`, a bare domain, or `***` (ruling 752). */
     private fun target(value: String): String {
         val v = value.trim().lowercase()
-        return if ('@' in v) AdminLogParameters.domainOf(v)?.let { AdminLogParameters.cut("***@$it", MAX_VALUE) } ?: "***"
-        else AdminLogParameters.cut(AdminLogParameters.withoutLocalParts(v), MAX_VALUE)
+        return if ('@' in v) outside(AdminLogParameters.domainOf(v))
+        else com.licencereclaim.drive.DriveClassifier.domain(v)?.let { AdminLogParameters.cut(it, MAX_VALUE) } ?: "***"
     }
 
     /**

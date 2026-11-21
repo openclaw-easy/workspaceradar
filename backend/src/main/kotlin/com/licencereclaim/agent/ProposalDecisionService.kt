@@ -306,8 +306,8 @@ class ProposalDecisionService(
     /** The tenant as stored now; the caller holds the tenant lock, which a plan change also takes. */
     private fun current(tenant: Tenant): Tenant = tenants?.find(tenant.id) ?: tenant
 
-    /** Ruling 542: a settings review hidden with the security reads off is not there to see, decide or approve. */
-    private fun visible(tenant: Tenant, p: Proposal?): Proposal? = p?.takeUnless { SettingsVisibility.hidden(it, gates.securityReads(tenant)) }
+    /** Ruling 542: a settings review hidden with the security reads off (or a Drive review with Drive sharing off) is not there to see, decide or approve. */
+    private fun visible(tenant: Tenant, p: Proposal?): Proposal? = p?.takeUnless { SettingsVisibility.hidden(it, gates.hiddenKinds(tenant)) }
 
     /**
      * [callRefused]: the whole call was refused and nothing was approved: a date outside the window ([DATE_OUT_OF_RANGE]), or an

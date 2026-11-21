@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { homeDto } from "../test/agent";
 import { renderAt } from "../test/router";
 import { screen } from "../test/render";
-import { AgentLines } from "./AgentLines";
+import { AgentLines, FindingChips } from "./AgentLines";
 
 describe("AgentLines", () => {
   it("shows the admin log line under What changed, with a link to Security", () => {
@@ -39,6 +39,28 @@ describe("AgentLines", () => {
     expect(screen.getByText(/1 account disabled as hijacked/)).toBeVisible();
     expect(screen.getByText(/1 account suspended/)).toBeVisible();
     expect(screen.getByRole("link", { name: "See Google's warnings" })).toHaveAttribute("href", "/security");
+  });
+
+  it("shows the Drive sharing line under What changed, linking to Security's section (Drive sharing spec §6.4)", () => {
+    const drive = "In Google's Drive log since 14 November 2026: 2 files made public on the web and 1 shared with people outside your domain (1 domain).";
+    renderAt("/home", <AgentLines home={homeDto({ driveLine: drive })} />);
+    expect(screen.getByText(/2 files made public on the web/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "See Drive sharing" })).toHaveAttribute("href", "/security#drive-sharing");
+  });
+
+  it("shows the Drive sharing line once when the lead already says it, and nothing without one", () => {
+    const drive = "In Google's Drive log since 14 November 2026: 1 file made public on the web.";
+    const first = renderAt("/home", <AgentLines home={homeDto({ driveLine: drive, lead: { headline: "Files shared outside example.com", text: drive, writtenBy: "TEMPLATE" } })} />);
+    expect(screen.queryByText(/made public on the web/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "See Drive sharing" })).toBeNull();
+    first.unmount();
+    const { container } = renderAt("/home", <AgentLines home={homeDto({ driveLine: null })} />);
+    expect(container.textContent).toBe("");
+  });
+
+  it("opens Security's Drive section from the finding chip", () => {
+    renderAt("/home", <FindingChips counts={{ DRIVE_FILES_PUBLIC: 2 }} />);
+    expect(screen.getByRole("link", { name: "2 people with files open to anyone" })).toHaveAttribute("href", "/security#drive-sharing");
   });
 
   it("shows Google's warnings line once when the lead already says it", () => {

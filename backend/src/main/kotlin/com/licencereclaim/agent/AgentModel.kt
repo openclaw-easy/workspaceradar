@@ -16,7 +16,7 @@ enum class FindingKind {
     NO_2SV, ADMIN_ROLE, THIRD_PARTY_APP, NEW_USER, USER_GONE, SOLE_SUPER_ADMIN, SUPER_ADMIN_NOT_SIGNING_IN, ADDON_ON_IDLE_SEAT,
     ADMIN_NO_PASSKEY, SUPER_ADMIN_NO_RECOVERY, MAIL_DNS_GAP,
     SETTING_2SV_NOT_ENFORCED, SETTING_FORWARDING_OUTSIDE, SETTING_MAIL_APPS_UNUSED, SETTING_DRIVE_PUBLIC_LINKS, SETTING_MARKETPLACE_ANY_APP,
-    ADMIN_ROLE_VIA_GROUP;
+    ADMIN_ROLE_VIA_GROUP, DRIVE_FILES_PUBLIC;
 
     /**
      * Kinds whose findings carry a monthly figure. The figures are NOT additive across kinds (a seat
@@ -47,6 +47,9 @@ enum class FindingKind {
          * for [ADMIN_ROLE_VIA_GROUP] the roles) can neither find nor resolve it. Only with the security-reads gate on.
          */
         val SETTINGS_KINDS: Set<FindingKind> = SETTING_CHECKS.keys + ADMIN_ROLE_VIA_GROUP
+
+        /** Drive sharing spec (2026-11-21) §6.1, §7.2: the kinds the Drive log read produces, only with its gate on. */
+        val DRIVE_KINDS: Set<FindingKind> = setOf(DRIVE_FILES_PUBLIC)
     }
 }
 
@@ -56,19 +59,21 @@ enum class AdminState { OPEN, SNOOZED, IGNORED }
 /**
  * Ruling 542 (review fix 6): with the security reads turned off for a tenant, its settings findings and their reviews are
  * neither resolved nor shown: they stay as they were, out of Home, the lists and the briefing, and come back as they stand if
- * the reads are turned on again.
+ * the reads are turned on again. Drive sharing spec §7.2 (ruling 676): the same for the Drive kinds with `DRIVE_SHARING_ENABLED`
+ * off. Every reader asks `FeatureGates.hiddenKinds` for the tenant's set once and filters by it, in SQL for a paged list.
  */
 object SettingsVisibility {
-    /** The finding kinds hidden for a tenant: the settings kinds with the reads off, none with them on. Paged queries leave these out in SQL. */
-    fun hiddenKinds(securityReads: Boolean): Set<FindingKind> = if (securityReads) emptySet() else FindingKind.SETTINGS_KINDS
+    /** The finding kinds hidden for a tenant: the settings kinds with the reads off, the Drive kinds with Drive sharing off. */
+    fun hiddenKinds(securityReads: Boolean, driveSharing: Boolean): Set<FindingKind> =
+        (if (securityReads) emptySet() else FindingKind.SETTINGS_KINDS) + (if (driveSharing) emptySet() else FindingKind.DRIVE_KINDS)
 
-    fun hidden(f: Finding, securityReads: Boolean): Boolean = f.kind in hiddenKinds(securityReads)
+    fun hidden(f: Finding, hidden: Set<FindingKind>): Boolean = f.kind in hidden
 
-    fun hidden(p: Proposal, securityReads: Boolean): Boolean = ProposalKey.about(p.key) in hiddenKinds(securityReads)
+    fun hidden(p: Proposal, hidden: Set<FindingKind>): Boolean = ProposalKey.about(p.key) in hidden
 
-    fun findings(list: List<Finding>, securityReads: Boolean): List<Finding> = list.filterNot { hidden(it, securityReads) }
+    fun findings(list: List<Finding>, hidden: Set<FindingKind>): List<Finding> = list.filterNot { hidden(it, hidden) }
 
-    fun proposals(list: List<Proposal>, securityReads: Boolean): List<Proposal> = list.filterNot { hidden(it, securityReads) }
+    fun proposals(list: List<Proposal>, hidden: Set<FindingKind>): List<Proposal> = list.filterNot { hidden(it, hidden) }
 }
 
 /** Stable identity of a situation across scans (spec §2.1). */

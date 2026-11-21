@@ -20,6 +20,8 @@ data class SessionDto(
     val suspensionsEnabled: Boolean,
     /** Settings audit spec §4.2: whether Security offers the settings, org-unit and admin-role reads to this tenant. */
     val securityReadsEnabled: Boolean,
+    /** Drive sharing spec §7.2: whether the Drive log's section, part, chip and kind exist for this tenant. */
+    val driveSharingEnabled: Boolean = false,
     /** The agent's persona name; null while it is switched off. */
     val agentName: String?,
 )

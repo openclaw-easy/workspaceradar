@@ -35,6 +35,18 @@ data class AdminRolesRead(val bySeat: Map<UUID, List<String>>, val groups: Int, 
 /** [rows]: the scan's `mail_forwarding`, read only when fetched; [seatByEmail]: lower-cased address to seat. */
 data class ForwardingInputs(val scan: ForwardingScanRecord?, val rows: List<ForwardingRow>, val seatByEmail: Map<String, UUID>, val proposals: OpenProposals)
 
+/**
+ * Drive sharing spec §6.5: the scan's Drive read and its owner rows (read only when fetched), seat addresses and SKU names (read only
+ * when a row or a not-covered SKU needs them). Null [scan]: none stored for the scan.
+ */
+data class DriveInputs(
+    val scan: com.licencereclaim.persistence.DriveSharingScanRecord?,
+    val rows: List<com.licencereclaim.persistence.DriveOwnerRow>,
+    val emails: Map<UUID, String>,
+    val skuNames: Map<String, String>,
+    val proposals: OpenProposals?,
+)
+
 /** Spec 2026-11-20 §1.4: facts from the account report and the sign-in log, in plain words (no alarm words). Pure. */
 object SecurityAnswers {
     const val HYGIENE_ANCHOR = "/security#account-hygiene"
@@ -51,6 +63,78 @@ object SecurityAnswers {
 
     /** The forwarding card shows `windowStart.slice(0, 10)` and `turnedOnAt.slice(0, 10)`: UTC days (ruling 328). */
     private fun utcDay(i: Instant): String = AskText.date(i.atZone(ZoneOffset.UTC).toLocalDate())
+
+    const val DRIVE_ANCHOR = "/security#drive-sharing"
+
+    /** Drive sharing spec §7.2: with the gate off nothing is read, and nothing is claimed (the controller answers 404 before this). */
+    fun driveOff(s: AskScan): AskAnswer = AskAnswers.answer(AskQuestion.DRIVE_SHARED_OUTSIDE, AskState.UNKNOWN, AskText.driveOff(s.agent))
+
+    /**
+     * Drive sharing spec §6.5, the same rows as Security's section (§5) in its order. ANSWERED only for a read of every name with every
+     * SKU covered; PARTIAL ("at least", and §3.5's sentence) when a name was cut short or a SKU is not covered, since then no absence
+     * is complete; UNKNOWN when the log was refused or not read. A count of people with a row that names nobody (shared drive items
+     * changed by no seat, or owners Radar has no record of) is "at least" (ruling 718).
+     */
+    fun driveSharedOutside(s: AskScan, i: DriveInputs): AskAnswer {
+        val q = AskQuestion.DRIVE_SHARED_OUTSIDE
+        val step = AskStep(AskStepKind.SECURITY, AskText.SEE_DRIVE, DRIVE_ANCHOR)
+        val state = com.licencereclaim.drive.DriveSharingView.state(i.scan, finished = true, enabled = true)
+        when (state) {
+            com.licencereclaim.drive.DriveSharingState.REFUSED ->
+                return AskAnswers.answer(q, AskState.UNKNOWN, AskText.driveRefused(com.licencereclaim.drive.DriveSharingView.refusedReason(i.scan), s.agent), next = listOf(step))
+            com.licencereclaim.drive.DriveSharingState.READ, com.licencereclaim.drive.DriveSharingState.PARTIAL -> Unit
+            else -> return AskAnswers.answer(q, AskState.UNKNOWN, AskText.DRIVE_UNREAD, next = listOf(step))
+        }
+        val scan = i.scan!!
+        val cut = state == com.licencereclaim.drive.DriveSharingState.PARTIAL
+        val silent = com.licencereclaim.drive.DriveSharingView.notCovered(scan, i.skuNames)
+        val unchecked = com.licencereclaim.drive.DriveSharingView.unchecked(scan, i.skuNames)
+        val noSignal = com.licencereclaim.drive.DriveSharingView.noSignal(scan, i.skuNames)
+        val uncovered = com.licencereclaim.drive.DriveSharingView.uncovered(scan)
+        val partial = cut || silent.isNotEmpty() || unchecked.isNotEmpty() || uncovered > 0
+        val least = if (cut) "at least " else ""
+        val rows = com.licencereclaim.drive.DriveSharingView.ordered(i.rows, i.emails)
+        val seats = rows.mapNotNull { it.seatId }.toSet()
+        val nameless = rows.count { it.seatId == null }
+        val people = seats.size + nameless
+        val sentence = when {
+            // Batch B review 2: any PARTIAL, a SKU not covered included, is a lower bound.
+            people > 0 -> AskText.driveSharers(people, atLeast = partial || nameless > 0)
+            partial -> AskText.driveNoneSeen(s.agent)
+            else -> AskText.NO_DRIVE_SHARING
+        }
+        fun skus(names: List<String>) = if (names.size <= 1) names.joinToString("") else names.dropLast(1).joinToString(", ") + " and " + names.last()
+        val notes = listOfNotNull(
+            if (cut) AskText.drivePartial(s.agent, com.licencereclaim.drive.DriveSharingView.partialKinds(scan)) else null,
+            silent.takeIf { it.isNotEmpty() }?.let { AskText.driveNotCovered(skus(it), s.agent) },
+            unchecked.takeIf { it.isNotEmpty() }?.let { AskText.driveUnchecked(skus(it), s.agent) },
+            uncovered.takeIf { it > 0 }?.let { AskText.driveUncoveredAccounts(it, s.agent) },
+            noSignal.takeIf { it.isNotEmpty() }?.let { AskText.driveNoSignal(skus(it)) },
+            AskText.driveHistory(scan.windowStart.atZone(s.zone).toLocalDate()),
+        )
+        val items = rows.map { r ->
+            val email = r.seatId?.let(i.emails::get)
+            val label = when (r.kind) {
+                com.licencereclaim.persistence.DriveOwnerKind.SEAT -> email ?: AskText.driveUnmatched(s.agent)
+                com.licencereclaim.persistence.DriveOwnerKind.SHARED_DRIVE -> email?.let(AskText::driveSharedBy) ?: AskText.DRIVE_SHARED_BY_NOBODY_NAMED
+                com.licencereclaim.persistence.DriveOwnerKind.UNMATCHED -> AskText.driveUnmatched(s.agent)
+            }
+            val review = r.seatId?.let { i.proposals?.review(it, FindingKind.DRIVE_FILES_PUBLIC) }
+            AskItem(
+                label,
+                AskText.driveRow(
+                    r.publicFiles, r.publishedFiles, r.linkFiles, r.outsideFiles, r.outsideFileDomains, r.moreFileDomains, r.outsideMembers,
+                    r.memberDomains, r.moreMemberDomains, r.restrictedAgain, least,
+                ),
+                r.seatId, proposalId = review?.id, proposalLabel = review?.let { AskText.REVIEW },
+            )
+        }
+        return AskAnswers.answer(
+            q, if (partial) AskState.PARTIAL else AskState.ANSWERED, sentence, notes,
+            listOf(AskAnswers.count(people, "person", "people", AskText.source(AskText.DRIVE_SOURCE, s.scanOn))),
+            items, DRIVE_ANCHOR, AskText.SEE_DRIVE, listOf(step),
+        )
+    }
 
     fun adminsNo2sv(s: AskScan, i: HygieneInputs): AskAnswer {
         val q = AskQuestion.ADMINS_NO_2SV

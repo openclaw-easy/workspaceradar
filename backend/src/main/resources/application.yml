@@ -143,6 +143,10 @@ licencereclaim:
   security-reads:
     enabled: ${SECURITY_READS_ENABLED:false}
     preview-customer-ids: ${SECURITY_READS_PREVIEW_CUSTOMER_IDS:}
+  # Drive sharing (docs/superpowers/specs/2026-11-21-drive-sharing-design.md §7.2). Off by default: no request to Google's
+  # Drive log, no row, no section, briefing part, chip or finding. Turned on by the owner after the spec §9 live checks.
+  drive-sharing:
+    enabled: ${DRIVE_SHARING_ENABLED:false}
 
 # Funnel analytics: anonymous events sent from the server to Google Analytics 4 (Measurement
 # Protocol); no script, no cookie, nothing that identifies a visitor (analytics/Ga4FunnelAnalytics).

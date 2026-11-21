@@ -47,6 +47,7 @@ class FindingInputsLoader(
     private val findings: com.licencereclaim.persistence.FindingRepository,
     private val securityReads: com.licencereclaim.persistence.SecurityReadRepository,
     private val gates: com.licencereclaim.config.FeatureGates,
+    private val driveSharing: com.licencereclaim.persistence.DriveSharingRepository,
 ) {
     fun load(tenant: Tenant, job: ScanJob): FindingInputs {
         val verdicts = results.verdicts(tenant.id, job.id)
@@ -136,6 +137,18 @@ class FindingInputsLoader(
             log.warn("Security reads could not be read for tenant {}: {}", tenant.id, e.javaClass.name)
             null
         }
+        // Drive sharing spec §6.1, §7.2: only with the gate on; optional to the hook as the security reads are (review fix 5). Any
+        // failure reading it is "not read": no row, the kind unavailable, never a failed hook (Batch B review 4).
+        val (drive, driveOwners, driveUnknown) = try {
+            val scan = if (gates.driveSharing(tenant)) driveSharing.scan(tenant.id, job.id) else null
+            if (scan?.fetched == true) {
+                val owners = driveSharing.owners(tenant.id, job.id)
+                Triple(scan, owners, FindingProducers.driveUnknownSeats(emailToSeat.values.toSet() + currentSeatIds, scan.coverage, results.seatLicenceSkus(tenant.id, job.id), owners))
+            } else Triple(scan, emptyList(), emptySet())
+        } catch (e: Exception) {
+            log.warn("Drive sharing rows could not be read for tenant {}: {}", tenant.id, e.javaClass.name)
+            Triple(null, emptyList<com.licencereclaim.persistence.DriveOwnerRow>(), emptySet<java.util.UUID>())
+        }
         return FindingInputs(
             currency = tenant.currency,
             adminGrantedOn = logDates.grantedOn,
@@ -161,7 +174,7 @@ class FindingInputsLoader(
             previousForwardingSeatIds = previousForwardingSeatIds,
             unavailableKinds = unavailableKinds(hygieneFetched, forwardingFetched, aiScan, edition?.second, results.usageEvidenceComplete(tenant.id, job.id), FindingProducers.superAdminFlagUnknown(hygieneSeats), addOnFetched = addOnScan?.fetched == true,
                 strengthRead = strengthRead, adminAccountFetched = adminAccountFetched, mailDnsUnavailable = FindingProducers.mailDnsUnavailable(dns)) +
-                settingsUnavailable(security),
+                settingsUnavailable(security) + (if (FindingProducers.driveUnavailable(drive)) FindingKind.DRIVE_KINDS else emptySet()),
             archivedSeatIds = archivedSeatIds,
             seenBeforePreviousScan = previous?.startedAt?.let { seats.firstSeenBefore(tenant.id, it) }.orEmpty(),
             scannedAt = job.startedAt,
@@ -180,6 +193,9 @@ class FindingInputsLoader(
             mailDns = dns,
             openMailDnsGap = findings.openOfKind(tenant.id, FindingKind.MAIL_DNS_GAP).firstOrNull(),
             security = security,
+            drive = drive,
+            driveOwners = driveOwners,
+            driveUnknownSeats = driveUnknown,
         )
     }
 

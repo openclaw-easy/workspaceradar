@@ -10,7 +10,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 
-enum class BriefingPart { NUMBER, DONE, SCHEDULED, CHANGES, ADMIN_LOG, FLAGGED, PROPOSE, WATCH }
+enum class BriefingPart { NUMBER, DONE, SCHEDULED, CHANGES, ADMIN_LOG, FLAGGED, DRIVE_SHARING, PROPOSE, WATCH }
 
 /** A counted, priced group: how many, what a month, how many unpriced, whether a list price fed it. */
 data class BriefingAmount(val count: Int, val monthlyMinor: Long?, val unpricedCount: Int, val estimated: Boolean) {
@@ -152,6 +152,51 @@ data class BriefingScheduled(
 }
 
 /**
+ * Drive sharing spec (2026-11-21) §6.3: what Google's Drive log shows as new on this scan, tenant-wide, in counts only. **The email
+ * names nobody and no outside domain** (ruling 671): no address, no domain, no file; `BriefingPrivacyTest` serialises it. The
+ * template writes it; the model never sees it ([BriefingFacts.stable]). [since]: where "new" starts, in the tenant's zone;
+ * [incomplete]: a name was not read in full; [silentSkus] and [unreadSkus]: the names of the SKUs not covered (product names, never
+ * a person's); [unreadWhole]: the log was not read on this scan, after a scan that read it.
+ */
+data class BriefingDrive(
+    val public: Int = 0,
+    val published: Int = 0,
+    val link: Int = 0,
+    val outside: Int = 0,
+    val outsideDomains: Int = 0,
+    val members: Int = 0,
+    val since: LocalDate? = null,
+    val firstLook: Boolean = false,
+    val incomplete: Boolean = false,
+    val silentSkus: List<String> = emptyList(),
+    val unreadSkus: List<String> = emptyList(),
+    val unreadWhole: Boolean = false,
+) {
+    val empty: Boolean get() = listOf(public, published, link, outside, members).all { it == 0 }
+
+    companion object {
+        val NONE = BriefingDrive()
+
+        /** From the scan row's `news` (spec §4.4) and coverage; SKU ids become their names, and an unnamed one keeps its id. */
+        fun of(
+            news: com.licencereclaim.persistence.DriveNews, coverage: Map<String, com.licencereclaim.persistence.SkuCoverage>,
+            skuNames: Map<String, String>, zone: ZoneId,
+        ): BriefingDrive {
+            fun names(state: com.licencereclaim.persistence.SkuCoverage) =
+                news.notCovered.filter { coverage[it] == state }.map { skuNames[it] ?: it }.distinct().sorted()
+            // A SKU the news names but the coverage map does not is "could not be checked", never "shows nothing".
+            val silent = names(com.licencereclaim.persistence.SkuCoverage.SILENT)
+            val unread = news.notCovered.filter { coverage[it] != com.licencereclaim.persistence.SkuCoverage.SILENT }.map { skuNames[it] ?: it }.distinct().sorted()
+            return BriefingDrive(
+                public = news.public, published = news.published, link = news.link, outside = news.outside, outsideDomains = news.outsideDomains,
+                members = news.members, since = news.since?.atZone(zone)?.toLocalDate(), firstLook = news.firstLook, incomplete = news.incomplete,
+                silentSkus = silent, unreadSkus = unread,
+            )
+        }
+    }
+}
+
+/**
  * What one briefing says (spec §3.1), frozen when queued. Counts, figures, kinds and dates only.
  * No field may ever hold an email, a Google id, an org unit or a seat id: `BriefingPrivacyTest`
  * serialises it and looks. Seat labels for the names-in-email mode travel beside it, never in it.
@@ -204,6 +249,8 @@ data class BriefingFacts(
     val flagged: BriefingFlagged = BriefingFlagged.NONE,
     /** Scheduled actions spec §5.6; none in a message queued before this field, on Home and in the sample. */
     val scheduled: BriefingScheduled = BriefingScheduled.NONE,
+    /** Drive sharing spec §6.3; none in a message queued before this field. */
+    val drive: BriefingDrive = BriefingDrive.NONE,
 ) {
     val realisableAtRenewalOnly: Boolean get() = planType != PlanType.FLEXIBLE
 
@@ -217,7 +264,7 @@ data class BriefingFacts(
      * model again for each click and each morning. The PROPOSE lead, the ignored clause and the renewal
      * countdown are the template's, added by code ([BriefingTemplate.complete]).
      */
-    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0, watch = watch.copy(daysToRenewal = null), sample = false, cameOnWithSubscription = false, done = BriefingDone.NONE, quiet = false, quietSince = null, openProposalsMonthlyMinor = null, approveFromEmail = false, adminLog = BriefingAdminLog.NONE, flagged = BriefingFlagged.NONE, scheduled = BriefingScheduled.NONE)
+    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0, watch = watch.copy(daysToRenewal = null), sample = false, cameOnWithSubscription = false, done = BriefingDone.NONE, quiet = false, quietSince = null, openProposalsMonthlyMinor = null, approveFromEmail = false, adminLog = BriefingAdminLog.NONE, flagged = BriefingFlagged.NONE, scheduled = BriefingScheduled.NONE, drive = BriefingDrive.NONE)
 
     fun parts(): List<BriefingPart> = buildList {
         if (!idle.empty) add(BriefingPart.NUMBER)
@@ -226,6 +273,7 @@ data class BriefingFacts(
         if (!changes.empty) add(BriefingPart.CHANGES)
         if (!adminLog.empty) add(BriefingPart.ADMIN_LOG)
         if (!flagged.empty) add(BriefingPart.FLAGGED)
+        if (!drive.empty) add(BriefingPart.DRIVE_SHARING)
         if (proposals.isNotEmpty()) add(BriefingPart.PROPOSE)
         if (!watch.empty) add(BriefingPart.WATCH)
     }
@@ -288,6 +336,8 @@ data class BriefingInputs(
     val flagged: BriefingFlagged = BriefingFlagged.NONE,
     /** Scheduled actions spec §5.6: the scheduled approvals only waiting ([com.licencereclaim.persistence.ProposalRepository.scheduledWaiting]); the weekly's only. */
     val scheduled: List<Proposal> = emptyList(),
+    /** Drive sharing spec §6.3: what the Drive log shows as new on this scan ([DriveBriefingReader]). */
+    val drive: BriefingDrive = BriefingDrive.NONE,
 )
 
 /** Pure. Builds the facts from stored findings, proposals and the scan's savings summary. */
@@ -402,14 +452,15 @@ object BriefingFactsBuilder {
             flagged = i.flagged,
             // Spec §5.6: the sample never has it.
             scheduled = if (i.sample) BriefingScheduled.NONE else scheduled(i.scheduled, i.now, i.skuNames),
+            drive = i.drive,
         )
         // Quiet: a weekly (not the first, not the sample) with nothing the reader has not already been told. CHANGES compares
         // only the last two scans, so it must reach back to the previous briefing: after a scan in between, an empty change
-        // set says nothing about what moved before that scan. A week with an ADMIN_LOG or FLAGGED part is never quiet (spec 2026-11-19 §2.2, 2026-11-20 §4.2).
+        // set says nothing about what moved before that scan. A week with an ADMIN_LOG, FLAGGED or DRIVE_SHARING part is never quiet (spec 2026-11-19 §2.2, 2026-11-20 §4.2, 2026-11-21 §6.3).
         val previous = i.previousBriefingAt
         val reachesBack = previous != null && (change == null || !change.from.startedAt.isAfter(previous))
         // Nor one with a SCHEDULED part (scheduled actions spec §5.6).
-        val quiet = !i.sample && reachesBack && facts.changes.empty && facts.done.empty && facts.adminLog.empty && facts.flagged.empty && facts.scheduled.empty &&
+        val quiet = !i.sample && reachesBack && facts.changes.empty && facts.done.empty && facts.adminLog.empty && facts.flagged.empty && facts.scheduled.empty && facts.drive.empty &&
             ranked.none { it.createdAt.isAfter(previous) } && !(facts.watch.daysToRenewal != null && facts.watch.daysToRenewal <= 30)
         return if (quiet) facts.copy(quiet = true, quietSince = previous!!.atZone(i.zone).toLocalDate()) else facts
     }

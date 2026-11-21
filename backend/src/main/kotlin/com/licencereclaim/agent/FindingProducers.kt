@@ -124,7 +124,75 @@ data class FindingInputs(
      * gate is off for the tenant or the scan stored no row: no settings finding is made, and [unavailableKinds] keeps the open ones.
      */
     val security: com.licencereclaim.security.SecurityFacts? = null,
+    /**
+     * Drive sharing spec (2026-11-21) §6.1: this scan's Drive log read. Null when the gate is off for the tenant or the scan stored
+     * no row: no `DRIVE_FILES_PUBLIC` is made, and [unavailableKinds] keeps the open ones.
+     */
+    val drive: com.licencereclaim.persistence.DriveSharingScanRecord? = null,
+    /** The scan's per-owner rows, read only when [drive] was fetched. */
+    val driveOwners: List<com.licencereclaim.persistence.DriveOwnerRow> = emptyList(),
+    /** Seats whose `DRIVE_FILES_PUBLIC` this scan cannot resolve: not covered by the log (a SILENT or UNREAD SKU, or none known). */
+    val driveUnknownSeats: Set<UUID> = emptySet(),
 )
+
+/**
+ * Drive sharing spec §6.1: what a `DRIVE_FILES_PUBLIC` finding records, counts and dates only (no file, no domain, no address).
+ * [public], [published], [link]: files per kind (a file public and link-shared is in both); [open]: the distinct files still open
+ * to anyone as far as Radar saw (`open_files`, ruling 700). [viaFolder], [folders]: of the files open to anyone (`open_via_folder`,
+ * `open_folders`, ruling 722); null only in details stored before they existed. [ownFiles]: the seat owns some of the open files;
+ * [sharedDrive]: it changed the sharing of open shared drive items.
+ */
+data class DriveFindingDetails(
+    val open: Int,
+    val public: Int,
+    val published: Int,
+    val link: Int,
+    val restrictedAgain: Int,
+    val viaFolder: Int?,
+    val folders: Int?,
+    val firstAt: Instant,
+    val lastAt: Instant,
+    val firstOn: LocalDate,
+    val lastOn: LocalDate,
+    val sharedDrive: Boolean,
+    val ownFiles: Boolean,
+    val atLeast: Boolean,
+) {
+    fun toMap(): Map<String, Any?> = buildMap {
+        put("open", open)
+        put("public", public)
+        put("published", published)
+        put("link", link)
+        put("restrictedAgain", restrictedAgain)
+        viaFolder?.let { put("viaFolder", it) }
+        folders?.let { put("folders", it) }
+        put("firstAt", firstAt.toString())
+        put("lastAt", lastAt.toString())
+        put("firstOn", firstOn.toString())
+        put("lastOn", lastOn.toString())
+        put("sharedDrive", sharedDrive)
+        put("ownFiles", ownFiles)
+        put("atLeast", atLeast)
+    }
+
+    companion object {
+        /** The details a finding stored, or null when they cannot be read back (no review is then worded from them). */
+        fun of(f: Finding): DriveFindingDetails? {
+            val d = f.details
+            fun int(k: String) = (d[k] as? Number)?.toInt()
+            fun instant(k: String) = (d[k] as? String)?.let { runCatching { Instant.parse(it) }.getOrNull() }
+            fun date(k: String) = (d[k] as? String)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            return DriveFindingDetails(
+                open = int("open") ?: return null,
+                public = int("public") ?: return null, published = int("published") ?: return null, link = int("link") ?: return null,
+                restrictedAgain = int("restrictedAgain") ?: 0, viaFolder = int("viaFolder"), folders = int("folders"),
+                firstAt = instant("firstAt") ?: return null, lastAt = instant("lastAt") ?: return null,
+                firstOn = date("firstOn") ?: return null, lastOn = date("lastOn") ?: return null,
+                sharedDrive = d["sharedDrive"] == true, ownFiles = d["ownFiles"] != false, atLeast = d["atLeast"] == true,
+            )
+        }
+    }
+}
 
 /** Pure. One candidate per situation; the writer matches them to stored findings (spec §2.1). */
 object FindingProducers {
@@ -214,6 +282,7 @@ object FindingProducers {
             add(FindingCandidate(FindingKind.ADDON_ON_IDLE_SEAT, SubjectType.SEAT, h.seatId, h.skuId, minor, minor?.let { i.currency }, minor?.let { h.provenance }, confidence, details))
         }
         i.security?.let { addAll(settings(it, i)) }
+        addAll(drivePublic(i))
         i.previousSeatIds?.let { previous ->
             for (seat in (i.currentSeatIds - previous - i.seenBeforePreviousScan).sorted()) {
                 add(FindingCandidate(FindingKind.NEW_USER, SubjectType.SEAT, seat, null, null, null, null, Confidence.HIGH))
@@ -268,6 +337,66 @@ object FindingProducers {
                 add(FindingKind.ADMIN_ROLE_VIA_GROUP, mapOf("roleNames" to groups.map { it.roleName }.distinct().sorted(), "assignments" to groups.size, "groups" to RoleText.groupCount(s.view.roles)))
             }
         }
+    }
+
+    /**
+     * Drive sharing spec §6.1 (ruling 672): one SEAT finding per seat with a file open to anyone in the scan's 30 days, as the
+     * owner (its SEAT row) or as the one who changed a shared drive item's sharing (its SHARED_DRIVE row). The test is
+     * `open_files > 0` over the seat's rows together (ruling 700). Only from a fetched read; a read that left
+     * one of the finding's names unfinished still raises from what it read, with "at least" (its open findings are kept open by
+     * [FindingInputs.unavailableKinds]). Outside sharing and outside members raise nothing: Security and the briefing show them.
+     */
+    fun drivePublic(i: FindingInputs): List<FindingCandidate> {
+        val scan = i.drive?.takeIf { it.fetched } ?: return emptyList()
+        val atLeast = !driveFindingNamesRead(scan)
+        val counted = setOf(com.licencereclaim.persistence.DriveOwnerKind.SEAT, com.licencereclaim.persistence.DriveOwnerKind.SHARED_DRIVE)
+        return i.driveOwners.filter { it.kind in counted && it.seatId != null }.groupBy { it.seatId!! }.toSortedMap().mapNotNull { (seat, rows) ->
+            val open = rows.sumOf { it.openFiles }
+            if (open <= 0) return@mapNotNull null
+            val exposed = rows.filter { it.openFiles > 0 }
+            // Final review 2: dated by the open-to-anyone changes the finding counts, not by outside shares or restrictions on
+            // the same rows; a row without open dates (none stored) falls back to its own.
+            val firstAt = rows.mapNotNull { it.openFirstAt }.minOrNull() ?: rows.minOf { it.firstAt }
+            val lastAt = rows.mapNotNull { it.openLastAt }.maxOrNull() ?: rows.maxOf { it.lastAt }
+            val d = DriveFindingDetails(
+                open = open,
+                public = rows.sumOf { it.publicFiles }, published = rows.sumOf { it.publishedFiles }, link = rows.sumOf { it.linkFiles },
+                restrictedAgain = rows.sumOf { it.restrictedAgain },
+                viaFolder = rows.sumOf { it.openViaFolder }, folders = rows.sumOf { it.openFolders },
+                firstAt = firstAt, lastAt = lastAt, firstOn = firstAt.atZone(i.zone).toLocalDate(), lastOn = lastAt.atZone(i.zone).toLocalDate(),
+                sharedDrive = exposed.any { it.kind == com.licencereclaim.persistence.DriveOwnerKind.SHARED_DRIVE },
+                ownFiles = exposed.any { it.kind == com.licencereclaim.persistence.DriveOwnerKind.SEAT },
+                atLeast = atLeast,
+            )
+            FindingCandidate(FindingKind.DRIVE_FILES_PUBLIC, SubjectType.SEAT, seat, null, null, null, null, Confidence.HIGH, d.toMap())
+        }
+    }
+
+    /** Spec §3.2: the finding's kinds are complete only when names 1, 3, 4, 6 and 7 were all read in full. */
+    fun driveFindingNamesRead(scan: com.licencereclaim.persistence.DriveSharingScanRecord): Boolean =
+        scan.fetched && scan.read.containsAll(com.licencereclaim.google.DriveLogEvents.FINDING_NAMES)
+
+    /**
+     * Ruling 673: whether this scan can neither find nor resolve `DRIVE_FILES_PUBLIC` for any seat: no row (the gate off, or none
+     * stored), a read not fetched (refused, unread, the stage threw), or one of the finding's names not read in full.
+     */
+    fun driveUnavailable(scan: com.licencereclaim.persistence.DriveSharingScanRecord?): Boolean = scan == null || !driveFindingNamesRead(scan)
+
+    /**
+     * Spec §3.4, §6.1: the seats of [all] whose finding this scan cannot resolve. A seat is covered when it owns a file the read
+     * counted (positive evidence: its SEAT row), or when every licence it holds is on a LOGGED or NO_SIGNAL SKU. A seat on a
+     * SILENT or UNREAD SKU, on a SKU the coverage does not name, or with no licence at all is not covered: its absence is never
+     * "none" (ruling 710).
+     */
+    fun driveUnknownSeats(
+        all: Set<UUID>, coverage: Map<String, com.licencereclaim.persistence.SkuCoverage>, seatSkus: Map<UUID, List<String>>,
+        owners: List<com.licencereclaim.persistence.DriveOwnerRow>,
+    ): Set<UUID> {
+        val known = setOf(com.licencereclaim.persistence.SkuCoverage.LOGGED, com.licencereclaim.persistence.SkuCoverage.NO_SIGNAL)
+        val owning = owners.filter { it.kind == com.licencereclaim.persistence.DriveOwnerKind.SEAT }.mapNotNull { it.seatId }.toSet()
+        return all.filterNot { seat ->
+            seat in owning || seatSkus[seat].orEmpty().let { skus -> skus.isNotEmpty() && skus.all { coverage[it] in known } }
+        }.toSet()
     }
 
     /**

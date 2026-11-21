@@ -21,6 +21,7 @@ import AdminAccountsTable from "./AdminAccountsTable";
 import AdminLogSection from "./AdminLogSection";
 import AdminRolesList from "./AdminRolesList";
 import AuthorizedAppsList from "./AuthorizedAppsList";
+import DriveSharingSection from "./DriveSharingSection";
 import ForwardingSection from "./ForwardingSection";
 import GoogleFlaggedSection from "./GoogleFlaggedSection";
 import MailAuthCard from "./MailAuthCard";
@@ -51,6 +52,8 @@ export interface SecurityProps {
   scanStatus?: string | null;
   /** Settings audit spec §4: the Admin console settings and the admin roles. Off (the default), Security is exactly as before. */
   securityReadsEnabled?: boolean;
+  /** Drive sharing spec §7.2: "Files shared outside your domain". Off (the default), nothing is asked for and nothing is shown. */
+  driveSharingEnabled?: boolean;
 }
 
 type Load = { kind: "loading" } | { kind: "ok"; value: HygieneDto } | { kind: "unauthenticated" } | { kind: "scanFailed" } | { kind: "error" };
@@ -73,7 +76,7 @@ const PAGE = 50;
 const PROMISE =
   "The app changes nothing in your Workspace without your explicit approval of that specific change, and every change it makes is logged with Google's response. Until you approve something, it only reads.";
 
-function Security({ jobId, scanStatus, securityReadsEnabled = false }: SecurityProps) {
+function Security({ jobId, scanStatus, securityReadsEnabled = false, driveSharingEnabled = false }: SecurityProps) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   // Spec 2026-11-20 §2.4: Ask Radar's links land here. `admin-changes` is AdminLogSection's own: its card waits on its own fetch.
   useHashScroll(["account-hygiene", "forwarding", "mail-authentication", "authorized-apps"], load.kind !== "loading");
@@ -112,6 +115,8 @@ function Security({ jobId, scanStatus, securityReadsEnabled = false }: SecurityP
       <GoogleFlaggedSection key={`flagged-${jobId}`} jobId={jobId} scanStatus={scanStatus} />
       <AdminLogSection key={jobId} jobId={jobId} scanStatus={scanStatus} />
       {load.kind === "ok" && load.value.forwarding && <ForwardingSection forwarding={load.value.forwarding} />}
+      {/* Drive sharing spec §5: after forwarding, keyed by the job; its own `#drive-sharing` scroll. */}
+      {driveSharingEnabled && <DriveSharingSection key={`drive-${jobId}`} jobId={jobId} scanStatus={scanStatus} />}
       <Box id="account-hygiene">{content(load, securityReadsEnabled)}</Box>
       {securityReadsEnabled && <AdminRolesList key={`roles-${jobId}`} jobId={jobId} scanStatus={scanStatus} />}
       {/* Separate reads with their own states (spec §3.3, §7): shown whatever the account report did. */}

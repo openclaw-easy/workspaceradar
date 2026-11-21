@@ -67,7 +67,21 @@ data class ProposalContext(
     val mailDnsLook: MailDnsLook? = null,
     /** [com.licencereclaim.config.FeatureGates.securityReads] for the tenant: off, no settings or group-role review is raised (ruling 389). */
     val securityReads: Boolean = false,
+    /** [com.licencereclaim.config.FeatureGates.driveSharing] for the tenant: off, no Drive review is raised or rewritten (ruling 676). */
+    val driveSharing: Boolean = false,
+    /** Seat addresses, for the one review that names its owner's address so the admin can filter the Drive log by it (spec §6.2). */
+    val seatEmails: Map<UUID, String> = emptyMap(),
+    /**
+     * Final review 5 (ruling 751): whether this scan's Drive read checked each seat again. Only the scan hook's context supplies it;
+     * null says "not checked again" of every open Drive finding this scan did not see.
+     */
+    val driveRecheck: DriveRecheck? = null,
 )
+
+/** This scan's Drive read: [readUnavailable] when it cannot resolve the finding for anyone; [unknownSeats] it does not cover. */
+data class DriveRecheck(val readUnavailable: Boolean, val unknownSeats: Set<UUID>) {
+    fun rechecked(seat: UUID): Boolean = !readUnavailable && seat !in unknownSeats
+}
 
 /** Pure (spec §4.2). Code decides what is proposed; the model never does. */
 object ProposalRules {
@@ -78,6 +92,8 @@ object ProposalRules {
     const val CONSOLE_2SV = "https://admin.google.com/ac/security/2sv"
     const val CONSOLE_ROLES = "https://admin.google.com/ac/roles"
     const val CONSOLE_USERS = "https://admin.google.com/ac/users"
+    /** Drive sharing spec §6.2 (ruling 674): the console home, until live check 10 confirms the Drive log's own path. */
+    const val CONSOLE_HOME = "https://admin.google.com/"
     /** Spec 2026-11-20 §3.3 (ruling 422): the fix is at the DNS host, so a mail DNS review links Google's guide for its first gap. */
     const val HELP_SPF = "https://knowledge.workspace.google.com/admin/security/set-up-spf"
     const val HELP_DMARC = "https://knowledge.workspace.google.com/admin/security/set-up-dmarc"
@@ -240,7 +256,35 @@ object ProposalRules {
         for (cand in archiveReviews(c)) if (!raised(cand, c) && fresh(cand)) out += cand
         // Settings audit spec §1.5, §2: one review per settings finding, once per finding (as the Archived User review).
         for (cand in settingsReviews(c)) if (!raised(cand, c) && fresh(cand)) out += cand
+        // Drive sharing spec §6.2 (ruling 672): once per finding; a later public file while it is open updates the text only.
+        for (cand in driveReviews(c)) if (!raised(cand, c) && fresh(cand)) out += cand
         return out
+    }
+
+    /**
+     * Drive sharing spec §6.2: a SEAT REVIEW for each open, OPEN `DRIVE_FILES_PUBLIC` finding, no figure, no action (Radar never
+     * changes sharing), linking [CONSOLE_HOME]. Only with Drive sharing on for the tenant, and only for a seat whose address is
+     * known (the text tells the admin to filter the log by it). Ignores [ProposalContext.raisedReviews]: the scan hook also
+     * rewrites the open ones' text from this list, so the counts and dates are this scan's.
+     */
+    fun driveReviews(c: ProposalContext): List<ProposalCandidate> {
+        if (!c.driveSharing) return emptyList()
+        val settingsOpen = c.securityReads && c.findings.any { it.open && it.kind == FindingKind.SETTING_DRIVE_PUBLIC_LINKS }
+        return c.findings.filter { it.open && it.adminState == AdminState.OPEN && it.kind == FindingKind.DRIVE_FILES_PUBLIC && it.kind !in c.ignoredKinds }
+            .sortedBy { it.subjectId }
+            .mapNotNull { f ->
+                val seat = f.subjectId ?: return@mapNotNull null
+                val d = DriveFindingDetails.of(f) ?: return@mapNotNull null
+                val address = c.seatEmails[seat] ?: return@mapNotNull null
+                ProposalCandidate(
+                    ProposalKind.REVIEW, SubjectType.SEAT, seat, null, listOf(f.id), null, null, null, Realisable.NONE,
+                    // Batch B review 1 (ruling 723): a finding this scan did not see again says so, when the Drive read itself could
+                    // not check the seat again (final review 5, ruling 751); without [ProposalContext.driveRecheck], whenever not seen.
+                    ProposalText.drivePublic(d, address, d.sharedDrive, settingsOpen,
+                        notSeenAgain = f.lastScanJobId != c.thisScanJobId && c.driveRecheck?.rechecked(seat) != true),
+                    CONSOLE_HOME, FindingKind.DRIVE_FILES_PUBLIC,
+                )
+            }
     }
 
     /**
@@ -687,6 +731,60 @@ object ProposalText {
             "The gaps this review named were not found on the scan of ${scanOn.format(SavingsLabels.longDate)}, but $domain's $named " +
                 "could not be looked up then, so Radar keeps it open until it can check.",
         ))
+    }
+
+    /** Ruling 723: said of an open finding whose owner this scan could not check again (its details are an earlier scan's). */
+    const val DRIVE_NOT_SEEN_AGAIN = "This scan could not check this account's files again, so Radar cannot say whether they are still open."
+
+    /** [DRIVE_NOT_SEEN_AGAIN], "it" for one file still open (final review 3). */
+    fun driveNotSeenAgain(open: Int): String =
+        if (open == 1) "This scan could not check this account's files again, so Radar cannot say whether it is still open." else DRIVE_NOT_SEEN_AGAIN
+
+    /**
+     * Spec §6.2, verbatim but for rulings 706, 707 and 723. [address] is the owner's (or, for shared drive items, the actor's): the
+     * admin filters the console's Drive log by it, where the file names are. Counts are files; [DriveFindingDetails.atLeast] puts
+     * "at least" before each. The text is dated by the changes it counts, never "the last 30 days", since an open review is
+     * kept for weeks; [notSeenAgain] adds [DRIVE_NOT_SEEN_AGAIN].
+     */
+    fun drivePublic(d: DriveFindingDetails, address: String, sharedDrive: Boolean, settingsOpen: Boolean, notSeenAgain: Boolean = false): String {
+        val least = if (d.atLeast) "at least " else ""
+        fun files(n: Int) = if (n == 1) "file" else "files"
+        // Ruling 706: the first bit carries the noun, whichever it is; the bits after it share it, as the spec's do.
+        var noun = true
+        fun n(k: Int): String = (least + k) + if (noun) " ${files(k)}".also { noun = false } else ""
+        val bits = listOfNotNull(
+            d.public.takeIf { it > 0 }?.let { "made ${n(it)} public on the web" },
+            d.published.takeIf { it > 0 }?.let { "published ${n(it)} to the web" },
+            d.link.takeIf { it > 0 }?.let { "made ${n(it)} shareable with anyone who has the link" },
+        )
+        val joined = if (bits.size <= 1) bits.joinToString("") else bits.dropLast(1).joinToString(", ") + " and " + bits.last()
+        val folder = d.viaFolder?.takeIf { it > 0 }?.let { " ($least$it of them through a folder)" } ?: ""
+        // Ruling 707: an account that owns some of the files and changed shared drive items too is named as both.
+        val who = when {
+            sharedDrive && d.ownFiles -> "this account, in its own files and in shared drives,"
+            sharedDrive -> "this account, in shared drives,"
+            else -> "this account"
+        }
+        // Batch B review 3: what can still be opened, and what to find, are the files still open (open_files).
+        val them = if (d.open == 1) "it" else "them"
+        val their = if (d.open == 1) "its" else "their"
+        val restricted = d.restrictedAgain.takeIf { it > 0 }?.let { r -> " $r ${if (r == 1) "was" else "were"} restricted again since." } ?: ""
+        val filter = when {
+            sharedDrive && d.ownFiles -> "filter by owner, then by actor, $address"
+            sharedDrive -> "filter by actor $address"
+            else -> "filter by owner $address"
+        }
+        val settings = if (settingsOpen) " Your Drive settings allow sharing with anyone who has the link in some organisational units (Security, Settings)." else ""
+        val stale = if (notSeenAgain) " ${driveNotSeenAgain(d.open)}" else ""
+        val first = d.firstOn.format(SavingsLabels.longDate)
+        val last = d.lastOn.format(SavingsLabels.longDate)
+        val span = if (d.firstOn == d.lastOn) "on $first" else "from $first to $last"
+        return "Google's Drive log showed that $span $who $joined$folder. Anyone with the link, or anyone on the web for a public " +
+            "or published file, can open $them without signing in, unless $their sharing was changed since in a way the log did not show." +
+            "$restricted$stale Radar never sees file names and changes no sharing. To find $them, " +
+            "open Reporting, then Audit and investigation, then Drive log events in the Admin console, and $filter from " +
+            "$first to $last. If a file should not be open to anyone, " +
+            "ask its owner to set its sharing to Restricted, or change it yourself from the log's results.$settings"
     }
 
     fun reassign(skuName: String) = "Undo of a release you approved: the $skuName licence goes back on this account."

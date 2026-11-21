@@ -92,6 +92,9 @@ services:
       # (comma-separated) to turn them on for, set only in the instance's .env, never in this file.
       SECURITY_READS_ENABLED: ${SECURITY_READS_ENABLED:-false}
       SECURITY_READS_PREVIEW_CUSTOMER_IDS: ${SECURITY_READS_PREVIEW_CUSTOMER_IDS:-}
+      # Files shared outside the domain, from Google's Drive audit log under the scope already verified: off until the
+      # owner's live checks pass (docs/superpowers/specs/2026-11-21-drive-sharing-design.md §9, check 1 first).
+      DRIVE_SHARING_ENABLED: ${DRIVE_SHARING_ENABLED:-false}
       AGENT_FROM: ${AGENT_FROM:-}
       AGENT_NAME: ${AGENT_NAME:-}
       AGENT_LINK_KEY: ${AGENT_LINK_KEY:-}

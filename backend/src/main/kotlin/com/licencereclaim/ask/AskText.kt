@@ -30,6 +30,7 @@ object AskText {
         AskQuestion.ADMINS_NO_2SV -> "Which admins have no 2-step verification?"
         AskQuestion.WHO_ADMINS -> "Who can administer the domain?"
         AskQuestion.FORWARDING_OUTSIDE -> "Whose mail is forwarded outside the domain?"
+        AskQuestion.DRIVE_SHARED_OUTSIDE -> "Whose files were made public or shared outside the domain?"
         AskQuestion.ADMIN_CHANGES -> "What changed in the Admin console since the last scan?"
         AskQuestion.MAIL_ACCESS -> "Was anyone's mail exported, monitored or rerouted?"
     }
@@ -405,6 +406,64 @@ object AskText {
     const val FORWARDING_ROUTING = "Mail routing an admin set up is in the admin log: ask \"Was anyone's mail exported, monitored or rerouted?\""
     fun forwardingItem(domain: String, on: String) = "to $domain · turned on $on"
     const val SEE_FORWARDING = "See forwarding"
+
+    // ---- DRIVE_SHARED_OUTSIDE (Drive sharing spec §6.5, §3.5, §5) ----
+
+    const val SEE_DRIVE = "See Drive sharing"
+    fun driveSharers(people: Int, atLeast: Boolean) =
+        "${if (atLeast) "At least $people" else "$people"} ${pl(people, "person", "people")} made files public or shared them outside the domain in the last 30 days (Google's Drive log)."
+    const val NO_DRIVE_SHARING = "No files were made public or shared outside the domain in the last 30 days, as far as Google's Drive log shows."
+    /** Ruling 718: the PARTIAL "none", which may not begin "No". */
+    fun driveNoneSeen(agent: String) =
+        "Google's Drive log, as far as $agent could read it, shows no file made public or shared outside the domain in the last 30 days."
+    fun drivePartial(agent: String, kinds: List<String>) =
+        "Google's Drive log had more sharing events than $agent reads in one scan, or part of it could not be read (${kinds.joinToString(", ")}). " +
+            "The counts here are what $agent read: there may be more."
+    fun driveNotCovered(skus: String, agent: String) =
+        "Accounts on $skus are not covered: Google's Drive log shows none of their own files' activity, though they used Drive. " +
+            "Files they own may have been shared without $agent seeing it."
+    fun driveUnchecked(skus: String, agent: String) =
+        "Accounts on $skus could not be checked on this scan: files they own may have been shared without $agent seeing it."
+    /** Final review 10 (ruling 753): accounts on no licence the coverage names (none, or one past the 40 kept). */
+    fun driveUncoveredAccounts(n: Int, agent: String) = if (n == 1) {
+        "1 account could not be checked on this scan, since it holds no licence $agent could check: files it owns may have been shared without $agent seeing it."
+    } else {
+        "$n accounts could not be checked on this scan, since they hold no licence $agent could check: files they own may have been shared without $agent seeing it."
+    }
+    fun driveRefused(reason: String?, agent: String) =
+        "Google did not return its Drive log for your domain${reason?.let { " (Google's answer: $it)" } ?: ""}. Your edition may not include it, " +
+            "or the connected admin may not be allowed to see Drive reports. $agent cannot say whether files were shared."
+    const val DRIVE_UNREAD = "Google's Drive log could not be read on this scan, so no sharing is shown. That does not mean there was none."
+    fun driveOff(agent: String) = "$agent does not read Google's Drive log for this domain."
+    fun driveHistory(windowStart: LocalDate) =
+        "The log shows sharing changes, not everything that is shared: a file shared before ${date(windowStart)} is not counted."
+    const val DRIVE_SOURCE = "Security, Files shared outside your domain"
+    const val DRIVE_SHARED_BY_NOBODY_NAMED = "Files in shared drives, changed by someone outside your domain or not named"
+    fun driveUnmatched(agent: String) = "Accounts $agent has no record of"
+    /** Spec §3.4, ruling 725: "none seen" with its reason, for SKUs nobody on whom used Drive in the window. */
+    fun driveNoSignal(skus: String) = "None seen for accounts on $skus: nobody on them used Drive in the last 30 days."
+    fun driveSharedBy(actor: String) = "Files in shared drives, changed by $actor"
+    /** Spec §5's words for one row's counts, each only above zero; [least] is "at least " on a PARTIAL read. */
+    fun driveRow(
+        public: Int, published: Int, link: Int, outside: Int, fileDomains: List<String>, moreFile: Int, members: Int,
+        memberDomains: List<String>, moreMember: Int, restricted: Int, least: String,
+    ): String {
+        fun shown(domains: List<String>, more: Int): String {
+            val named = domains.map { if (it in com.licencereclaim.drive.DriveSharingView.PERSONAL_DOMAINS) "$it (personal Google accounts)" else it }
+            return named.joinToString(", ") + if (more > 0) " and $more more" else ""
+        }
+        val bits = listOfNotNull(
+            public.takeIf { it > 0 }?.let { "$least$it public on the web" },
+            published.takeIf { it > 0 }?.let { "$least$it published to the web" },
+            link.takeIf { it > 0 }?.let { "$least$it shareable with anyone who has the link" },
+            outside.takeIf { it > 0 }?.let { "$least$it shared outside" + if (fileDomains.isNotEmpty()) " with ${shown(fileDomains, moreFile)}" else "" },
+            members.takeIf { it > 0 }?.let { m ->
+                "added $least$m outside ${pl(m, "person", "people")} to shared drives" + if (memberDomains.isNotEmpty()) " (${shown(memberDomains, moreMember)})" else ""
+            },
+            restricted.takeIf { it > 0 }?.let { "$it since restricted again" },
+        )
+        return bits.joinToString(" · ")
+    }
 
     // ---- ADMIN_CHANGES, MAIL_ACCESS (spec §1.5) ----
 

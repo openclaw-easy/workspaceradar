@@ -407,6 +407,8 @@ class AskServiceTest : AgentTestBase() {
             AskQuestion.GEMINI_NO_ACTIVITY to 2, AskQuestion.ADDONS_ON_IDLE to 8, AskQuestion.PAID_UNASSIGNED to 9, AskQuestion.LEAVERS to 14,
             AskQuestion.JOINED_LEFT to 5, AskQuestion.LAST_LOGIN_WRONG to 4, AskQuestion.ADMINS_NO_2SV to 5, AskQuestion.WHO_ADMINS to 5,
             AskQuestion.FORWARDING_OUTSIDE to 5, AskQuestion.ADMIN_CHANGES to 9, AskQuestion.MAIL_ACCESS to 4,
+            // Drive sharing: with the gate off (this context) it reads nothing at all. With it on, AskDriveServiceTest pins its own.
+            AskQuestion.DRIVE_SHARED_OUTSIDE to 0,
         )
         val STATEMENT_CEILINGS = MEASURED.mapValues { it.value + 2 }
     }

@@ -1,6 +1,6 @@
 # Project Status — pick-up notes
 
-**Last updated:** 2026-11-21 (scheduled approved actions built on branch `scheduled-actions-2026-11`, not merged and not deployed, §0; before that, 2026-11-20: the hygiene extras built on branch `hygiene-extras-2026-11`, not merged and not deployed, §0; before that, 2026-11-10: the Marketplace listing approved and live; the site links it, not yet deployed; before that, 2026-11-08: agent step 3a built on branch `agent-step3a`, not merged and not deployed: the weekly briefing on at the first paid subscription, "what I did", the quiet week, approval from the email by a signed confirm page, the domain profile on Home; final review's fix wave done, rulings 135 to 162. Production runs `master`: agent and approved actions on since 2026-10-31, first live Google write 2026-11-03, data-access verification approved 2026-11-05) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
+**Last updated:** 2026-11-21 (Drive sharing built on branch `drive-sharing-2026-11`, not deployed, off, and scheduled approved actions built on branch `scheduled-actions-2026-11`, not deployed, both merged to `master` on 2026-11-21 (Drive sharing's migration renumbered V48), §0; before that, 2026-11-20: the hygiene extras built on branch `hygiene-extras-2026-11`, not merged and not deployed, §0; before that, 2026-11-10: the Marketplace listing approved and live; the site links it, not yet deployed; before that, 2026-11-08: agent step 3a built on branch `agent-step3a`, not merged and not deployed: the weekly briefing on at the first paid subscription, "what I did", the quiet week, approval from the email by a signed confirm page, the domain profile on Home; final review's fix wave done, rulings 135 to 162. Production runs `master`: agent and approved actions on since 2026-10-31, first live Google write 2026-11-03, data-access verification approved 2026-11-05) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
 (private, branch `master`)
 
 This file is the **current state**. What happened each day, and why, is in
@@ -30,6 +30,43 @@ ships later); `llms.txt` has the sentence.
 - **Rolling back past V47** needs `infra/lightsail/rollback-past-v47.sql` first, with the app stopped. Without it the older
   build releases every waiting scheduled approval within a minute. See the spec's "Rolling back past this release" (ruling 641),
   which also covers a weekly queued but not yet sent (ruling 652).
+
+**2026-11-21: files shared outside the domain (should-have #16) built on branch `drive-sharing-2026-11`, not merged, not
+deployed, off** (`DRIVE_SHARING_ENABLED`, default false, passed through `docker-compose.yml` and the ECS template; spec
+`docs/superpowers/specs/2026-11-21-drive-sharing-design.md`, rulings 650 to 739 in `docs/decisions/2026-11-21-drive-sharing-rulings.md`,
+FEATURES §24). Google's `drive` audit log under the held, verified `admin.reports.audit.readonly`: **no new scope, no Drive scope,
+no consent-screen change, no Google write**. Security's "Files shared outside your domain", Home's line and chip, the
+counts-only `DRIVE_SHARING` briefing part, Ask Radar's chip, and `DRIVE_FILES_PUBLIC` with one REVIEW per seat with files still
+open to anyone. Migration V48 (expand-only; written as V47, renumbered with its test and its E2E step, now 15, since #14, scheduled actions, merged first).
+No file name, file id or shared drive name is kept anywhere (`DriveSharingPrivacyTest`; the harness's `driveSecretStored`).
+Privacy policy, DPA and data inventory updated and dated 2026-11-21 (re-date them if the release ships later); the held
+justification is item (6) in `OAUTH-VERIFICATION.md`, nothing saved in the console. **Walked on the local harness on 2026-11-21**
+(`docs/E2E.md` steps 1, 2 and 15 (then numbered 14), flag on and off, every scenario): 8 Drive requests and no probe on the fixture, the rows,
+reviews, Home line and Ask answer as step 15 says, `scenario/next`'s line on the second scan and none on the third, `drive-refused`
+REFUSED with findings kept open, `drive-flood` PARTIAL (10 pages, "at least"), `drive-silent` SILENT with 3 probes and the
+findings kept open, `drive-unknown-event` NOT_READABLE; `driveSecretStored` false (and true for a planted canary), no canary in
+the server log or any API answer; flag off: no Drive request, no row, `OFF`, Ask 404, session false. Security's screen was
+checked through its endpoint and the Vitest suite, not in a browser. **What stayed stubbed: Google.** **Before the flag goes on,
+the owner's:** merge after review, deploy with the flag off, then spec §9's live checks on the owner's tenant in the APIs
+Explorer, **check 1 first and as the gate** (does `applicationName=drive` answer on Business Starter, and for a Starter user's
+own file); their answers become rulings, and only then `DRIVE_SHARING_ENABLED=true` in the instance's `.env`.
+**Rolling back past this release** after a scan with the flag on: the older build reads `agent_finding.kind` with
+`FindingKind.valueOf` (it throws on `DRIVE_FILES_PUBLIC` in `findings.open()`: Home, Activity, the scan hook) and
+`agent_briefing.text`'s `leads` as a map keyed by `BriefingPart` (it throws on `DRIVE_SHARING`). Before starting the older build,
+on the production database:
+
+```sql
+begin;
+delete from agent_finding where kind = 'DRIVE_FILES_PUBLIC';
+delete from agent_proposal where kind = 'REVIEW' and split_part(proposal_key, '|', 4) = 'DRIVE_FILES_PUBLIC';
+delete from agent_briefing where text -> 'leads' ? 'DRIVE_SHARING';
+commit;
+```
+
+(Checked on a database migrated V1 to V48.) `agent_message.facts` with a `drive` field parses in the older build (unknown
+properties are ignored), a Drive mute in `agent_preference` is skipped (`runCatching`), and V48's two tables are never read by
+it; V48 is not undone. Turning the flag off is the first rollback and needs no SQL: the kind and its reviews are hidden, not
+resolved.
 
 **2026-11-20: hygiene extras built on branch `hygiene-extras-2026-11`, not merged, not deployed** (should-haves 9, 10, 11, 12,
 13, 15, 17; spec `docs/superpowers/specs/2026-11-20-hygiene-extras-design.md`, rulings 400 to 492 in

@@ -55,6 +55,7 @@ class BriefingComposer(
     private val briefings: BriefingService,
     private val contexts: ProposalContexts,
     private val adminLogs: AdminLogReader,
+    private val drive: DriveBriefingReader,
     private val clock: Clock = Clock.systemUTC(),
     private val gates: com.licencereclaim.config.FeatureGates = com.licencereclaim.config.FeatureGates(props),
 ) {
@@ -196,8 +197,8 @@ class BriefingComposer(
         val summary = reading.summary ?: return null
         val now = clock.instant()
         val today = now.atZone(tenant.timeZone).toLocalDate()
-        val shown = gates.securityReads(tenant)
-        val open = SettingsVisibility.proposals(proposals.open(tenant.id, now, today), shown)
+        val hidden = gates.hiddenKinds(tenant)
+        val open = SettingsVisibility.proposals(proposals.open(tenant.id, now, today), hidden)
         return BriefingInputs(
             primaryDomain = tenant.primaryDomain,
             planType = tenant.planType,
@@ -207,11 +208,11 @@ class BriefingComposer(
             thresholdDays = job.thresholdDays,
             zone = tenant.timeZone,
             // Unresolved only: the facts' ignored-idle count trusts that.
-            openFindings = SettingsVisibility.findings(findings.open(tenant.id), shown),
+            openFindings = SettingsVisibility.findings(findings.open(tenant.id), hidden),
             openProposals = open,
             addOnReleaseIds = addOnIds(tenant.id, open),
             skuNames = results.skuNames(tenant.id, job.id),
-            createdThisScan = SettingsVisibility.findings(findings.createdByScan(tenant.id, job.id), shown),
+            createdThisScan = SettingsVisibility.findings(findings.createdByScan(tenant.id, job.id), hidden),
             // Only when the latest change ends at this very scan: otherwise it is not "what just changed".
             latestChange = history.history(tenant.id).latestChange?.takeIf { it.to.jobId == job.id },
             today = today,
@@ -223,7 +224,16 @@ class BriefingComposer(
             adminLog = adminLogFacts(tenant, job),
             // Ruling 459: the one sample nobody asked for carries no account warning.
             flagged = if (sample) BriefingFlagged.NONE else flaggedFacts(tenant, job),
+            drive = driveFacts(tenant, job),
         )
+    }
+
+    /** Drive sharing spec §6.3: optional as the admin log is (ruling 271); a failure reading it leaves the part out. */
+    private fun driveFacts(tenant: Tenant, job: ScanJob): BriefingDrive = try {
+        drive.facts(tenant, job)
+    } catch (e: Exception) {
+        log.warn("Drive sharing briefing facts could not be read for tenant {}: {}", tenant.id, e.javaClass.name)
+        BriefingDrive.NONE
     }
 
     /** Spec 2026-11-20 §4.2: optional as the admin log is (ruling 271); a failure reading it leaves the part out. */

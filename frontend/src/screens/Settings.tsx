@@ -482,6 +482,7 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
             adminEmail={session.adminEmail}
             planKey={`${session.planType}|${session.renewalDate ?? ""}`}
             securityReadsEnabled={session.securityReadsEnabled === true}
+            driveSharingEnabled={session.driveSharingEnabled === true}
           />}
 
         <SettingsCard id="settings-export-heading" title="Export">

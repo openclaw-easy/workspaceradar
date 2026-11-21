@@ -33,6 +33,7 @@ object BriefingTemplate {
             // Never "Nothing needs your attention" over security changes, even when every idle seat is ignored.
             !f.adminLog.empty -> adminLogHeadline(f.primaryDomain)
             !f.flagged.empty -> flaggedHeadline(f.primaryDomain)
+            !f.drive.empty -> driveHeadline(f.primaryDomain)
             // Scheduled actions spec §5.6: never "Nothing needs your attention" over a schedule waiting for the admin (ruling 650).
             !f.scheduled.empty -> scheduledHeadline(f)
             else -> quiet
@@ -88,6 +89,7 @@ object BriefingTemplate {
         }
         BriefingPart.ADMIN_LOG -> adminLogLead(f.adminLog)
         BriefingPart.FLAGGED -> flaggedLead(f.flagged)
+        BriefingPart.DRIVE_SHARING -> driveLead(f.drive)
         BriefingPart.PROPOSE -> {
             val total = openProposals(f)
             val waiting = if (total == 1) "1 proposal is waiting" else "$total proposals are waiting"
@@ -210,6 +212,45 @@ object BriefingTemplate {
         val partial = if (g.incomplete) " $FLAGGED_PARTIAL" else ""
         return "$head: ${bits.joinToString(", ")}. The Admin console's alert center and the account's page have the details.$partial"
     }
+
+    /** Drive sharing spec §6.3, verbatim: the headline when the Drive log is the only thing to say. */
+    fun driveHeadline(domain: String) = "Files shared outside $domain"
+
+    /** Spec §3.5's briefing sentences, verbatim; [driveUnchecked] is ruling 708's, for SKUs that could not be checked. */
+    const val DRIVE_PARTIAL = "Part of the Drive log could not be read on this scan, so there may be more."
+    const val DRIVE_UNREAD = "Google's Drive log was not available on this scan."
+    fun driveSilent(skus: String) = "Google's Drive log shows nothing for accounts on $skus, so their files are not counted."
+    fun driveUnchecked(skus: String) = "Google's Drive log could not be checked for accounts on $skus on this scan, so their files may not be counted."
+
+    /**
+     * Spec §6.3, verbatim: "In Google's Drive log since {D}: {bits}." or, on a first look, "in the 7 days before this scan", then
+     * the partly-read and not-covered sentences. Counts only: no person and no outside domain (ruling 671). Bits in the spec's
+     * order, each only above zero; the first file bit carries the noun (ruling 706).
+     */
+    fun driveLead(d: BriefingDrive): String {
+        var noun = true
+        fun files(k: Int): String = "$k" + if (noun) " ${if (k == 1) "file" else "files"}".also { noun = false } else ""
+        val bits = listOfNotNull(
+            d.public.takeIf { it > 0 }?.let { "${files(it)} made public on the web" },
+            d.published.takeIf { it > 0 }?.let { "${files(it)} published to the web" },
+            d.link.takeIf { it > 0 }?.let { "${files(it)} shared with anyone who has the link" },
+            d.outside.takeIf { it > 0 }?.let { n ->
+                "${files(n)} shared with people outside your domain" +
+                    d.outsideDomains.takeIf { it > 0 }?.let { k -> " ($k ${if (k == 1) "domain" else "domains"})" }.orEmpty()
+            },
+            d.members.takeIf { it > 0 }?.let { "$it outside ${if (it == 1) "person" else "people"} added to shared drives" },
+        )
+        val head = d.since?.takeUnless { d.firstLook }?.let { "In Google's Drive log since ${it.format(SavingsLabels.longDate)}" }
+            ?: "In Google's Drive log in the 7 days before this scan"
+        val notes = listOfNotNull(
+            DRIVE_PARTIAL.takeIf { d.incomplete },
+            d.silentSkus.takeIf { it.isNotEmpty() }?.let { driveSilent(skuList(it)) },
+            d.unreadSkus.takeIf { it.isNotEmpty() }?.let { driveUnchecked(skuList(it)) },
+        )
+        return "$head: ${bits.joinToString(", ")}." + notes.joinToString("") { " $it" }
+    }
+
+    private fun skuList(names: List<String>) = if (names.size <= 1) names.joinToString("") else names.dropLast(1).joinToString(", ") + " and " + names.last()
 
     /** The parts the model may write: never PROPOSE, whose count moves with every decision. */
     val MODEL_PARTS = setOf(BriefingPart.NUMBER, BriefingPart.CHANGES, BriefingPart.WATCH)
@@ -354,6 +395,8 @@ object BriefingEmail {
         BriefingTemplate.coverageNote(f)?.let { lines += Line(it) }
         // Spec §2.2: said only when the scan before read the log (BriefingAdminLog.unreadWhole), so a scope never granted is not repeated weekly.
         if (f.adminLog.unreadWhole) lines += Line(BriefingTemplate.ADMIN_LOG_UNREAD)
+        // Drive sharing spec §3.5: likewise, only when the scan before read the Drive log.
+        if (f.drive.unreadWhole) lines += Line(BriefingTemplate.DRIVE_UNREAD)
         if (f.quiet) return assemble(quietLines(f, lines, links), whyLine(f, routine), links, agentName, recipient, subject(f, headline, routine))
         renewalLead?.let { lines += Line(it) }
         for (part in f.parts()) {
@@ -549,6 +592,8 @@ object BriefingEmail {
         if (routine == RoutineKind.CHANGES && !f.sample && !f.quiet && headline == BriefingTemplate.adminLogHeadline(f.primaryDomain)) return "$prefix: admin changes"
         // Spec 2026-11-20 §4.2: likewise for Google's warnings alone.
         if (routine == RoutineKind.CHANGES && !f.sample && !f.quiet && headline == BriefingTemplate.flaggedHeadline(f.primaryDomain)) return "$prefix: Google's account warnings"
+        // Drive sharing spec §6.3: likewise for the Drive log alone.
+        if (routine == RoutineKind.CHANGES && !f.sample && !f.quiet && headline == BriefingTemplate.driveHeadline(f.primaryDomain)) return "$prefix: Drive sharing"
         // A headline that is the prefix itself (the changes-only template, a countdown with nothing else to say): say it once.
         return if (headline == prefix || f.quiet) headline else "$prefix: $headline"
     }

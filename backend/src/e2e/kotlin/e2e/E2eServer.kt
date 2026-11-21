@@ -35,6 +35,7 @@ fun main() {
     val baseUrl = "http://localhost:$port"
     val stubUrl = "http://127.0.0.1:$stubPort"
     val securityReads = securityReadsFlag()
+    val driveSharing = driveSharingFlag()
 
     requireRealBundle()
     requireGuardIsTheJvmResolver()
@@ -68,6 +69,9 @@ fun main() {
         // docs/E2E.md); the incremental grant goes to the consent stand-in.
         "licencereclaim.security-reads.enabled=$securityReads",
         "licencereclaim.oauth.authorization-endpoint=$baseUrl/__e2e/consent",
+        // Drive sharing (spec 2026-11-21 §9): on here unless E2E_DRIVE_SHARING=false (the flag-off walk, docs/E2E.md step 15).
+        // Off in production until the owner's live checks pass.
+        "licencereclaim.drive-sharing.enabled=$driveSharing",
         "agent.name=Radar",
         "agent.from=radar@${StubDomain.DOMAIN}",
         // AgentProperties insists on https; links in captured mail are served with http by /__e2e/mail/{n}.html.
@@ -117,7 +121,7 @@ fun main() {
         postgres.stop()
     })
     writePid()
-    printBanner(baseUrl, stubUrl, securityReads)
+    printBanner(baseUrl, stubUrl, securityReads, driveSharing)
     check(context.isRunning) { "the application did not start" }
 }
 
@@ -179,7 +183,14 @@ private fun securityReadsFlag(): Boolean = when (val raw = System.getenv("E2E_SE
     else -> error("E2E_SECURITY_READS must be true or false, not '$raw'")
 }
 
-private fun printBanner(baseUrl: String, stubUrl: String, securityReads: Boolean) {
+/** `E2E_DRIVE_SHARING`: unset or `true` turns the Drive sharing read on, `false` off; anything else refuses to start. */
+private fun driveSharingFlag(): Boolean = when (val raw = System.getenv("E2E_DRIVE_SHARING")?.trim()?.lowercase()) {
+    null, "", "true" -> true
+    "false" -> false
+    else -> error("E2E_DRIVE_SHARING must be true or false, not '$raw'")
+}
+
+private fun printBanner(baseUrl: String, stubUrl: String, securityReads: Boolean, driveSharing: Boolean) {
     println(
         """
 
@@ -195,6 +206,7 @@ private fun printBanner(baseUrl: String, stubUrl: String, securityReads: Boolean
           Second scan:   curl -X POST $stubUrl/__stub/scenario/next
           Mail DNS:      FixtureDnsResolver (no real DNS); curl -X POST $stubUrl/__stub/scenario/dns-clean
           Security reads: ${if (securityReads) "on" else "off (E2E_SECURITY_READS=false)"}
+          Drive sharing: ${if (driveSharing) "on" else "off (E2E_DRIVE_SHARING=false)"}
           HTTP client:   ${ClientHttpRequestFactories.get(ClientHttpRequestFactorySettings.DEFAULTS).javaClass.name}
           Stop:          Ctrl-C, or scripts/e2e-server.sh stop
         ========================================================================================

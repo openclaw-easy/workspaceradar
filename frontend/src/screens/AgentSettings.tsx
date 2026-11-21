@@ -57,6 +57,7 @@ import {
   FINDING_ORDER,
   findingLabel,
   SETTINGS_FINDING_KINDS,
+  DRIVE_FINDING_KINDS,
   nextRunText,
   type OfferedRoutine,
   preferenceKindText,
@@ -85,6 +86,8 @@ export interface AgentSettingsProps {
   planKey?: string;
   /** Settings audit spec §4.2: the read permission's line under "Permissions". Off (the default), the card is as before. */
   securityReadsEnabled?: boolean;
+  /** Drive sharing spec §6.4, §7.2: `DRIVE_FILES_PUBLIC` is offered to mute only with the feature on. */
+  driveSharingEnabled?: boolean;
 }
 
 type Loaded = { settings: AgentSettingsDto; routines: RoutineDto[]; prefs: PreferenceDto[] };
@@ -120,7 +123,7 @@ const filterZones = createFilterOptions<string>({ stringify: (z) => `${z} ${z.re
 
 const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export default function AgentSettings({ adminEmail, planKey, securityReadsEnabled = false }: AgentSettingsProps) {
+export default function AgentSettings({ adminEmail, planKey, securityReadsEnabled = false, driveSharingEnabled = false }: AgentSettingsProps) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const grantNotice = useGrantNotice();
@@ -174,7 +177,13 @@ export default function AgentSettings({ adminEmail, planKey, securityReadsEnable
           {grantNotice.text}
         </Alert>
       )}
-      <Loaded initial={load.value} adminEmail={adminEmail} planKey={planKey} securityReadsEnabled={securityReadsEnabled} />
+      <Loaded
+        initial={load.value}
+        adminEmail={adminEmail}
+        planKey={planKey}
+        securityReadsEnabled={securityReadsEnabled}
+        driveSharingEnabled={driveSharingEnabled}
+      />
     </>
   );
 }
@@ -184,11 +193,13 @@ function Loaded({
   adminEmail,
   planKey,
   securityReadsEnabled,
+  driveSharingEnabled,
 }: {
   initial: Loaded;
   adminEmail: string | null;
   planKey?: string;
   securityReadsEnabled: boolean;
+  driveSharingEnabled: boolean;
 }) {
   const [routines, setRoutines] = useState(initial.routines);
   const [timeZone, setTimeZone] = useState(initial.settings.timeZone);
@@ -230,7 +241,7 @@ function Loaded({
       />
       <NamesInEmail initial={initial.settings.namesInEmail} />
       <TimeZone initial={timeZone} onSaved={(zone) => void zoneSaved(zone)} />
-      <Preferences initial={initial.prefs} securityReadsEnabled={securityReadsEnabled} />
+      <Preferences initial={initial.prefs} securityReadsEnabled={securityReadsEnabled} driveSharingEnabled={driveSharingEnabled} />
     </>
   );
 }
@@ -603,7 +614,15 @@ async function postPreference(body: PreferenceRequestDto): Promise<FetchResult<P
   return fetchJson<PreferenceDto>(`${API}/preferences`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) });
 }
 
-function Preferences({ initial, securityReadsEnabled }: { initial: PreferenceDto[]; securityReadsEnabled: boolean }) {
+function Preferences({
+  initial,
+  securityReadsEnabled,
+  driveSharingEnabled,
+}: {
+  initial: PreferenceDto[];
+  securityReadsEnabled: boolean;
+  driveSharingEnabled: boolean;
+}) {
   const [prefs, setPrefs] = useState(initial);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; undo: PreferenceDto | null; signIn?: boolean } | null>(null);
@@ -693,7 +712,7 @@ function Preferences({ initial, securityReadsEnabled }: { initial: PreferenceDto
           </Table>
         </TableContainer>
       )}
-      <AddRule securityReadsEnabled={securityReadsEnabled} onAdded={(p) => setPrefs((all) => [...all.filter((x) => x.id !== p.id), p])} />
+      <AddRule securityReadsEnabled={securityReadsEnabled} driveSharingEnabled={driveSharingEnabled} onAdded={(p) => setPrefs((all) => [...all.filter((x) => x.id !== p.id), p])} />
       <Snackbar
         open={notice !== null}
         autoHideDuration={8000}
@@ -715,9 +734,22 @@ function Preferences({ initial, securityReadsEnabled }: { initial: PreferenceDto
   );
 }
 
-/** The settings kinds are offered only with the security reads on: off, the screen is as before (ruling 542). */
-function AddRule({ onAdded, securityReadsEnabled }: { onAdded: (p: PreferenceDto) => void; securityReadsEnabled: boolean }) {
-  const kinds = securityReadsEnabled ? FINDING_ORDER : FINDING_ORDER.filter((k) => !SETTINGS_FINDING_KINDS.includes(k));
+/**
+ * The settings kinds are offered only with the security reads on, and the Drive kind only with Drive sharing on: off, the
+ * screen is as before (ruling 542; Drive sharing spec §7.2).
+ */
+function AddRule({
+  onAdded,
+  securityReadsEnabled,
+  driveSharingEnabled,
+}: {
+  onAdded: (p: PreferenceDto) => void;
+  securityReadsEnabled: boolean;
+  driveSharingEnabled: boolean;
+}) {
+  const kinds = FINDING_ORDER.filter(
+    (k) => (securityReadsEnabled || !SETTINGS_FINDING_KINDS.includes(k)) && (driveSharingEnabled || !DRIVE_FINDING_KINDS.includes(k)),
+  );
   const [kind, setKind] = useState<PreferenceKind>("IGNORE_SEAT");
   const [value, setValue] = useState("");
   const [findingKind, setFindingKind] = useState<FindingKind | "">("");

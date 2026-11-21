@@ -91,8 +91,13 @@ class AgentScanHook(
                         (f.kind == FindingKind.SUPER_ADMIN_NOT_SIGNING_IN && f.subjectId in inputs.signInUnknownSeats) ||
                         (f.kind == FindingKind.ADMIN_NO_PASSKEY && f.subjectId in inputs.strengthUnknownSeats) ||
                         (f.kind == FindingKind.SUPER_ADMIN_NO_RECOVERY && f.subjectId in inputs.recoveryUnknownSeats) ||
+                        // Drive sharing spec §3.4, §6.1: an owner the log does not cover is never "no longer shared".
+                        (f.kind == FindingKind.DRIVE_FILES_PUBLIC && f.subjectId in inputs.driveUnknownSeats) ||
                         (f.kind == FindingKind.ADDON_ON_IDLE_SEAT && f.details["productId"] in inputs.addOnUnreadProducts)
                 }
+                // Batch B review 5 (ruling 724): for the Drive kind, keeping open only stops a resolution. A seat this scan found
+                // open files for is updated from what it read, even on a read that cannot resolve.
+                .filterNot { it.kind == FindingKind.DRIVE_FILES_PUBLIC && it.key in candidates.map { c -> c.key } }
                 .map { it.key }.toSet()
 
             findings.wakeSnoozed(tenantId, today)
@@ -106,7 +111,7 @@ class AgentScanHook(
             proposals.skipReleasesOfLicencesGone(tenantId, job.id, now)
             job.startedAt?.let { started -> actions.closeUndoOfUnsuspended(tenantId, job.id, started, now) }
             val ctx = contexts.build(locked, job, findings.open(tenantId), inputs.verdicts, inputs.hygiene, now = now, today = today)
-                .copy(mailDnsLook = MailDnsLook(inputs.mailDns))
+                .copy(mailDnsLook = MailDnsLook(inputs.mailDns), driveRecheck = DriveRecheck(FindingKind.DRIVE_FILES_PUBLIC in inputs.unavailableKinds, inputs.driveUnknownSeats))
             // Eligibility is judged again on every scan: what was proposed on a seat that has since become an admin or the
             // connected admin, turned active, or that this scan could not judge is withdrawn, not left to be approved (spec §4.2).
             // An approval that waits is judged by the executor, in the run below.
@@ -122,7 +127,8 @@ class AgentScanHook(
             val proposed = proposals.insertAll(tenantId, ProposalRules.propose(ctx), now, now.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS)))
             // Ruling 226: an open Archived User review states the admin's current price, not the one it was raised with.
             // Settings audit: an open settings review names this scan's units.
-            proposals.rewriteOpenExplanations(tenantId, (ProposalRules.archiveReviews(ctx) + ProposalRules.settingsReviews(ctx)).associate { it.key to it.explanation })
+            // Drive sharing spec §6.1: an open Drive review states the finding's counts and dates as this scan has them.
+            proposals.rewriteOpenExplanations(tenantId, (ProposalRules.archiveReviews(ctx) + ProposalRules.settingsReviews(ctx) + ProposalRules.driveReviews(ctx)).associate { it.key to it.explanation })
             // Ruling 482: an open mail DNS review says what this scan's look saw: a fixed gap goes, an unknown one says so.
             proposals.rewriteOpenReviews(tenantId, ProposalRules.mailDnsReviews(ctx).associate { it.key to (it.explanation to it.reviewUrl) })
             // What is still open says this scan's figures, in today's plan and currency: its key stops the rules making it again.

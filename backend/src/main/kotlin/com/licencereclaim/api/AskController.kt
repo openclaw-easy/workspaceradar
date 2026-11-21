@@ -34,7 +34,9 @@ class AskController(
     @GetMapping("/ask/{question}")
     fun ask(@PathVariable question: String, @RequestParam(required = false) jobId: String?, http: HttpServletRequest): ResponseEntity<Any> {
         val tenant = http.tenantId()?.let(tenants::find) ?: return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build()
-        val q = AskQuestion.parse(question) ?: return ResponseEntity.notFound().build()
+        // Drive sharing spec §7.2: a question whose gate is off for the tenant does not exist.
+        val hidden = ask.hiddenQuestions(tenant)
+        val q = AskQuestion.parse(question)?.takeIf { it !in hidden } ?: return ResponseEntity.notFound().build()
         // Ruling 296: missing is the client's mistake; malformed names no scan.
         val raw = jobId?.trim()?.takeIf { it.isNotEmpty() } ?: return ResponseEntity.badRequest().body(mapOf("error" to "JOB_ID_REQUIRED"))
         val id = runCatching { UUID.fromString(raw) }.getOrNull() ?: return ResponseEntity.notFound().build()
@@ -50,7 +52,7 @@ class AskController(
         val answer = ask.answer(tenant, job, q, scan, paid)
         // Spec §3: the demand signal the owner's AI decision needs; ids and an enum only.
         log.info("ask answered question={} state={} tenant={}", q, answer.state, tenant.id)
-        return ResponseEntity.ok(answer.toDto(scan, paid))
+        return ResponseEntity.ok(answer.toDto(scan, paid, hidden))
     }
 
     companion object {

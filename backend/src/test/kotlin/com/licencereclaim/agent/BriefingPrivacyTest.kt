@@ -105,4 +105,24 @@ class BriefingPrivacyTest {
         assertThat(json.replace(Regex("\"id\":\"[0-9a-f-]{36}\""), "")).doesNotContainPattern(uuid.pattern)
         assertThat(BriefingTemplate.scheduledLead(scheduled)).doesNotContain("@")
     }
+
+    @Test
+    fun `the Drive part is counts, flags, a date and product names, never an address, an outside domain or a file`() {
+        val facts = BriefingFixtures.priced().copy(drive = BriefingDrive(
+            public = 1, published = 1, link = 2, outside = 3, outsideDomains = 2, members = 1, since = LocalDate.of(2026, 11, 12),
+            incomplete = true, silentSkus = listOf("Google Workspace Business Starter"), unreadSkus = listOf("Google Workspace Business Plus"),
+        ))
+        val json = ObjectMapper().findAndRegisterModules().writeValueAsString(facts)
+        assertThat(json.replace("example.test", "")).doesNotContain("@").doesNotContain(".example").doesNotContain("gmail")
+        assertThat(ObjectMapper().readTree(json)["drive"].fieldNames().asSequence().toSet()).containsExactlyInAnyOrder(
+            "public", "published", "link", "outside", "outsideDomains", "members", "since", "firstLook", "incomplete", "silentSkus", "unreadSkus",
+            "unreadWhole", "empty",
+        )
+        assertThat(BriefingTemplate.driveLead(facts.drive)).doesNotContain("@")
+        // A message queued before the field reads as before: no part.
+        val old = ObjectMapper().findAndRegisterModules().registerModule(com.fasterxml.jackson.module.kotlin.KotlinModule.Builder().build())
+            .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+            .readValue(json.replace(Regex(",\\s*\"drive\":\\{[^}]*\\}"), ""), BriefingFacts::class.java)
+        assertThat(old.drive).isEqualTo(BriefingDrive.NONE)
+    }
 }

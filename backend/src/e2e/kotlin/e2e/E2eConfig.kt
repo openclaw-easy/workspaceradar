@@ -205,6 +205,8 @@ class E2eController(
         "mailCaptured" to mail.sent.size,
         // Spec 2026-11-20 §10: must be false. The fixture's fake recovery number or address in any table or evidence row.
         "recoveryValueStored" to recoveryValueStored(),
+        // Drive sharing spec §9: must be false. A file's canary title or id, the canary shared drive name, or an outside person's address.
+        "driveSecretStored" to driveSecretStored(),
         "dnsQueries" to dns.queries.size,
         "dnsUnrecognised" to dns.unrecognised,
     )
@@ -222,6 +224,24 @@ class E2eController(
         return tables.any { table ->
             jdbc.sql("""select exists (select 1 from "${table.replace("\"", "\"\"")}" r where r::text ilike ? or r::text ilike ?)""")
                 .params(digits, address).query(Boolean::class.java).single()
+        }
+    }
+
+    /**
+     * Every table of the app's schema, each row as text, searched for the Drive fixture's canaries: any file's title or id (the
+     * shared prefix of each), the shared drive's name, and the three outside people's addresses (only their domains may be kept).
+     * Radar keeps no file name, id or shared drive name anywhere (Drive sharing spec §4.1), and the evidence rows are tables too.
+     */
+    private fun driveSecretStored(): Boolean {
+        val tables = jdbc.sql(
+            "select table_name from information_schema.tables where table_schema = current_schema() and table_type = 'BASE TABLE'",
+        ).query(String::class.java).list()
+        val needles = (listOf(StubDomain.DRIVE_CANARY_TITLE, StubDomain.DRIVE_CANARY_ID, StubDomain.DRIVE_CANARY_SHARED_DRIVE) + StubDomain.DRIVE_OUTSIDE_PEOPLE)
+            .map { "%$it%" }
+        val clause = needles.joinToString(" or ") { "r::text ilike ?" }
+        return tables.any { table ->
+            jdbc.sql("""select exists (select 1 from "${table.replace("\"", "\"\"")}" r where $clause)""")
+                .params(needles).query(Boolean::class.java).single()
         }
     }
 

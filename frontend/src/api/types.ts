@@ -356,6 +356,9 @@ export interface SessionDto {
   /** Settings audit spec §4.2: whether Security offers the settings, org-unit and admin-role reads to this tenant.
    *  Absent from a server older than the feature, which reads as off. */
   securityReadsEnabled?: boolean;
+  /** Drive sharing spec §7.2: whether Security shows "Files shared outside your domain" (`DRIVE_SHARING_ENABLED`).
+   *  Absent from a server older than the feature, which reads as off. */
+  driveSharingEnabled?: boolean;
   /** The agent's persona name; null while it is switched off. */
   agentName: string | null;
 }
@@ -851,6 +854,71 @@ export interface GoogleFlaggedRowDto {
   seatId: string | null;
 }
 
+/**
+ * drive/DriveSharingView.kt: `enum class DriveSharingState` (Drive sharing spec §3.1). OFF: `DRIVE_SHARING_ENABLED` is off;
+ * WAITING: the scan has not finished. REFUSED and UNREAD claim nothing; PARTIAL counts are "at least".
+ */
+export type DriveSharingState = "READ" | "PARTIAL" | "REFUSED" | "UNREAD" | "OFF" | "WAITING";
+
+/** persistence/DriveSharingRepository.kt: `enum class DriveOwnerKind`. */
+export type DriveOwnerKind = "SEAT" | "SHARED_DRIVE" | "UNMATCHED";
+
+/**
+ * `GET /api/v1/scans/{id}/drive-sharing` (api/dto/DriveSharingDto.kt, spec §5). No field carries a file's name or id, or a
+ * shared drive's name: rows are per owner, with counts, outside domains and dates. `windowStart` and the row dates are
+ * `LocalDate`s in the tenant's zone; `notCovered` and `unreadCoverage` are SKU names; `refusedReason` is "403 forbidden".
+ */
+export interface DriveSharingDto {
+  state: DriveSharingState;
+  windowStart: string | null;
+  rows: DriveOwnerDto[];
+  /** What a PARTIAL read could not finish, in words ("changes through folders"). */
+  partialKinds: string[];
+  /** SKUs whose accounts' own files the log shows nothing of, though they used Drive (SILENT). */
+  notCovered: string[];
+  /** SKUs that could not be checked on this scan (UNREAD). */
+  unreadCoverage: string[];
+  /** SKUs nobody on whom used Drive in the window (NO_SIGNAL): "none seen", with that reason (ruling 725). Absent reads as none. */
+  noSignal?: string[];
+  /** Accounts on no licence the coverage names (none, or a SKU past the 40 kept): never "none" while above zero (ruling 753). Absent reads as 0. */
+  uncoveredAccounts?: number;
+  refusedReason: string | null;
+  /** An open `SETTING_DRIVE_PUBLIC_LINKS` finding, sent only with the security reads on. */
+  settingsDriveOpen: boolean;
+}
+
+/**
+ * One owner. `email`: the seat's address; for SHARED_DRIVE the seat that changed the sharing, null when that was no seat; null for
+ * UNMATCHED. `reviewId`: the open `DRIVE_FILES_PUBLIC` review of the row's seat, if any.
+ */
+export interface DriveOwnerDto {
+  kind: DriveOwnerKind;
+  seatId: string | null;
+  email: string | null;
+  publicFiles: number;
+  publishedFiles: number;
+  linkFiles: number;
+  outsideFiles: number;
+  viaFolder: number;
+  folders: number;
+  restrictedAgain: number;
+  outsideMembers: number;
+  /** The domains files were shared with (OUTSIDE), at most 10, and how many more. Never a member's domain (ruling 726). */
+  outsideFileDomains: string[];
+  moreFileDomains: number;
+  /** The domains of outside people added to shared drives (MEMBER_OUTSIDE), at most 10, and how many more. */
+  memberDomains: string[];
+  moreMemberDomains: number;
+  /** Distinct files open to anyone and not seen restricted again: what the finding tests (ruling 700), and the red border (738). */
+  openFiles: number;
+  /** `viaFolder` and `folders` over the open files only (ruling 722); Security's notes speak of every file the row counts. */
+  openViaFolder: number;
+  openFolders: number;
+  firstOn: string;
+  lastOn: string;
+  reviewId: string | null;
+}
+
 /** Who turned on forwarding to an outside address (login audit log). UNAVAILABLE is "couldn't
  *  check", never "nobody"; only the destination's domain is held. */
 export interface ForwardingViewDto {
@@ -1156,13 +1224,15 @@ export type FindingKind =
   | "SETTING_MAIL_APPS_UNUSED"
   | "SETTING_DRIVE_PUBLIC_LINKS"
   | "SETTING_MARKETPLACE_ANY_APP"
-  | "ADMIN_ROLE_VIA_GROUP";
+  | "ADMIN_ROLE_VIA_GROUP"
+  // Drive sharing (spec 2026-11-21 §6.1): only with `DRIVE_SHARING_ENABLED` on for the tenant.
+  | "DRIVE_FILES_PUBLIC";
 
 /**
  * agent/BriefingFacts.kt: `enum class BriefingPart`, in the email's order. No DTO carries one today; Home's lead is chosen
  * server-side (`AgentController.LEAD_ORDER`, FLAGGED last). FLAGGED (spec 2026-11-20 §4.2) is template-only.
  */
-export type BriefingPart = "NUMBER" | "DONE" | "CHANGES" | "ADMIN_LOG" | "FLAGGED" | "PROPOSE" | "WATCH";
+export type BriefingPart = "NUMBER" | "DONE" | "SCHEDULED" | "CHANGES" | "ADMIN_LOG" | "FLAGGED" | "DRIVE_SHARING" | "PROPOSE" | "WATCH";
 
 /** agent/AgentModel.kt: `enum class SubjectType { SEAT, DOMAIN }` */
 export type SubjectType = "SEAT" | "DOMAIN";
@@ -1303,7 +1373,9 @@ export type AskQuestionId =
   | "WHO_ADMINS"
   | "FORWARDING_OUTSIDE"
   | "ADMIN_CHANGES"
-  | "MAIL_ACCESS";
+  | "MAIL_ACCESS"
+  // Drive sharing spec §6.5: the server sends it only with `DRIVE_SHARING_ENABLED` on.
+  | "DRIVE_SHARED_OUTSIDE";
 export type AskGroup = "LICENCES" | "PEOPLE" | "SECURITY" | "ADMIN_CHANGES";
 export type AskState = "ANSWERED" | "PARTIAL" | "UNKNOWN" | "NOT_YET" | "LOCKED";
 export type AskProvenance = "MEASURED" | "ADMIN_DECLARED" | "LIST_PRICE_ESTIMATE" | "UNPRICED";
@@ -1420,6 +1492,8 @@ export interface HomeDto {
   adminLogLine?: string | null;
   /** Ruling 490: the briefing's FLAGGED lead (Google's account warnings, counts only); absent or null when it has none. */
   flaggedLine?: string | null;
+  /** Drive sharing spec §6.4: the briefing's DRIVE_SHARING lead (counts only, no names, no domains); absent or null when it has none. */
+  driveLine?: string | null;
   /** Spec 2026-11-20 §3: Ask Radar's chips. Absent reads as none, and the section is not shown. */
   ask?: AskQuestionDto[];
 }

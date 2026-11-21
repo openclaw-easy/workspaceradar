@@ -61,6 +61,7 @@ class AskService(
     private val entitlement: Entitlement,
     private val gates: FeatureGates,
     private val securityReads: SecurityReadRepository,
+    private val driveSharing: com.licencereclaim.persistence.DriveSharingRepository,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val log = LoggerFactory.getLogger(AskService::class.java)
@@ -80,6 +81,9 @@ class AskService(
     }
 
     fun isPaid(tenant: Tenant): Boolean = entitlement.isPaid(tenant)
+
+    /** Drive sharing spec §7.2: the questions that do not exist for [tenant] while their gate is off. */
+    fun hiddenQuestions(tenant: Tenant): Set<AskQuestion> = AskQuestion.hidden(gates.driveSharing(tenant))
 
     fun answer(tenant: Tenant, job: ScanJob, q: AskQuestion, s: AskScan = scanOf(tenant, job), paid: Boolean = isPaid(tenant)): AskAnswer {
         val t = tenant.id
@@ -213,6 +217,21 @@ class AskService(
                 val byEmail = seats.emails(t).entries.associate { it.value.lowercase() to it.key }
                 SecurityAnswers.forwardingOutside(
                     s, ForwardingInputs(scan, if (scan?.fetched == true) forwarding.rows(t, j) else emptyList(), byEmail, openProposals(findings.open(t))),
+                )
+            }
+            // Drive sharing spec §6.5: Security's own rows; nothing is read with the gate off, and addresses, SKU names and the
+            // open reviews only when a row or a not-covered SKU needs them.
+            AskQuestion.DRIVE_SHARED_OUTSIDE -> if (!gates.driveSharing(tenant)) SecurityAnswers.driveOff(s) else {
+                val scan = driveSharing.scan(t, j)
+                val rows = if (scan?.fetched == true) driveSharing.owners(t, j) else emptyList()
+                val uncovered = scan?.fetched == true && scan.coverage.values.any { it != com.licencereclaim.persistence.SkuCoverage.LOGGED }
+                val named = rows.any { it.seatId != null }
+                SecurityAnswers.driveSharedOutside(
+                    s,
+                    DriveInputs(
+                        scan, rows, if (named) seats.emails(t) else emptyMap(), if (uncovered) results.skuNames(t, j) else emptyMap(),
+                        if (named) openProposals(findings.open(t)) else null,
+                    ),
                 )
             }
             AskQuestion.ADMIN_CHANGES -> {

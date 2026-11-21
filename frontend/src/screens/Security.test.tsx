@@ -357,6 +357,58 @@ describe("Security", () => {
     ]);
   });
 
+  describe("Drive sharing (spec 2026-11-21 §5, §7.2)", () => {
+    const DRIVE = {
+      state: "READ", windowStart: "2026-10-22", partialKinds: [], notCovered: [], unreadCoverage: [], noSignal: [], refusedReason: null, settingsDriveOpen: false,
+      rows: [{
+        kind: "SEAT", seatId: "s1", email: "person1@example.com", publicFiles: 1, publishedFiles: 0, linkFiles: 0, outsideFiles: 0, viaFolder: 0,
+        folders: 0, restrictedAgain: 0, outsideMembers: 0, outsideFileDomains: [], moreFileDomains: 0, memberDomains: [], moreMemberDomains: 0,
+        openFiles: 1, openViaFolder: 0, openFolders: 0, firstOn: "2026-11-10", lastOn: "2026-11-12", reviewId: null,
+      }],
+    };
+    const withForwarding = () =>
+      view({ forwarding: { state: "READY", unavailableReason: null, windowStart: "2026-10-20T00:00:00Z", windowEnd: "2026-11-19T00:00:00Z", events: [] } });
+
+    function serveAll() {
+      vi.mocked(fetch).mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === "/api/v1/scans/job-1/drive-sharing") return jsonResponse(200, DRIVE);
+        if (url === "/api/v1/scans/job-1/hygiene") return jsonResponse(200, withForwarding());
+        return jsonResponse(404, {});
+      });
+    }
+
+    it("off (the default): no request for Drive sharing, and no section, though the server would answer", async () => {
+      serveAll();
+      await act(async () => {
+        render(<Security jobId="job-1" />);
+      });
+      expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0])).filter((u) => u.includes("drive"))).toEqual([]);
+      expect(screen.queryByRole("heading", { name: "Files shared outside your domain" })).toBeNull();
+      expect(document.getElementById("drive-sharing")).toBeNull();
+    });
+
+    it("on: every section, with Drive sharing right after forwarding", async () => {
+      serveAll();
+      await act(async () => {
+        render(<Security jobId="job-1" scanStatus="COMPLETE" driveSharingEnabled />);
+      });
+      expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toContain("/api/v1/scans/job-1/drive-sharing");
+      expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+        expect.stringMatching(/forward/i),
+        "Files shared outside your domain",
+        "Admin accounts",
+      ]);
+      const order = document.getElementById("forwarding")!.compareDocumentPosition(document.getElementById("drive-sharing")!);
+      expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(document.getElementById("drive-sharing")!.compareDocumentPosition(document.getElementById("account-hygiene")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const drive = within(screen.getByRole("table", { name: "Files shared outside your domain, by owner" }));
+      expect(drive.getByRole("rowheader", { name: /^person1@example\.com/ })).toBeVisible();
+      // Rule 8: Drive sharing adds links, never a button.
+      expect(screen.queryAllByRole("button")).toEqual([]);
+    });
+  });
+
   it("shows mail DNS and the app list even when Google's account report could not be read", async () => {
     routeFetch([
       jsonResponse(200, view({

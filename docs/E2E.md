@@ -16,6 +16,7 @@ Needs Docker (see the gotchas in the project memory if a pull hangs) and Node, s
 the app and 8089 for the stub; `E2E_PORT` and `E2E_STUB_PORT` change them. Every start is a fresh, empty database.
 `E2E_SECURITY_READS=false scripts/e2e-server.sh start` runs it with the settings audit off (`licencereclaim.security-reads.enabled=false`),
 for the flag-off regression walk (step 13); unset or `true` it is on, anything else refuses to start. The banner says which.
+`E2E_DRIVE_SHARING=false` does the same for the Drive sharing read (`licencereclaim.drive-sharing.enabled`, step 15).
 The detached form logs to `backend/build/e2e/server.log`. Restart it after changing code: it runs the classes it started with.
 
 | | |
@@ -28,7 +29,7 @@ The detached form logs to `backend/build/e2e/server.log`. Restart it after chang
 | Move the clock | `POST http://localhost:8080/__e2e/clock?date=2027-01-15[&time=09:00]` (the time is UTC); with no date, back to real time |
 | Every request Google would have seen | `GET http://localhost:8089/__stub/log[?contains=used_quota]`; `POST /__stub/log/clear` |
 | The fixture as it stands, with ids | `GET http://localhost:8089/__stub/fixture` |
-| Scenario | `POST http://localhost:8089/__stub/scenario/{next,admin-signed-in,second-super-admin,negative-total-quota,reject-mail-app-keys,accept-mail-app-keys,addon-refused,addon-accepted,admin-log-refused,admin-log-flood,admin-log-unknown-event,hygiene-empty,forwarding-refused,reject-strength-keys,recovery-refused,apps-odd-shape,bands-refused,dns-clean,dns-unknown,policies-refused,policies-disabled,policies-type-400,orgunits-refused,roles-refused,reset}` |
+| Scenario | `POST http://localhost:8089/__stub/scenario/{next,admin-signed-in,second-super-admin,negative-total-quota,reject-mail-app-keys,accept-mail-app-keys,addon-refused,addon-accepted,admin-log-refused,admin-log-flood,admin-log-unknown-event,hygiene-empty,forwarding-refused,reject-strength-keys,recovery-refused,apps-odd-shape,bands-refused,dns-clean,dns-unknown,policies-refused,policies-disabled,policies-type-400,orgunits-refused,roles-refused,drive-refused,drive-flood,drive-silent,drive-unknown-event,reset}` |
 | Google's consent screen for an incremental grant | `http://localhost:8080/__e2e/consent` (the app sends you there; `&untick=<scope>` answers at once, for curl) |
 
 A second scan needs `{"force":true}`: the app's 30-minute reuse window stands, because the frontend asks for a scan on every
@@ -56,7 +57,8 @@ Postgres; the list-price seeder; the entitlement rules (billing on and charging,
 
 **Deviations from production settings**, all passed as properties on the command line, which outrank the environment:
 `licencereclaim.security-reads.enabled=true` unless `E2E_SECURITY_READS=false` (off in production until Google verifies the read scopes) and the grant's consent
-screen at `/__e2e/consent`; the session cookie is `E2E-SESSION`, not `Secure`, since a browser refuses a `__Host-` cookie on http; `agent.app-base-url` is
+screen at `/__e2e/consent`; `licencereclaim.drive-sharing.enabled=true` unless `E2E_DRIVE_SHARING=false` (off in production until the owner's live
+checks, Drive sharing spec §9); the session cookie is `E2E-SESSION`, not `Secure`, since a browser refuses a `__Host-` cookie on http; `agent.app-base-url` is
 `https://localhost:8080` because `AgentProperties` insists on https, so a captured mail's links need `http` (`/__e2e/mail/{n}.html`
 rewrites them); `scan.force-cooldown` is zero. The app's own `wr_app` marker cookie stays `Secure`: Chrome and Firefox accept that on
 `localhost`, Safari does not, so use one of those two.
@@ -138,6 +140,24 @@ separate requests, and the stub refuses a request that mixes them; `bands-refuse
 entries nothing can count. DNS for `e2e.example`: MX `smtp.google.com`, SPF `v=spf1 include:_spf.google.com ~all` beside a
 verification record, no DMARC, no DKIM under `google` (one gap: DMARC); `dns-clean` adds DMARC `p=none` and a DKIM key;
 `dns-unknown` answers every query SERVFAIL. `reset` puts all of it back.
+
+**Drive log (Drive sharing spec 2026-11-21 §9)**, anchored as the admin log (days back). `alice@` makes a doc public on the web (5;
+a visibility and an access-scope event, one file), makes a folder shareable with anyone who has the link (3), and two
+`_hierarchy_reconciled` children follow, hers and `bob@`'s; `bob@` shares a sheet with `client@partner-outside.example` (10,
+`visibility_change external`, `multiValue` values) and a doc with `someone@gmail.com` (9), and a doc with `carol@` (8, internal: not
+counted); `carol@` publishes a doc to the web (12); `dave@` makes a file shareable with anyone who has the link (20) and restricts it again
+(19); `admin@` adds `contractor@agency-outside.example` to the shared drive `CANARY-SHARED-DRIVE` (8), and `alice@` makes a file in it
+shareable with anyone who has the link (6); `alice@` changes a file owned by `owner@other-company.example` (7, not counted); one event 40
+days back, outside every window. Every event carries the canary title `CANARY-TITLE-7f3a…`, a `doc_id` starting `CANARYDOCID7f3a`
+(one per file), the parameters Radar never reads, and, for shared drive items, the drive's name as `owner`. The stub answers one of the
+eight names per request (domain-wide, newest first, paged at the request's `maxResults`), or the coverage probe (`users/{seat}`, no
+`eventName`, `maxResults` at most 100, one page: that seat's own actions); both must send the spec's mask exactly, no `endTime`, and a
+`startTime` 30 days back (a minute's slack). Anything else is unrecognised. `scenario/next` adds `bob@` making a file public, now.
+`drive-refused`: 403 `forbidden` on every Drive request; `drive-flood`: `change_user_access` serves 11,500 more internal shares (12
+pages); `drive-silent`: every name and every probe answers no events, while the seats used Drive; `drive-unknown-event`: 400 on
+`change_document_access_scope_hierarchy_reconciled` (name 7). `/__e2e/status`'s `driveSecretStored` searches every table, evidence
+included, for the canaries and the three outside addresses: it must be false. The usage report's `drive:timestamp_last_active_usage`
+puts every seat that writes inside the window, so the probe has seats to choose from when the main read proves nothing.
 
 The domain uses about 14,868 GB. With 13 seats at 2 TB the pool is 26,624 GB, and after the 5 proposed releases 16,384 GB: tight, so each release carries the storage sentence. Reports have landed up to three days back; nearer dates answer `DATA_NOT_AVAILABLE`. Landed dates are complete, so
 verdicts are HIGH confidence.
@@ -560,3 +580,78 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
    - **What stays stubbed:** `NOT_PAID` (the harness domain is complimentary) and the 50-per-date and 200-waiting caps (the
      fixture has 15 seats). Both are unit tests (`ActionExecutorScheduleTest`, `ProposalDecisionServiceTest`). The 06:00 run on
      Google itself is the live check of spec §10.3.
+
+15. **Drive sharing (spec 2026-11-21 Drive sharing).** Walk it on a fresh start (`scripts/e2e-server.sh stop`, `start`; the banner says "Drive
+   sharing: on"), signed in at `/__e2e/login?next=/security`; the first scan runs. The sentences are the ones in `ProposalText.drivePublic`,
+   `BriefingTemplate.driveLead`, `AskText` and `frontend/src/lib/driveSharing.ts` at the time of writing (rulings 650 to 739); a mismatch
+   means read the code, not the doc.
+   - `/__stub/log?contains=applications/drive`: 8 requests, one per name in spec §2.1's order, each `eventName={name}`, `maxResults=1000`,
+     `startTime` 30 days before the scan; no request without `eventName`, and no probe (`users/{email}/applications/drive`): the main read
+     saw Business Standard owners, so the SKU is LOGGED. The app's log has one `drive sharing for scan` line, with names, states, page and
+     event counts, `coverage {1010020028=LOGGED}`, `outsideOwnerEvents=1`, `probes={}`, and no address, domain, title or id.
+   - Security, "Files shared outside your domain" (after "Mail forwarded outside your domain"), its border red. Rows, in this order:
+     - `alice@e2e.example`: 1 public, 2 anyone with the link, "1 of them through a folder", "including 1 folder: what is inside it is
+       shared too", "See the suggestion";
+     - `bob@e2e.example`: 1 anyone with the link, 2 shared outside "with gmail.com (personal Google accounts), partner-outside.example",
+       "1 of them through a folder", "See the suggestion";
+     - "Files in shared drives, changed by alice@e2e.example": 1 anyone with the link, "See the suggestion" (her one review);
+     - `carol@e2e.example`: 0 public "+1 published", "See the suggestion";
+     - `dave@e2e.example`: 1 anyone with the link, "1 since restricted again", no suggestion;
+     - "Files in shared drives, changed by admin@e2e.example": all 0, "Added 1 outside person to shared drives (agency-outside.example)".
+
+     Nothing for `other-company.example`. Each row's When reads "Changes from {first} to {last}" (or "Changes on {day}"), restrictions
+     included: `dave@`'s ends on the day of his restriction (rulings 747, 749). Under the list, "To find a file, open Reporting, then
+     Audit and investigation, then Drive log events … a file shared before {the window's first day} is not counted …" and "Open the
+     Admin console" (a new tab). No "not covered" or "None seen" line; "2 accounts could not be checked on this scan, since they hold no
+     licence Radar could check: files they own may have been shared without Radar seeing it." (`nolicence@` and `archived@`,
+     `uncoveredAccounts: 2`, ruling 753).
+   - Home: the chip "3 people with files open to anyone" (to `/security#drive-sharing`); "What changed" has "In Google's Drive log in the 7
+     days before this scan: 1 file made public on the web, 4 shared with anyone who has the link." with "See Drive sharing". Three REVIEWs,
+     no figure, console link `https://admin.google.com/`, none for `dave@`:
+     - `alice@`: "Google's Drive log showed that from {her first} to {her last} this account, in its own files and in shared drives, made 1
+       file public on the web and made 3 shareable with anyone who has the link (1 of them through a folder). Anyone with the link, or anyone
+       on the web for a public or published file, can open them without signing in, unless their sharing was changed since in a way the
+       log did not show. Radar never sees file names and changes no sharing. To
+       find them, open Reporting, then Audit and investigation, then Drive log events in the Admin console, and filter by owner, then by
+       actor, alice@e2e.example from … to …. If a file should not be open to anyone, ask its owner to set its sharing to Restricted, or
+       change it yourself from the log's results."
+     - `bob@`: "… this account made 1 file shareable with anyone who has the link (1 of them through a folder). … can open it without
+       signing in, unless its sharing was changed since in a way the log did not show. … filter by owner bob@e2e.example from … to …."
+       Each review is dated by the open-to-anyone changes only (ruling 747): `bob@`'s outside shares do not move its dates.
+     - `carol@`: "Google's Drive log showed that on {12 days back} this account published 1 file to the web. …"
+   - Ask Radar, "Whose files were made public or shared outside the domain?": PARTIAL (the two accounts on no licence, ruling 753), "At
+     least 5 people made files public or shared them outside the domain in the last 30 days (Google's Drive log).", with the same
+     "2 accounts could not be checked …" note, one item per row in §5's words ("1 public on the web · 2 shareable with anyone
+     who has the link", "… · 2 shared outside with gmail.com (personal Google accounts), partner-outside.example", "added 1 outside person
+     to shared drives (agency-outside.example)"), each with its review.
+   - `POST /__stub/scenario/next`, force a rescan: Home's line reads "In Google's Drive log since {today}: 1 file made public on the web.",
+     and `bob@`'s row has 1 public. Force a third: no Drive line (nothing new).
+   - **Each scenario**, then force a rescan, read Security and Ask, then `POST /__stub/scenario/reset`:
+     - `drive-refused`: one Drive request (`publish_change`, 403) and none after it; "Google did not return its Drive log for your domain
+       (Google's answer: 403 forbidden). Your edition may not include it, or the connected admin may not be allowed to see Drive reports.
+       Radar cannot say whether files were shared."; no rows; Ask UNKNOWN with the same sentence; the three findings stay open.
+     - `drive-flood`: `change_user_access` asked 10 times, every other name once; "Google's Drive log had more sharing events than Radar
+       reads in one scan, or part of it could not be read (sharing with people outside your domain). The counts below are what Radar read:
+       there may be more."; every count "at least"; the rows as above; Ask PARTIAL, "At least 5 people …".
+     - `drive-silent`: 8 requests and 3 probes (`users/{seat}/applications/drive`, `maxResults=100`), each answering nothing; the log line
+       has `coverage {1010020028=SILENT}` and `probes={NONE_OWN=3}`; Security has no rows, "Google's Drive log, as far as Radar could read it,
+       shows no file made public, published or shared outside your domain in the last 30 days." and "Accounts on Google Workspace Business
+       Standard are not covered: Google's Drive log shows none of their own files' activity, though they used Drive. Files they own may have
+       been shared without Radar seeing it."; never "No files were made public"; the three findings stay open and each review adds "This
+       scan could not check this account's files again, so Radar cannot say whether they are still open." (`alice@`'s; "…whether it is
+       still open." for `bob@` and `carol@`, one file each, ruling 750)
+     - `drive-unknown-event`: name 7 answers 400, the rest 200; Security's PARTIAL sentence names "(changes through folders)"; the rows as
+       above, "at least".
+   - `/__e2e/status`: `driveSecretStored` false, `outboundRefused` empty; `/__stub/log`: `unrecognised` empty. No canary
+     (`CANARY`, `client@partner-outside`, `someone@gmail`, `contractor@agency`) in `backend/build/e2e/server.log` or in any API answer
+     (Home, Security's endpoint, Ask, proposals, findings, the scan).
+   - **The flag off** (regression, on its own start: `scripts/e2e-server.sh stop`, then `E2E_DRIVE_SHARING=false scripts/e2e-server.sh
+     start`; the banner says "Drive sharing: off"): the first scan finishes as in step 1; `/__stub/log?contains=applications/drive` is
+     empty; `/api/v1/scans/{id}/drive-sharing` answers `{"state":"OFF", …}`; the session's `driveSharingEnabled` is false;
+     `/api/v1/agent/ask/DRIVE_SHARED_OUTSIDE` answers 404; Home has no Drive chip, line or Ask chip; Security has no section; Settings
+     offers no Drive kind to mute; `drive_sharing_scan`, `drive_sharing_owner` and the Drive evidence are empty and the log has no `drive
+     sharing for scan` line. Then stop it and start again without the variable.
+   - **What stays stubbed:** Google's Drive log itself. Every answer above is the shape spec §2.1 and Google's reference describe, not one
+     seen live: whether Business Starter gets the log at all (live check 1, the gate), which events a link change writes, `owner` for a
+     shared drive item, `id.time`'s format, and the error a domain without the log gets (spec §9, checks 1 to 10) are the owner's live
+     checks, before the flag goes on.

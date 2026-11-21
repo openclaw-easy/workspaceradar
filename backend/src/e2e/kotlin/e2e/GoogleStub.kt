@@ -599,6 +599,7 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         if (end != null && end.isAfter(clock.instant().plus(1, ChronoUnit.MINUTES))) throw Refused(400, errorBody(400, "End time can not be greater than current time", "invalid"))
         val userKey = decode(parts[5])
         if (parts[7] == "admin") return adminLog(req, userKey, start)
+        if (parts[7] == "drive") return driveLog(req, userKey, start)
         val today = today()
         val events: List<Pair<StubUser, Map<String, Any?>>> = when (parts[7]) {
             "gemini_in_workspace_apps" -> {
@@ -663,6 +664,88 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         val (rows, next) = page(req, items, 1..1000)
         return masked(req, mapOf("kind" to "admin#reports#activities", "etag" to "\"stub\"").let { if (rows.isEmpty()) it else it + ("items" to rows) }.withNext(next))
     }
+
+    /**
+     * Drive sharing spec (2026-11-21) §9: the `drive` log. The domain-wide read asks one of the eight names per request, never a
+     * list and never none; the coverage probe asks one seat's own events (`users/{email}`, no `eventName`, at most 100). Both send
+     * the spec's mask exactly, no `endTime`, and a `startTime` 30 days back (a minute's slack, a day the other way); anything else is
+     * unrecognised. Every event carries the canary title and a canary id, and shared drive items the canary drive name.
+     */
+    private fun driveLog(req: Req, userKey: String, start: Instant): Reply {
+        if (req.query["endTime"] != null) unrecognised(req, "the Drive read sends no endTime")
+        if (req.query["fields"] != DRIVE_FIELDS) unrecognised(req, "the Drive read asks for exactly the spec's mask (§2.2), not ${req.query["fields"]}")
+        val now = clock.instant()
+        val real = Instant.now()
+        val oldest = minOf(now, real).minus(30, ChronoUnit.DAYS).minus(1, ChronoUnit.MINUTES)
+        val newest = maxOf(now, real).minus(29, ChronoUnit.DAYS)
+        if (start.isBefore(oldest) || start.isAfter(newest)) unrecognised(req, "startTime $start is not the Drive read's 30-day window")
+        val name = req.query["eventName"]
+        val probe = userKey != "all"
+        if (probe) {
+            if (name != null) unrecognised(req, "the coverage probe asks for a seat's own events, with no eventName")
+            val seat = state.user(userKey) ?: unrecognised(req, "the coverage probe asks for a seat of the domain, not $userKey")
+            val size = req.query["maxResults"]?.toIntOrNull() ?: unrecognised(req, "the coverage probe names its maxResults")
+            if (size > 100) unrecognised(req, "the coverage probe asks for at most 100 events")
+            if (req.query["pageToken"] != null) unrecognised(req, "the coverage probe reads one page")
+            if (state.driveRefused) throw Refused(403, errorBody(403, "Not Authorized to access this resource/api", "forbidden"))
+            // Google's per-user log is the user's own actions.
+            val own = if (state.driveSilent) emptyList() else state.driveEvents.filter { it.actor.equals(seat.email, ignoreCase = true) }
+            return driveItems(req, own, start, now)
+        }
+        if (name == null) unrecognised(req, "the Drive log is read one event name at a time, never whole")
+        if (',' in name) throw Refused(400, errorBody(400, "Invalid request: filter.event_type doesn't follow \\w+ pattern", "invalid"))
+        if (name !in StubDomain.DRIVE_EVENT_NAMES) unrecognised(req, "the app reads no Drive event named $name")
+        if (state.driveRefused) throw Refused(403, errorBody(403, "Not Authorized to access this resource/api", "forbidden"))
+        if (state.driveUnknown && name == StubDomain.DRIVE_UNKNOWN_NAME) throw Refused(400, errorBody(400, "Invalid request: unknown event name", "invalid"))
+        val events = when {
+            state.driveSilent -> emptyList()
+            state.driveFlood && name == StubDomain.DRIVE_FLOOD_NAME -> state.driveEvents.filter { it.name == name } + state.driveFloodEvents
+            else -> state.driveEvents.filter { it.name == name }
+        }
+        return driveItems(req, events, start, now)
+    }
+
+    private fun driveItems(req: Req, events: List<StubDriveEvent>, start: Instant, now: Instant): Reply {
+        val inWindow = events.filter { !it.at.isBefore(start) && !it.at.isAfter(now) }.sortedByDescending { it.at }
+        val (rows, next) = page(req, inWindow, 1..1000)
+        return masked(req, mapOf("kind" to "admin#reports#activities", "etag" to "\"stub\"").let { if (rows.isEmpty()) it else it + ("items" to rows.map(::driveItem)) }.withNext(next))
+    }
+
+    /** Google's shape (spec §2.1), with what the mask must drop (`ipAddress`, `ownerDomain`, `actor.profileId`) and the parameters Radar never reads. */
+    private fun driveItem(e: StubDriveEvent): Map<String, Any?> = mapOf(
+        "kind" to "admin#reports#activity", "etag" to "\"stub\"",
+        "id" to mapOf("time" to GOOGLE_TIME.format(e.at), "uniqueQualifier" to e.qualifier, "applicationName" to "drive", "customerId" to StubDomain.CUSTOMER_ID),
+        "actor" to mapOf("callerType" to "USER", "email" to e.actor, "profileId" to "stub-profile"),
+        "ipAddress" to "203.0.113.7",
+        "ownerDomain" to StubDomain.DOMAIN,
+        "events" to listOf(mapOf(
+            "type" to "acl_change",
+            "name" to e.name,
+            "parameters" to buildList {
+                add(mapOf("name" to "primary_event", "boolValue" to true))
+                add(mapOf("name" to "billable", "boolValue" to true))
+                add(mapOf("name" to "doc_id", "value" to StubDomain.driveFileId(e.file)))
+                add(mapOf("name" to "doc_type", "value" to e.docType))
+                add(mapOf("name" to "doc_title", "value" to "${StubDomain.DRIVE_CANARY_TITLE} file ${e.file}"))
+                add(mapOf("name" to "owner", "value" to e.owner))
+                add(mapOf("name" to "owner_is_shared_drive", "boolValue" to e.sharedDrive))
+                if (e.sharedDrive) {
+                    add(mapOf("name" to "shared_drive_id", "value" to StubDomain.driveFileId(10)))
+                    add(mapOf("name" to "owner_shared_drive_id", "value" to StubDomain.driveFileId(10)))
+                }
+                add(mapOf("name" to "is_encrypted", "boolValue" to false))
+                add(mapOf("name" to "originating_app_id", "value" to "691301496089"))
+                add(mapOf("name" to "actor_is_collaborator_account", "boolValue" to false))
+                e.params.filter { it.first != "primary_event" }.forEach { (n, v) ->
+                    add(when (v) {
+                        is List<*> -> mapOf("name" to n, "multiValue" to v)
+                        is Boolean -> mapOf("name" to n, "boolValue" to v)
+                        else -> mapOf("name" to n, "value" to v)
+                    })
+                }
+            },
+        )),
+    )
 
     /** Spec 2026-11-20 §4.1: one warning name per request, domain-wide, 180 days, the admin log's mask and paging. */
     private fun loginWarnings(req: Req, userKey: String, start: Instant, name: String): Reply {
@@ -867,6 +950,10 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             method == "POST" && path == "/__stub/scenario/policies-type-400" -> { state.policyType400 = true; state.label += ", Drive sharing policies 400"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/orgunits-refused" -> { state.orgUnitsRefused = true; state.label += ", org units refused"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/roles-refused" -> { state.rolesRefused = true; state.label += ", admin roles refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/drive-refused" -> { state.driveRefused = true; state.label += ", Drive log refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/drive-flood" -> { state.driveFlood = true; state.label += ", Drive log sharing flood"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/drive-silent" -> { state.driveSilent = true; state.label += ", Drive log silent"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/drive-unknown-event" -> { state.driveUnknown = true; state.label += ", one Drive event name refused"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/reset" -> { state = StubDomain.State(); mapOf("scenario" to state.label) }
             else -> null
         }
@@ -896,6 +983,8 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         )
         /** As Google sent it live (2026-11-19): RFC 3339 with milliseconds. */
         val GOOGLE_TIME: java.time.format.DateTimeFormatter = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
+        /** Drive sharing spec §2.2, verbatim: what both Drive requests must ask for, and nothing beyond. */
+        const val DRIVE_FIELDS = "nextPageToken,items(id(time,uniqueQualifier),actor(email,callerType),events(type,name,parameters(name,value,boolValue,multiValue)))"
         const val ADMIN = "admin.googleapis.com"
         const val LICENSING = "licensing.googleapis.com"
         const val OAUTH = "oauth2.googleapis.com"

@@ -342,3 +342,74 @@ data class RecoveryListing(val byUserId: Map<String, RecoveryPresence>, val unav
         fun unavailable(reason: String) = RecoveryListing(emptyMap(), reason)
     }
 }
+
+/** Drive sharing spec (2026-11-21) §2.2: how far one name of the `drive` log was read on a scan. */
+enum class DriveNameRead {
+    /** Every page. */
+    READ,
+    /** Cut short (caps, budget, a failure after the first page): its events count, "at least", and absence is claimed for nothing. */
+    PARTIAL,
+    /** Not asked, or nothing of it could be read. */
+    UNREAD,
+    /** A 400 or 404 on its first page, on a name after the first. */
+    NOT_READABLE,
+}
+
+/**
+ * One event of a requested `drive` name, as the client hands it on (spec §2.1-§2.4). [key] is Google's own identity
+ * (`{id.time}|{id.uniqueQualifier}|{name}|{index}`). [fileRef] is a per-call ordinal (`f1`, `f2`, ...) in place of `doc_id`,
+ * which never leaves the client; null when Google gave none. [owner] is the owner's address lower-cased, null for a shared drive
+ * item (its "owner" is the drive's name, which never leaves the client either) or when Google gave none. [params] holds only
+ * [DriveLogEvents.PARAMETERS] other than `owner`, `owner_is_shared_drive` and `doc_id`. Memory only, for one stage run: never
+ * stored, logged or recorded as it is. [toString] names the event, never a value of it.
+ */
+data class DriveEvent(
+    val key: String,
+    val name: String,
+    val at: Instant,
+    val actorEmail: String?,
+    val actorCallerType: String?,
+    val fileRef: String?,
+    val docType: String?,
+    val owner: String?,
+    val ownerIsSharedDrive: Boolean,
+    val params: Map<String, String>,
+) {
+    override fun toString(): String = "DriveEvent($name at $at)"
+}
+
+/**
+ * The coverage probe's answer for one seat (spec §3.4). [read]: Google answered with a readable page. [ownFileSeen]: an event on a
+ * file that seat owns (not a shared drive item) was in it. [reason]: why it was not read, a code only.
+ */
+data class ProbeResult(val read: Boolean, val ownFileSeen: Boolean, val reason: String?) {
+    companion object {
+        fun unread(reason: String) = ProbeResult(false, false, reason)
+    }
+}
+
+/**
+ * The `drive` log as one scan read it (spec §2.2), name by name. A name not READ is unknown in part (PARTIAL) or in full, never
+ * "none". [refused]: the first name's first page was refused, `HTTP_{status}[:{reason}]` and nothing of Google's message; every
+ * name is then unread. [coverageEvents]: the probe's answer per seat address asked; an address not here was not asked.
+ * [pagesByName]: pages read per name, for the stage's one log line. [toString] holds codes and counts only.
+ */
+data class DriveSharingListing(
+    val events: List<DriveEvent>,
+    val readByName: Map<String, DriveNameRead>,
+    val reasonByName: Map<String, String>,
+    val refused: String?,
+    val coverageEvents: Map<String, ProbeResult>,
+    val pagesByName: Map<String, Int> = emptyMap(),
+) {
+    fun names(read: DriveNameRead): Set<String> = readByName.filterValues { it == read }.keys
+
+    override fun toString(): String =
+        "DriveSharingListing(events=${events.size}, read=$readByName, reasons=$reasonByName, refused=$refused, probes=${coverageEvents.size})"
+
+    companion object {
+        fun unavailable(reason: String) = DriveSharingListing(
+            emptyList(), DriveLogEvents.NAMES.associateWith { DriveNameRead.UNREAD }, DriveLogEvents.NAMES.associateWith { reason }, null, emptyMap(),
+        )
+    }
+}

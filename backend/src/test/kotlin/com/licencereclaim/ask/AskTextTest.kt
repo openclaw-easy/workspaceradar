@@ -21,6 +21,7 @@ class AskTextTest {
             AskQuestion.ADMINS_NO_2SV to "Which admins have no 2-step verification?",
             AskQuestion.WHO_ADMINS to "Who can administer the domain?",
             AskQuestion.FORWARDING_OUTSIDE to "Whose mail is forwarded outside the domain?",
+            AskQuestion.DRIVE_SHARED_OUTSIDE to "Whose files were made public or shared outside the domain?",
             AskQuestion.ADMIN_CHANGES to "What changed in the Admin console since the last scan?",
             AskQuestion.MAIL_ACCESS to "Was anyone's mail exported, monitored or rerouted?",
         )
@@ -38,6 +39,10 @@ class AskTextTest {
             .containsExactly(AskQuestion.SAVINGS_WHEN, AskQuestion.LEAVERS, AskQuestion.ADMINS_NO_2SV, AskQuestion.ADMIN_CHANGES)
         assertThat(AskQuestion.entries.filter { it.paid }).containsExactly(AskQuestion.GEMINI_NO_ACTIVITY)
         for (q in AskQuestion.entries) assertThat(q.related).describedAs("$q").isNotEmpty().doesNotContain(q)
+        // Drive sharing spec §6.5: related both ways with forwarding.
+        assertThat(AskQuestion.DRIVE_SHARED_OUTSIDE.related).containsExactly(AskQuestion.FORWARDING_OUTSIDE)
+        assertThat(AskQuestion.FORWARDING_OUTSIDE.related).contains(AskQuestion.DRIVE_SHARED_OUTSIDE)
+        assertThat(AskQuestion.DRIVE_SHARED_OUTSIDE.group).isEqualTo(AskGroup.SECURITY)
         assertThat(AskQuestion.SAVINGS_WHEN.related).containsExactly(
             AskQuestion.SUSPENDED_LICENSED, AskQuestion.NEVER_USED, AskQuestion.CHEAPER_EDITION, AskQuestion.PAID_UNASSIGNED,
         )

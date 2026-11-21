@@ -537,6 +537,7 @@ function App() {
                       jobId={jobId}
                       scanStatus={scanPoll.data?.status ?? null}
                       securityReadsEnabled={state.session.securityReadsEnabled === true}
+                      driveSharingEnabled={state.session.driveSharingEnabled === true}
                     />
                   }
                 />

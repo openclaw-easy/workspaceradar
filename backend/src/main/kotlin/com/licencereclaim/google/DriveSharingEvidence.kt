@@ -169,7 +169,7 @@ object DriveSharingEvidence {
             fun shown(v: String): String = when (pname) {
                 OWNER -> if (shared) SHARED_DRIVE else address(v, own)
                 TARGET_USER -> target(v)
-                TARGET_DOMAIN -> AdminLogParameters.cut(v.trim(), MAX_VALUE)
+                TARGET_DOMAIN -> AdminLogParameters.kept(v, MAX_VALUE)
                 else -> AdminLogParameters.kept(v, MAX_VALUE)
             }
             val np = ps.addObject().put("name", pname)

@@ -74,6 +74,7 @@ class V47MigrationTest : PostgresTestBase() {
             refused("UNMATCHED with a seat") { owner("UNMATCHED", seat) }
             refused("an unknown kind") { owner("FOLDER", null) }
             refused("a negative count") { owner("SEAT", seat, ", public_files", ", ?", -1) }
+            refused("a negative open-file count") { owner("SEAT", seat, ", open_files", ", ?", -1) }
             refused("eleven domains") { owner("SEAT", seat, ", outside_domains", ", ?::text[]", (1..11).map { "d$it.example" }.toTypedArray()) }
             refused("a domain over 253 characters") { owner("SEAT", seat, ", outside_domains", ", ?::text[]", arrayOf("${"a".repeat(250)}.com")) }
             owner("SEAT", seat, ", outside_domains", ", ?::text[]", arrayOf("${"a".repeat(249)}.com", "b.example"))

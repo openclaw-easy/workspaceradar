@@ -547,7 +547,7 @@ class ScanOrchestrator(
             if (drive != null && runCatching { drive.enabled(tenant) }.getOrDefault(false)) {
                 if (!stillInFlight("drive sharing")) return
                 try {
-                    drive.run(tenant, job, recording, rosterResult.roster, drive.driveActive(tenant, job))
+                    drive.run(tenant, job, recording, rosterResult.roster, drive.driveUse(tenant, job))
                 } catch (e: JobNoLongerInFlightException) {
                     throw e
                 } catch (e: Exception) {

@@ -245,6 +245,16 @@ class HttpGoogleWorkspaceClientDriveTest {
     }
 
     @Test
+    fun `a probe page with more to read and no own file is UNREAD, not SILENT, and one with an own file is LOGGED (Batch A review 4)`() {
+        answer("probe:gail@x.test", json(200, page(item("2026-11-19T10:00:00Z", "g", "gail@x.test", event("view", p("owner", "dave@x.test"))), next = "more")))
+        answer("probe:hal@x.test", json(200, page(item("2026-11-19T10:00:00Z", "h", "hal@x.test", event("edit", p("owner", "hal@x.test"))), next = "more")))
+        val c = read(probes = { listOf("gail@x.test", "hal@x.test") }).coverageEvents
+        assertThat(c.getValue("gail@x.test")).isEqualTo(ProbeResult.unread(DriveSharingRead.PROBE_INCOMPLETE))
+        assertThat(c.getValue("hal@x.test")).isEqualTo(ProbeResult(true, true, null))
+        assertThat(asked.count { it.requestUrl!!.queryParameter("eventName") == null }).describedAs("one page each, never a second").isEqualTo(2)
+    }
+
+    @Test
     fun `the probe is given the owners seen, asks at most nine seats' own events, and keeps only times and own-file flags`() {
         answer(DriveLogEvents.PUBLISH, json(200, page(item("2026-11-20T10:00:00Z", "q", "carol@x.test",
             event(DriveLogEvents.PUBLISH, p("owner", "Carol@x.test"), p("new_publish_visibility", "public_on_the_web")),

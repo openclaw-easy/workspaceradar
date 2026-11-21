@@ -15,6 +15,7 @@ import com.licencereclaim.google.LicenceAssignment
 import com.licencereclaim.google.ProbeResult
 import com.licencereclaim.persistence.DriveOwnerKind
 import com.licencereclaim.persistence.DriveSharingRepository
+import com.licencereclaim.persistence.DriveUse
 import com.licencereclaim.persistence.EvidenceRepository
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.SkuCoverage
@@ -91,6 +92,8 @@ class DriveSharingStageTest : ApiTestBase() {
 
     private data class Domain(val tenant: com.licencereclaim.persistence.Tenant, val users: Map<String, GoogleUser>, val roster: Roster) {
         fun seat(local: String) = ReclamationCalculator.seatIdFor(tenant.id, users.getValue(local).id)
+        /** Every seat's Drive use read, [active] the ones that used Drive. */
+        fun use(active: Map<UUID, Instant>) = DriveUse(active, users.keys.map(::seat).toSet())
     }
 
     private fun domain(tag: String, bySku: Map<String, List<String>>): Domain {
@@ -113,7 +116,7 @@ class DriveSharingStageTest : ApiTestBase() {
             d.seat("c1") to now.minus(Duration.ofDays(40)),
         )
         val client = DriveOnly(events = listOf(link("a1@cov.test", now.minus(Duration.ofDays(2)))))
-        stage().run(d.tenant, job, client, d.roster, active)
+        stage().run(d.tenant, job, client, d.roster, d.use(active))
 
         assertThat(client.givenOwners).containsExactly("a1@cov.test")
         assertThat(client.asked).describedAs("three seats of B, latest Drive use first; none of A or C").containsExactly("b2@cov.test", "b3@cov.test", "b1@cov.test")
@@ -142,9 +145,23 @@ class DriveSharingStageTest : ApiTestBase() {
                 else -> null
             }
         })
-        stage().run(d.tenant, job, client, d.roster, active)
+        stage().run(d.tenant, job, client, d.roster, d.use(active))
         assertThat(repo.scan(d.tenant.id, job.id)!!.coverage)
             .containsExactlyInAnyOrderEntriesOf(mapOf(skuA to SkuCoverage.LOGGED, skuB to SkuCoverage.UNREAD, skuC to SkuCoverage.UNREAD))
+    }
+
+    @Test
+    fun `a SKU nobody on it was seen using Drive is NO_SIGNAL only when every seat's Drive use was read, else UNREAD (Batch A review 1)`() {
+        val d = domain("signal", mapOf(skuA to listOf("a1", "a2"), skuB to listOf("b1")))
+        val job = jobs.create(d.tenant.id, 90)
+        // a2's Drive key was not read on a fully landed date; b1's was, and shows no use.
+        val use = DriveUse(emptyMap(), setOf(d.seat("a1"), d.seat("b1")))
+        val client = DriveOnly()
+        stage().run(d.tenant, job, client, d.roster, use)
+        assertThat(client.asked).isEmpty()
+        assertThat(repo.scan(d.tenant.id, job.id)!!.coverage)
+            .containsExactlyInAnyOrderEntriesOf(mapOf(skuA to SkuCoverage.UNREAD, skuB to SkuCoverage.NO_SIGNAL))
+        assertThat(repo.scan(d.tenant.id, job.id)!!.news.notCovered).containsExactly(skuA)
     }
 
     @Test
@@ -154,7 +171,7 @@ class DriveSharingStageTest : ApiTestBase() {
         val job = jobs.create(d.tenant.id, 90)
         val active = d.users.keys.associate { d.seat(it) to now.minus(Duration.ofDays(1)) }
         val client = DriveOnly()
-        stage().run(d.tenant, job, client, d.roster, active)
+        stage().run(d.tenant, job, client, d.roster, d.use(active))
         assertThat(client.asked).hasSize(12)
         assertThat(client.asked.groupingBy { it.substringBefore("-") }.eachCount().values).containsOnly(3)
         val coverage = repo.scan(d.tenant.id, job.id)!!.coverage
@@ -166,7 +183,7 @@ class DriveSharingStageTest : ApiTestBase() {
     fun `a refused read is stored as not fetched with Google's code, no owner and every SKU unread`() {
         val d = domain("refused", mapOf(skuA to listOf("a1")))
         val job = jobs.create(d.tenant.id, 90)
-        stage().run(d.tenant, job, DriveOnly(refused = "HTTP_403:forbidden"), d.roster, emptyMap())
+        stage().run(d.tenant, job, DriveOnly(refused = "HTTP_403:forbidden"), d.roster, DriveUse.NONE)
         val scan = repo.scan(d.tenant.id, job.id)!!
         assertThat(scan.fetched).isFalse()
         assertThat(scan.unavailableReason).isEqualTo("REFUSED:HTTP_403:forbidden")
@@ -181,7 +198,7 @@ class DriveSharingStageTest : ApiTestBase() {
         val first = jobs.create(d.tenant.id, 90)
         val read = DriveLogEvents.NAMES.associateWith { DriveNameRead.READ } + (DriveLogEvents.USER_ACCESS to DriveNameRead.PARTIAL) +
             (DriveLogEvents.USER_ACCESS_HR to DriveNameRead.NOT_READABLE)
-        stage().run(d.tenant, first, DriveOnly(events = listOf(link("a1@partial.test", now.minus(Duration.ofDays(1)))), read = read), d.roster, emptyMap())
+        stage().run(d.tenant, first, DriveOnly(events = listOf(link("a1@partial.test", now.minus(Duration.ofDays(1)))), read = read), d.roster, DriveUse.NONE)
         val scan = repo.scan(d.tenant.id, first.id)!!
         assertThat(scan.fetched).isTrue()
         assertThat(scan.partial).containsExactly(DriveLogEvents.USER_ACCESS)
@@ -193,10 +210,10 @@ class DriveSharingStageTest : ApiTestBase() {
         jdbc.sql("update scan_job set started_at = ? where id = ?").params(java.sql.Timestamp.from(now.minus(Duration.ofDays(2))), first.id).update()
         val second = jobs.create(d.tenant.id, 90)
         val later = DriveSharingStage(repo, seats, FeatureGates(agentProps, driveSharingEnabled = true), Clock.fixed(now.plus(Duration.ofDays(1)), ZoneOffset.UTC))
-        later.run(d.tenant, second, DriveOnly(events = listOf(link("a1@partial.test", now.minus(Duration.ofDays(1))))), d.roster, emptyMap())
+        later.run(d.tenant, second, DriveOnly(events = listOf(link("a1@partial.test", now.minus(Duration.ofDays(1))))), d.roster, DriveUse.NONE)
         val again = repo.scan(d.tenant.id, second.id)!!.news
         assertThat(again.firstLook).isFalse()
-        assertThat(again.since).isEqualTo(now)
+        assertThat(again.since).describedAs("the first read left a name not readable: its 7 days are the earliest start").isEqualTo(now.plus(Duration.ofDays(1)).minus(Duration.ofDays(7)))
         assertThat(again.link).describedAs("said once, on the first scan").isZero()
     }
 
@@ -207,9 +224,9 @@ class DriveSharingStageTest : ApiTestBase() {
         val client = DriveOnly()
         val off = stage(on = false)
         assertThat(off.enabled(d.tenant)).isFalse()
-        off.run(d.tenant, job, client, d.roster, mapOf(d.seat("a1") to now))
+        off.run(d.tenant, job, client, d.roster, d.use(mapOf(d.seat("a1") to now)))
         off.recordUnavailable(d.tenant, job, DriveSharingStage.STAGE_ERROR)
-        assertThat(off.driveActive(d.tenant, job)).isEmpty()
+        assertThat(off.driveUse(d.tenant, job)).isEqualTo(DriveUse.NONE)
         assertThat(client.calls.get()).isZero()
         assertThat(repo.scan(d.tenant.id, job.id)).isNull()
     }
@@ -274,5 +291,12 @@ class DriveSharingStageTest : ApiTestBase() {
             assertThat(jdbc.sql("select count(*) from $table where tenant_id in (?, ?)").params(tNone, tOff).query(Int::class.java).single()).describedAs(table).isZero()
         }
         assertThat(repo.scan(tOn, jOn)).isNotNull()
+        // Batch A review 6, Rule 2: with the flag on, the verdicts and the savings are exactly those of a scan without the stage.
+        fun verdicts(t: UUID, j: UUID) = results.verdicts(t, j).map { Triple(it.state, it.daysInactive, it.determiningSignal) }.sortedBy { it.toString() }
+        fun savings(t: UUID, j: UUID) = results.savingsLines(t, j).let { ls -> ls.size to ls.sumOf { it.monthlyAmount?.minorUnits ?: 0L } }
+        assertThat(verdicts(tOn, jOn)).isEqualTo(verdicts(tNone, jNone))
+        assertThat(savings(tOn, jOn)).isEqualTo(savings(tNone, jNone))
+        assertThat(savings(tNone, jNone).second).describedAs("the fixture has savings to compare").isPositive()
+        assertThat(jobs.find(tOn, jOn)!!.status).isEqualTo(jobs.find(tNone, jNone)!!.status)
     }
 }

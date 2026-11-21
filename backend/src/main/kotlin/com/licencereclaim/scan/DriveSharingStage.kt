@@ -10,6 +10,7 @@ import com.licencereclaim.google.GoogleWorkspaceClient
 import com.licencereclaim.persistence.DriveNews
 import com.licencereclaim.persistence.DriveSharingRepository
 import com.licencereclaim.persistence.DriveSharingScanRecord
+import com.licencereclaim.persistence.DriveUse
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.SkuCoverage
@@ -40,10 +41,10 @@ class DriveSharingStage(
 ) {
     fun enabled(tenant: Tenant): Boolean = gates.driveSharing(tenant)
 
-    /** This scan's last Drive use per seat, for choosing the probe (spec §3.4). Empty with the gate off. */
-    fun driveActive(tenant: Tenant, job: ScanJob): Map<UUID, Instant> = if (enabled(tenant)) repo.driveActive(tenant.id, job.id) else emptyMap()
+    /** This scan's Drive use per seat and which seats it read, for choosing the probe (spec §3.4). None with the gate off. */
+    fun driveUse(tenant: Tenant, job: ScanJob): DriveUse = if (enabled(tenant)) repo.driveUse(tenant.id, job.id) else DriveUse.NONE
 
-    fun run(tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, roster: Roster, driveActive: Map<UUID, Instant>) {
+    fun run(tenant: Tenant, job: ScanJob, client: GoogleWorkspaceClient, roster: Roster, driveUse: DriveUse) {
         if (!enabled(tenant)) return
         val windowEnd = clock.instant().truncatedTo(ChronoUnit.SECONDS)
         val windowStart = windowStartOf(job, windowEnd)
@@ -60,7 +61,7 @@ class DriveSharingStage(
             return seatsBySku.filterValues { s -> s.any { it in ownerSeats } }.keys
         }
         val candidates: Map<String, List<String>> = seatsBySku.toSortedMap().mapValues { (_, s) ->
-            s.mapNotNull { seat -> driveActive[seat]?.takeIf { !it.isBefore(windowStart) }?.let { seat to it } }
+            s.mapNotNull { seat -> driveUse.lastActive[seat]?.takeIf { !it.isBefore(windowStart) }?.let { seat to it } }
                 .sortedWith(compareByDescending<Pair<UUID, Instant>> { it.second }.thenBy { it.first.toString() })
                 .mapNotNull { emailBySeat[it.first] }.take(PROBES_PER_SKU)
         }
@@ -80,7 +81,8 @@ class DriveSharingStage(
             when {
                 !fetched -> SkuCoverage.UNREAD
                 sku in loggedSkus(ownersSeen) -> SkuCoverage.LOGGED
-                candidates[sku].isNullOrEmpty() -> SkuCoverage.NO_SIGNAL
+                // Batch A review 1 (ruling 699): "nobody on it used Drive" only when every seat on it had its Drive use read.
+                candidates[sku].isNullOrEmpty() -> if (seatsBySku.getValue(sku).all { it in driveUse.read }) SkuCoverage.NO_SIGNAL else SkuCoverage.UNREAD
                 else -> {
                     val answers = candidates.getValue(sku).map { listing.coverageEvents[it] }
                     when {

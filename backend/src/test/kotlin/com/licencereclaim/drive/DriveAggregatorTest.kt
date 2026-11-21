@@ -85,6 +85,18 @@ class DriveAggregatorTest {
         assertThat(r.restrictedAgain).isEqualTo(2)
         assertThat(r.linkFiles).isEqualTo(5)
         assertThat(r.publishedFiles).isEqualTo(2)
+        // Distinct files still open: before, reopened, both, tie (again and unpub were restricted again).
+        assertThat(r.openFiles).isEqualTo(4)
+    }
+
+    @Test
+    fun `a file made public, then link-shared, then restricted is no open file, though it counts in two kinds (Batch A review 2)`() {
+        val r = row(listOf(public("f1", 1), link("f1", 2), narrowed("f1", 3)))
+        assertThat(listOf(r.publicFiles, r.linkFiles, r.restrictedAgain)).containsExactly(1, 1, 1)
+        assertThat(r.publicFiles + r.linkFiles - r.restrictedAgain).describedAs("the old formula").isEqualTo(1)
+        assertThat(r.openFiles).isEqualTo(0)
+        // A file only shared outside is never open to anyone.
+        assertThat(row(listOf(shared("f9", 1, "a@partner.example", owner = "alice@x.test"))).openFiles).isEqualTo(0)
     }
 
     @Test

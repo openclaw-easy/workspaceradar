@@ -142,6 +142,8 @@ class ArchitectureTest {
     /**
      * Drive sharing spec §7.3, ruling 677: the Drive log is read through the Reports API under the held audit scope only. No source
      * names a Drive API host or a Drive scope, and no scope Radar asks for is one: Rule 1 as a build failure, not a review comment.
+     * It scans `src/main` only (Batch A review 7): tests and the e2e stub may name the hosts in order to refuse them, and every
+     * scope Radar can ask for lives in `OAuthScopes` and `GrantFeature`, which the second half reads directly.
      */
     @Test
     fun `no source names a Drive API host or a Drive scope`() {

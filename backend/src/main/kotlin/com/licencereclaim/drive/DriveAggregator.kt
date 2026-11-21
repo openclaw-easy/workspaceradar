@@ -92,6 +92,7 @@ object DriveAggregator {
             moreDomains = 0,
             firstAt = exposures.minOf { it.event.at },
             lastAt = exposures.maxOf { it.event.at },
+            openFiles = openFiles.count { it !in restricted },
         )
     }
 
@@ -135,7 +136,7 @@ object DriveAggregator {
         val new = counted.filter { it.classified.kind.exposure && isNew(it.event, previous, windowEnd) }
         fun files(kind: DriveKind) = new.filter { it.classified.kind == kind }.map { fileOf(it.event) }.toSet().size
         return DriveNews(
-            since = previous?.windowEnd ?: windowEnd.minus(FIRST_LOOK),
+            since = since(previous, windowEnd),
             firstLook = previous == null,
             public = files(DriveKind.PUBLIC),
             link = files(DriveKind.LINK),
@@ -145,6 +146,20 @@ object DriveAggregator {
             members = new.filter { it.classified.kind == DriveKind.MEMBER_OUTSIDE }.mapNotNull { it.classified.memberAddress }.toSet().size,
             incomplete = !readNow.containsAll(DriveLogEvents.NAMES),
         )
+    }
+
+    /**
+     * Batch A review 5 (ruling 702): where "new on S" starts, the earliest start any name was measured from, so "since {D}" never
+     * claims less than was counted: P's end, or P's last hour with a complete boundary, for a name P read; 7 days before S's end
+     * for a name P did not read, and for every name on a first look.
+     */
+    fun since(previous: DriveSharingScanRecord?, windowEnd: Instant): Instant = DriveLogEvents.NAMES.minOf { name ->
+        val p = previous?.takeIf { name in it.read || name in it.partial }
+        when {
+            p == null -> windowEnd.minus(FIRST_LOOK)
+            p.boundaryComplete -> p.windowEnd.minus(BOUNDARY)
+            else -> p.windowEnd
+        }
     }
 
     /**

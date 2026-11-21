@@ -24,6 +24,8 @@ enum class SkuCoverage { LOGGED, SILENT, NO_SIGNAL, UNREAD }
  * Spec §4.4, one `drive_sharing_owner` row. [seatId]: the owner (SEAT), the seat that changed the sharing (SHARED_DRIVE, null
  * when that was no seat), null (UNMATCHED). [outsideDomains]: domains only, never an address; stored sorted, at most 10, the
  * rest counted in [moreDomains]. Counts are of files (once per kind per owner), [outsideMembers] of distinct outside people.
+ * [openFiles]: distinct files open to anyone (PUBLIC, LINK or PUBLISHED) and not seen restricted again, each once whatever its
+ * kinds: what `DRIVE_FILES_PUBLIC` tests (Batch A review 2, ruling 700).
  */
 data class DriveOwnerRow(
     val kind: DriveOwnerKind,
@@ -40,6 +42,7 @@ data class DriveOwnerRow(
     val moreDomains: Int,
     val firstAt: Instant,
     val lastAt: Instant,
+    val openFiles: Int,
 )
 
 /**
@@ -86,6 +89,15 @@ data class DriveSharingScanRecord(
     val boundaryComplete: Boolean,
 )
 
+/**
+ * Spec §3.4, Batch A review 1: what this scan's usage report says of each seat's Drive use. [lastActive]: the latest Drive use
+ * Google gave; [read]: the seats whose Drive key was read on a fully landed date. A seat in neither was not read, so "nobody on
+ * this SKU used Drive" (NO_SIGNAL) is said only when every seat on it is in [read].
+ */
+data class DriveUse(val lastActive: Map<UUID, Instant>, val read: Set<UUID>) {
+    companion object { val NONE = DriveUse(emptyMap(), emptySet()) }
+}
+
 @Repository
 class DriveSharingRepository(private val jdbc: JdbcClient, private val jdbcTemplate: JdbcTemplate, private val mapper: ObjectMapper) {
 
@@ -118,8 +130,8 @@ class DriveSharingRepository(private val jdbc: JdbcClient, private val jdbcTempl
         jdbcTemplate.batchUpdate(
             """insert into drive_sharing_owner (tenant_id, scan_job_id, owner_kind, seat_id, public_files, link_files, published_files,
                                                 outside_files, via_folder, folders, restricted_again, outside_members, outside_domains,
-                                                more_domains, first_at, last_at)
-               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::text[], ?, ?, ?)""",
+                                                more_domains, first_at, last_at, open_files)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::text[], ?, ?, ?, ?)""",
             rows.map { r ->
                 val seat = if (r.kind == DriveOwnerKind.UNMATCHED) null else r.seatId
                 val domains = r.outsideDomains.map { it.trim().lowercase() }.filter { it.isNotEmpty() && it.length <= MAX_DOMAIN }.distinct().sorted()
@@ -127,7 +139,7 @@ class DriveSharingRepository(private val jdbc: JdbcClient, private val jdbcTempl
                 arrayOf<Any?>(
                     tenantId, jobId, r.kind.name, seat, r.publicFiles, r.linkFiles, r.publishedFiles, r.outsideFiles, r.viaFolder,
                     r.folders, r.restrictedAgain, r.outsideMembers, kept.toTypedArray(), r.moreDomains + (domains.size - kept.size),
-                    Timestamp.from(minOf(r.firstAt, r.lastAt)), Timestamp.from(maxOf(r.firstAt, r.lastAt)),
+                    Timestamp.from(minOf(r.firstAt, r.lastAt)), Timestamp.from(maxOf(r.firstAt, r.lastAt)), r.openFiles.coerceAtLeast(0),
                 )
             },
         )
@@ -141,7 +153,7 @@ class DriveSharingRepository(private val jdbc: JdbcClient, private val jdbcTempl
     fun owners(tenantId: UUID, jobId: UUID): List<DriveOwnerRow> =
         jdbc.sql(
             """select owner_kind, seat_id, public_files, link_files, published_files, outside_files, via_folder, folders, restricted_again,
-                      outside_members, outside_domains, more_domains, first_at, last_at
+                      outside_members, outside_domains, more_domains, first_at, last_at, open_files
                from drive_sharing_owner where tenant_id = ? and scan_job_id = ? order by owner_kind, seat_id nulls last""",
         ).params(tenantId, jobId).query { rs, _ ->
             DriveOwnerRow(
@@ -149,7 +161,7 @@ class DriveSharingRepository(private val jdbc: JdbcClient, private val jdbcTempl
                 rs.getInt("public_files"), rs.getInt("link_files"), rs.getInt("published_files"), rs.getInt("outside_files"),
                 rs.getInt("via_folder"), rs.getInt("folders"), rs.getInt("restricted_again"), rs.getInt("outside_members"),
                 texts(rs, "outside_domains").toList(), rs.getInt("more_domains"),
-                rs.getTimestamp("first_at").toInstant(), rs.getTimestamp("last_at").toInstant(),
+                rs.getTimestamp("first_at").toInstant(), rs.getTimestamp("last_at").toInstant(), rs.getInt("open_files"),
             )
         }.list()
 
@@ -166,15 +178,25 @@ class DriveSharingRepository(private val jdbc: JdbcClient, private val jdbcTempl
         ).params(tenantId, beforeJobId, tenantId, beforeJobId).query { rs, _ -> mapScan(rs) }.optional().orElse(null)
 
     /**
-     * Spec §3.4: this scan's `drive:timestamp_last_active_usage` per seat (the latest the usage report gave), for choosing which
-     * seats the coverage probe asks about. Only for that choice: never a sharing fact, and nothing here is a use signal.
+     * Spec §3.4: this scan's `drive:timestamp_last_active_usage` per seat (the latest the usage report gave), and which seats had
+     * the key read on a fully landed date (Batch A review 1, the `signalPresence` rule: a zero on a partly landed date may be data
+     * not yet published). Only for choosing the coverage probe and for telling NO_SIGNAL from UNREAD: never a sharing fact, and
+     * nothing here is a use signal.
      */
-    fun driveActive(tenantId: UUID, jobId: UUID): Map<UUID, Instant> =
-        jdbc.sql(
-            """select seat_id, max(last_active_at) as at from seat_activity
-               where tenant_id = ? and scan_job_id = ? and signal_key = ? and last_active_at is not null group by seat_id""",
-        ).params(tenantId, jobId, DRIVE_ACTIVE_KEY)
-            .query { rs, _ -> rs.getObject("seat_id", UUID::class.java) to rs.getTimestamp("at").toInstant() }.list().toMap()
+    fun driveUse(tenantId: UUID, jobId: UUID): DriveUse {
+        val rows = jdbc.sql(
+            """select a.seat_id, max(a.last_active_at) as at,
+                      bool_or(not (a.report_date = any(coalesce(j.partial_dates, '{}'::date[])))) as read_complete
+               from seat_activity a join scan_job j on j.id = a.scan_job_id and j.tenant_id = a.tenant_id
+               where a.tenant_id = ? and a.scan_job_id = ? and a.signal_key = ? group by a.seat_id""",
+        ).params(tenantId, jobId, DRIVE_ACTIVE_KEY).query { rs, _ ->
+            Triple(rs.getObject("seat_id", UUID::class.java), rs.getTimestamp("at")?.toInstant(), rs.getBoolean("read_complete"))
+        }.list()
+        return DriveUse(
+            lastActive = rows.mapNotNull { (seat, at, _) -> at?.let { seat to it } }.toMap(),
+            read = rows.filter { it.third }.map { it.first }.toSet(),
+        )
+    }
 
     /** Spec §4.5: owner rows go 180 days after their scan's read ended. */
     fun pruneOwners(olderThan: Instant): Int =

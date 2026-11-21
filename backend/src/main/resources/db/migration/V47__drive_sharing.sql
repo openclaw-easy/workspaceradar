@@ -37,6 +37,8 @@ create index drive_sharing_scan_tenant_idx on drive_sharing_scan (tenant_id);
 -- One row per owner with anything counted on the scan. SEAT: the file owner's seat. SHARED_DRIVE: shared drive items, keyed
 -- by the seat that changed the sharing, null when that was no seat. UNMATCHED: one row for own-domain owners no seat matches.
 -- outside_domains: sorted, at most 10 (more_domains counts the rest), each at most 253 characters; never an outside address.
+-- open_files: distinct files open to anyone (public, published or link) not seen restricted again: what DRIVE_FILES_PUBLIC
+-- tests (the per-kind columns count a file once per kind, so their sum less restricted_again can overcount).
 create table drive_sharing_owner (
     tenant_id        uuid        not null references tenant(id) on delete cascade,
     scan_job_id      uuid        not null,
@@ -50,6 +52,7 @@ create table drive_sharing_owner (
     folders          int         not null default 0,
     restricted_again int         not null default 0,
     outside_members  int         not null default 0,
+    open_files       int         not null default 0,
     outside_domains  text[]      not null default '{}',
     more_domains     int         not null default 0,
     first_at         timestamptz not null,
@@ -59,7 +62,7 @@ create table drive_sharing_owner (
     constraint drive_sharing_owner_seat_ck check ((owner_kind = 'SEAT') = (seat_id is not null) or owner_kind = 'SHARED_DRIVE'),
     constraint drive_sharing_owner_counts_ck check (
         public_files >= 0 and link_files >= 0 and published_files >= 0 and outside_files >= 0 and via_folder >= 0
-        and folders >= 0 and restricted_again >= 0 and outside_members >= 0 and more_domains >= 0
+        and folders >= 0 and restricted_again >= 0 and outside_members >= 0 and more_domains >= 0 and open_files >= 0
     ),
     constraint drive_sharing_owner_domains_ck check (cardinality(outside_domains) <= 10),
     -- No element longer than 253 characters: a check cannot unnest, and no domain holds a '|'.

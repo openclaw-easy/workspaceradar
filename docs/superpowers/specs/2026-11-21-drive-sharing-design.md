@@ -321,6 +321,7 @@ drive_sharing_owner                  -- one row per owner with anything counted
   seat_id            uuid                    -- SEAT: the owner; SHARED_DRIVE: the actor if a seat; UNMATCHED: null
   public_files, link_files, published_files, outside_files, via_folder, folders, restricted_again, outside_members
                      int not null default 0, each check (>= 0)
+  open_files         int not null default 0 check (>= 0)  -- distinct files open to anyone, not restricted again (ruling 700)
   outside_domains    text[] not null default '{}' check (cardinality(outside_domains) <= 10)  -- sorted, each ≤ 253 chars
   more_domains       int not null default 0 check (more_domains >= 0)
   first_at, last_at  timestamptz not null    -- earliest and latest counted event
@@ -389,7 +390,9 @@ names people, as People does.
 ### 6.1 Finding `DRIVE_FILES_PUBLIC` (SEAT)
 
 - **Raised** for a seat with an open-to-anyone exposure in the scan's 30-day view: as owner (`SEAT` row), or as the actor
-  of a `SHARED_DRIVE` row. The test is `public_files + published_files + link_files − restricted_again > 0`.
+  of a `SHARED_DRIVE` row. The test is `open_files > 0`: the distinct files open to anyone and not seen restricted again (amended
+  2026-11-21, ruling 700; the per-kind columns count a file once per kind, so `public_files + published_files + link_files −
+  restricted_again` could keep a file made public, then link-shared, then restricted counted as open).
   Confidence HIGH, since it is Google's log. Details: `public`, `published`, `link`, `restrictedAgain`, `viaFolder`,
   `folders`, `firstAt`, `lastAt`, `sharedDrive` (the seat is the actor of shared drive items), `atLeast`.
 - **OUTSIDE and MEMBER_OUTSIDE raise no finding.** Sharing a file with a client is normal work, and a card for each owner

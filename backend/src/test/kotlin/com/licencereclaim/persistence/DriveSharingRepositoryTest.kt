@@ -48,6 +48,7 @@ class DriveSharingRepositoryTest(
     private fun owner(kind: DriveOwnerKind, seat: UUID?, domains: List<String> = emptyList(), public: Int = 1) = DriveOwnerRow(
         kind, seat, publicFiles = public, linkFiles = 2, publishedFiles = 0, outsideFiles = 3, viaFolder = 1, folders = 1, restrictedAgain = 0,
         outsideMembers = 0, outsideDomains = domains, moreDomains = 0, firstAt = end.minus(Duration.ofDays(5)), lastAt = end.minus(Duration.ofDays(1)),
+        openFiles = public + 1,
     )
 
     private fun count(table: String, job: UUID) = jdbc.sql("select count(*) from $table where scan_job_id = ?").param(job).query(Int::class.java).single()
@@ -102,7 +103,7 @@ class DriveSharingRepositoryTest(
         repo.save(t, j, record(), listOf(owner(DriveOwnerKind.SEAT, a)))
         assertThat(repo.scan(other, j)).isNull()
         assertThat(repo.owners(other, j)).isEmpty()
-        assertThat(repo.driveActive(other, j)).isEmpty()
+        assertThat(repo.driveUse(other, j)).isEqualTo(com.licencereclaim.persistence.DriveUse.NONE)
         jobs.markFinished(t, j, ScanStatus.COMPLETE, LocalDate.now())
         val later = jobs.create(other, 90).id
         assertThat(repo.previousFetched(other, later)).isNull()
@@ -142,7 +143,26 @@ class DriveSharingRepositoryTest(
         activity(a, "drive:timestamp_last_active_usage", end.minus(Duration.ofDays(1)))
         activity(a, "gmail:timestamp_last_interaction", end)
         activity(b, "drive:timestamp_last_active_usage", null)
-        assertThat(repo.driveActive(t, j)).containsExactlyEntriesOf(mapOf(a to end.minus(Duration.ofDays(1))))
+        assertThat(repo.driveUse(t, j).lastActive).containsExactlyEntriesOf(mapOf(a to end.minus(Duration.ofDays(1))))
+        assertThat(repo.driveUse(t, j).read).describedAs("both seats' Drive key was read; one used Drive").containsExactlyInAnyOrder(a, b)
+    }
+
+    @Test
+    fun `a seat whose Drive key was read only on a partly landed date, or not at all, is not read (Batch A review 1)`() {
+        val t = tenants.create("C-ds-5b", "ds-5b.test").id
+        val a = seat(t, "a")
+        val b = seat(t, "b")
+        seat(t, "c")
+        val j = jobs.create(t, 90).id
+        jdbc.sql("update scan_job set partial_dates = array[current_date - 1] where id = ?").param(j).update()
+        fun activity(seat: UUID, key: String, daysBack: Int) = jdbc.sql(
+            "insert into seat_activity (id, tenant_id, scan_job_id, seat_id, signal_key, report_date, last_active_at) values (?, ?, ?, ?, ?, current_date - ?, null)",
+        ).params(UUID.randomUUID(), t, j, seat, key, daysBack).update()
+        activity(a, "drive:timestamp_last_active_usage", 0)
+        activity(b, "drive:timestamp_last_active_usage", 1)
+        val use = repo.driveUse(t, j)
+        assertThat(use.read).containsExactly(a)
+        assertThat(use.lastActive).isEmpty()
     }
 
     @Test

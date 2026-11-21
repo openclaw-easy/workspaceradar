@@ -17,6 +17,7 @@ import com.licencereclaim.google.DriveFixtures.page
 import com.licencereclaim.google.DriveFixtures.pb
 import com.licencereclaim.persistence.DriveOwnerKind
 import com.licencereclaim.persistence.DriveSharingRepository
+import com.licencereclaim.persistence.DriveUse
 import com.licencereclaim.persistence.EvidenceRepository
 import com.licencereclaim.persistence.ScanStatus
 import com.licencereclaim.persistence.SkuCoverage
@@ -214,7 +215,7 @@ class DriveSharingPrivacyTest : ApiTestBase() {
             seat("bp-active-0") to now.minus(Duration.ofDays(1)), seat("bp-active-1") to now.minus(Duration.ofDays(2)),
             seat("ent-active-0") to now.minus(Duration.ofDays(1)),
         )
-        stage().run(tenants.find(tenant.id)!!, second, DriveOverHttp(http(tenant.id) { second.id }), roster, active)
+        stage().run(tenants.find(tenant.id)!!, second, DriveOverHttp(http(tenant.id) { second.id }), roster, DriveUse(active, users.map { seat(it.id) }.toSet()))
         val probes = asked.filter { it.requestUrl!!.queryParameter("eventName") == null }
         assertThat(probes).describedAs("bp-active-0, bp-active-1 (refused), and none after the refusal").hasSize(2)
         val coverage = repo.scan(tenant.id, second.id)!!.coverage

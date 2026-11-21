@@ -49,7 +49,7 @@ class DriveNewsTest {
             link("future", sEnd.plusSeconds(60)),
         )
         assertThat(n.link).isEqualTo(2)
-        assertThat(n.since).isEqualTo(pEnd)
+        assertThat(n.since).describedAs("the earliest start used: P's last hour (Batch A review 5)").isEqualTo(pEnd.minus(Duration.ofHours(1)))
         assertThat(n.firstLook).isFalse()
         assertThat(n.incomplete).isFalse()
     }
@@ -58,6 +58,7 @@ class DriveNewsTest {
     fun `with P's boundary over its cap, only what came after P's end counts`() {
         val n = news(p(complete = false), DriveLogEvents.NAMES.toSet(), link("late", pEnd.minusSeconds(300)), link("after", pEnd.plusSeconds(60)))
         assertThat(n.link).isEqualTo(1)
+        assertThat(n.since).isEqualTo(pEnd)
     }
 
     @Test
@@ -72,6 +73,7 @@ class DriveNewsTest {
         assertThat(n.outside).isEqualTo(1)
         assertThat(n.outsideDomains).isEqualTo(1)
         assertThat(n.link).describedAs("a name P read is measured against P").isZero()
+        assertThat(n.since).describedAs("the unread name's 7 days are the earliest start used").isEqualTo(sEnd.minus(Duration.ofDays(7)))
         // A PARTIAL name in P counts as read there: missed at worst, never said twice.
         val partialInP = p(partial = setOf(DriveLogEvents.USER_ACCESS))
         assertThat(news(partialInP, DriveLogEvents.NAMES.toSet(), outside("o-in-p", pEnd.minus(Duration.ofDays(1)), "a@partner.example")).outside).isZero()

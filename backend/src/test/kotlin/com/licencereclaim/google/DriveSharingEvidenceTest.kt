@@ -58,6 +58,21 @@ class DriveSharingEvidenceTest {
     }
 
     @Test
+    fun `a target_domain that holds an address keeps only its domain (Batch A review 3)`() {
+        val body = page(
+            item("2026-11-20T10:00:00Z", "q1", "bob@x.test",
+                event(DriveLogEvents.VISIBILITY, p("owner", "bob@x.test"), p("new_value", "public_in_the_domain"), p("target_domain", "secret-local@partner.example"))),
+            item("2026-11-20T10:01:00Z", "q2", "bob@x.test",
+                event(DriveLogEvents.VISIBILITY, p("owner", "bob@x.test"), p("new_value", "public_in_the_domain"), p("target_domain", "partner.example"))),
+        )
+        val out = DriveSharingEvidence.rebuild(body, DriveLogEvents.VISIBILITY, HashMap(), own, { true })
+        assertThat(out).doesNotContain("secret-local").contains("partner.example")
+        val items = json.readTree(out)["items"]
+        fun target(i: Int) = items[i]["events"][0]["parameters"].first { it["name"].asText() == "target_domain" }["value"].asText()
+        assertThat(target(1)).isEqualTo("partner.example")
+    }
+
+    @Test
     fun `uncounted events are dropped, the page's totals are kept, and values are cut to 120 characters`() {
         val long = "v".repeat(300)
         val body = page(

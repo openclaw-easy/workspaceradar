@@ -80,4 +80,6 @@ object DriveSharingRead {
     const val REFUSED = "REFUSED"
     const val NOT_SUPPORTED = "NOT_SUPPORTED"
     const val PROBE_CAP = "PROBE_CAP"
+    /** A probe's one page had more after it and no own file: not SILENT (ruling 701). */
+    const val PROBE_INCOMPLETE = "PROBE_INCOMPLETE"
 }

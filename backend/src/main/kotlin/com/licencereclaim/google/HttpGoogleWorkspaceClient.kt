@@ -1308,8 +1308,14 @@ class HttpGoogleWorkspaceClient(
                         when (val page = fetchDrivePage("activities.list drive probe", requestParams, url, deadline) { DriveSharingEvidence.rebuildProbe(it, email) }) {
                             is DrivePage.Body -> {
                                 val root = runCatching { json.readTree(page.body) }.getOrNull()?.takeIf { it.isObject }
-                                if (root == null) ProbeResult.unread(DriveSharingRead.UNREADABLE_RESPONSE)
-                                else ProbeResult(true, DriveSharingEvidence.ownFileSeen(root, email), null)
+                                val own = root?.let { DriveSharingEvidence.ownFileSeen(it, email) }
+                                when {
+                                    root == null -> ProbeResult.unread(DriveSharingRead.UNREADABLE_RESPONSE)
+                                    own == true -> ProbeResult(true, true, null)
+                                    // Ruling 701 (Batch A review 4): one page of a longer answer without an own file proves nothing either way.
+                                    !root["nextPageToken"].textOrNull().isNullOrBlank() -> ProbeResult.unread(DriveSharingRead.PROBE_INCOMPLETE)
+                                    else -> ProbeResult(true, false, null)
+                                }
                             }
                             is DrivePage.Failed -> {
                                 if (page.status == 401 || page.status == 403) stop = DriveSharingRead.PERMISSION_DENIED

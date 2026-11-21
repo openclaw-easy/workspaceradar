@@ -119,6 +119,10 @@ Ruling 559 has the mail-apps layout. **Admin roles:** `admin@` Super Admin;
 "Billing contact" held by a user id the Directory does not list. The Directory's admin flags are as above (carol@ is not flagged), so steps 1
 to 11 read as before.
 
+**Groups** (groups audit spec §7, step 19): `everyone@` (everyone in the domain, no owner), `public-forum@` (anyone can join and read; owner
+`admin@`), `partners@` (outside members allowed: three canary outsiders at `partner.example` and `vendor.example`, and `leaver@`; owner
+`bob@`), `old-project@` (owned only by `leaver@`, `archived@` a member), `support@` (anyone can send it mail; owner `carol@`).
+
 **Add-ons.** `dormant1@` and `bob@` hold AppSheet Enterprise Standard (`101038`); `leaver@` Google Voice Starter; `small@` Google Vault; `nolicence@` Vault Former Employee; `archived@` an Archived User licence (`1010340006`). Licensing answers 400 for `101005` and 404 for `101040` (the products the domain does not have); every other product lists its holders or nothing.
 
 **Admin log** (anchored to the day the stub's state was made, 09:30 UTC; the numbers are days back): `admin@` suspends `leaver@` (40),
@@ -750,3 +754,47 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      outbox; no `admin-log poll` line in the log.
    - **What stays stubbed:** Google, and the mail (captured by `CapturingMailSender`, never sent). Whether Google accepts a short
      `startTime` for every name, and what a live day's read and alert look like, are the spec's §6 live checks.
+
+19. **Groups (spec 2026-11-21 groups audit).** Walk it on a fresh start (`scripts/e2e-server.sh stop`, `start`; the banner says "Groups
+   audit: on"), signed in at `/__e2e/login?next=/security#groups`; the first scan runs without the groups scopes. The sentences are the
+   ones in `frontend/src/lib/groupsCopy.ts` and `GroupsAuditController` at the time of writing (rulings 950 to 976). Walked on
+   2026-11-21 with ports 8580/8589, by curl against the endpoints (Security's screen through its Vitest suite, not in a browser).
+   - Before the grant: Security's "Check your groups" with the offer ("… Google calls the settings permission "view and manage", because
+     it has no read-only version. Radar only reads them and changes nothing.") and "Allow in Google". `/__stub/log?contains=groups` is
+     empty: no groups request without the scope. `groups_audit_scan` has one row, `NOT_GRANTED` three times.
+   - "Allow in Google": the consent stand-in lists exactly `admin.directory.group.readonly` and `apps.groups.settings`; allow. Back on
+     `/security?granted=1&grant=GROUPS_READ#groups` (the marker taken out of the address): "Permission granted." in the groups section
+     only (the settings section shows no notice); a scan starts at once.
+   - `/__stub/log?contains=groups`: one `groups.list` (`customer=my_customer`, `maxResults=200`, the mask), five `groups.get` on host
+     `www.googleapis.com` (`alt=json`, the six-field mask), then five `members.list` (the member mask), all GETs, all 200. The app's log
+     has one `groups audit for scan` line (`list=READ settings=READ members=READ listed=5 complete=true examined=5 … open=1 outside=1
+     leaverOwned=1`) with no address.
+   - Security, "Groups": "Radar looked at all 5 groups."; first `public-forum@` ("Anyone on the internet can join", "Anyone on the
+     internet can read it"), then `old-project@` ("Owned only by people who have left", "People who left, still in it:
+     archived@e2e.example, leaver@e2e.example."), then `partners@` ("3 outside members", "1 person who left is still in it", "Outside members
+     from partner.example, vendor.example."), then `everyone@` ("No owner (admins manage it)") and `support@` ("Anyone can send it mail").
+     "See the review on Home", "Open Groups in the Admin console"; no button.
+   - Home: three reviews ("1 group lets anyone on the internet join or read the conversations: public-forum@e2e.example. …", "1 group has
+     members outside your domain: partners@e2e.example. 3 outside members in all (from partner.example, vendor.example). …", "1 group is
+     owned only by people who have left (suspended or archived): old-project@e2e.example. …"), each "Review in the Admin console" to
+     `https://admin.google.com/ac/groups`.
+   - **Each scenario**, then force a rescan, read Security, then `POST /__stub/scenario/reset`:
+     - `groups-closed`: the forum invited-only; the open-to-internet finding and its review resolve; the other two stay.
+     - `groups-settings-disabled`: one `groups.get` (403 `accessNotConfigured`) and none after it; the members still read; the section
+       is PARTIAL with "It read the settings of 0 of them. The rest is unknown, not fine." and every row "Settings not read"; the
+       open-to-internet finding stays open (not resolved); the server log has the `ERROR` line about the Groups Settings API.
+     - `groups-flood`: "Radar looked at the first 200 of 265 groups, by address."; 200 settings and 200 members requests; the first 200
+       by address are all `bulk-*`, so the five fixture groups are not examined and no finding resolves (all three stay open).
+     - `groups-refused`: one `groups.list` (403) and nothing after it; "Google refused to show Radar your groups. …"; findings kept open.
+   - `/__e2e/status`: `groupsSecretStored` false (no outside address or id in any table, no address in the members evidence),
+     `outboundRefused` empty; `/__stub/log`: `unrecognised` empty, no write.
+   - **The rollback SQL** against the harness database: `docker exec -i <id> psql -U test -d test -v ON_ERROR_STOP=1 -1 <
+     infra/lightsail/rollback-groups-audit.sql` answers `DELETE n` twice (every groups review, then every groups finding, resolved ones
+     too: 4 and 4 after the walk above), a second run `DELETE 0` twice; `groups_audit_group` keeps its rows.
+   - **The flag off** (on its own start: `E2E_GROUPS_AUDIT=false scripts/e2e-server.sh start`; the banner says "Groups audit: off"): the
+     first scan finishes as in step 1; `/__stub/log?contains=groups` is empty; `/api/v1/security/groups` and
+     `/oauth2/grant?feature=GROUPS_READ` answer 404; the session's `groupsAuditEnabled` is false; Security has no "Groups"; both groups
+     tables are empty and the log has no `groups audit for scan` line.
+   - **What stays stubbed:** Google's Groups APIs. Every answer is the documented shape, not one seen live: the spec §8 live checks
+     come before the flag goes on.
+

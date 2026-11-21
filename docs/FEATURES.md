@@ -562,6 +562,20 @@ for a new admin, 2-step verification off for an admin, an email monitor, a mailb
 Google's hijacked, password-leak and government-attack warnings. Migration V50; rollback past it needs
 `infra/lightsail/rollback-admin-log-poll.sql`. Walked on the local harness as `docs/E2E.md` step 17.
 
+### 27. Groups open to the internet or to outside members — built 2026-11-21 on `groups-audit-2026-11`, not merged, not deployed, off
+
+Behind `GROUPS_AUDIT_ENABLED` (default off) and `GROUPS_AUDIT_PREVIEW_CUSTOMER_IDS` ([spec](superpowers/specs/2026-11-21-groups-audit-design.md),
+rulings 950 to 976 in `docs/decisions/2026-11-21-groups-audit-rulings.md`; research item #20). **Two new optional scopes**, asked together
+from Security's "Groups" (`/oauth2/grant?feature=GROUPS_READ`), never at connect, not yet verified by Google:
+`admin.directory.group.readonly` (`groups.list`, `members.list`) and `apps.groups.settings` (only `groups.get`; Google words it "view and
+manage", the offer says Radar only reads, and `ArchitectureTest` pins it). **No Google write.** Each scan lists the groups (25 pages), then
+for the first 200 by address reads six settings and the direct members (5 pages a group, 300 a scan), inside 120 s; a capped read says
+"first N of M". Security's "Groups" lists the groups that need a look; three DOMAIN findings with a REVIEW each linking the Admin
+console's Groups page: `GROUP_OPEN_TO_INTERNET` (anyone can join or read), `GROUP_OUTSIDE_MEMBERS`, `GROUP_OWNED_BY_LEAVERS` (every owner
+suspended or archived). Anyone-can-post, no owner and leavers who are only members are shown, never raised. No member address or outside
+person is kept: members are reduced to role, type and address domain inside the client; leavers are seat ids. Migration V52; rollback past
+it needs `infra/lightsail/rollback-groups-audit.sql`. Walked on the local harness as `docs/E2E.md` step 19.
+
 ---
 
 ## Around the product (not numbered features)

@@ -17,13 +17,13 @@ import java.util.UUID
 data class AskQuestionDto(val id: AskQuestion, val group: AskGroup, val groupHeading: String, val text: String, val starred: Boolean, val locked: Boolean) {
     companion object {
         fun of(q: AskQuestion, paid: Boolean) = AskQuestionDto(q, q.group, AskText.group(q.group), AskText.question(q), q.starred, q.paid && !paid)
-        fun all(paid: Boolean, hidden: Set<AskQuestion> = emptySet()): List<AskQuestionDto> = AskQuestion.entries.filter { it !in hidden }.map { of(it, paid) }
+        fun all(paid: Boolean, hidden: Set<AskQuestion>): List<AskQuestionDto> = AskQuestion.entries.filter { it !in hidden }.map { of(it, paid) }
 
         /**
          * Home's chips (ruling 355): a billing read that fails never fails Home. The paid question then shows locked, as for a
          * free tenant, and [onFailure] is told once.
          */
-        fun chips(isPaid: () -> Boolean, hidden: Set<AskQuestion> = emptySet(), onFailure: (Exception) -> Unit): List<AskQuestionDto> =
+        fun chips(isPaid: () -> Boolean, hidden: Set<AskQuestion>, onFailure: (Exception) -> Unit): List<AskQuestionDto> =
             all(try { isPaid() } catch (e: Exception) { onFailure(e); false }, hidden)
     }
 }
@@ -58,7 +58,7 @@ data class AskAnswerDto(
     val footer: String,
 )
 
-fun AskAnswer.toDto(s: AskScan, paid: Boolean, hidden: Set<AskQuestion> = emptySet()) = AskAnswerDto(
+fun AskAnswer.toDto(s: AskScan, paid: Boolean, hidden: Set<AskQuestion>) = AskAnswerDto(
     question = question, questionText = AskText.question(question), jobId = s.jobId, scanOn = s.scanOn, scanAgeDays = s.ageDays,
     state = state, sentence = sentence, notes = notes,
     figures = figures.map { AskFigureDto(it.value, it.unit, it.currency, it.provenance, it.parts, it.source, it.label, it.line) },

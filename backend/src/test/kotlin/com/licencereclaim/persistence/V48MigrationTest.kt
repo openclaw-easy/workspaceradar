@@ -12,34 +12,34 @@ import java.util.UUID
 import javax.sql.DataSource
 
 /**
- * V47 (drive sharing spec §4.4) on a V46 database that already holds a tenant, a seat and a scan, in a schema of its own: the
+ * V48 (drive sharing spec §4.4) on a V47 database that already holds a tenant, a seat and a scan, in a schema of its own: the
  * existing rows are untouched, and each check refuses what it is there to refuse.
  */
-class V47MigrationTest : PostgresTestBase() {
+class V48MigrationTest : PostgresTestBase() {
     @Autowired lateinit var dataSource: DataSource
     @Autowired lateinit var shared: JdbcClient
 
-    private val schema = "v47_drive_sharing"
+    private val schema = "v48_drive_sharing"
 
     private fun flyway(target: String) = Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
         .locations("classpath:db/migration").target(target).load()
 
     @Test
-    fun `applies on a V46 database with rows, and its checks refuse what they guard`() {
+    fun `applies on a V47 database with rows, and its checks refuse what they guard`() {
         shared.sql("drop schema if exists $schema cascade").update()
         try {
-            flyway("46").migrate()
+            flyway("47").migrate()
             val tenant = UUID.randomUUID()
             val seat = UUID.randomUUID()
             val job = UUID.randomUUID()
             val otherTenant = UUID.randomUUID()
-            shared.sql("insert into $schema.tenant (id, google_customer_id, primary_domain) values (?, 'C-v47', 'v47.test'), (?, 'C-v47b', 'v47b.test')")
+            shared.sql("insert into $schema.tenant (id, google_customer_id, primary_domain) values (?, 'C-v48', 'v48.test'), (?, 'C-v48b', 'v48b.test')")
                 .params(tenant, otherTenant).update()
-            shared.sql("insert into $schema.seat (id, tenant_id, google_user_id, primary_email, suspended, archived, org_unit_path, creation_time) values (?, ?, 'g-a', 'a@v47.test', false, false, '/', now())")
+            shared.sql("insert into $schema.seat (id, tenant_id, google_user_id, primary_email, suspended, archived, org_unit_path, creation_time) values (?, ?, 'g-a', 'a@v48.test', false, false, '/', now())")
                 .params(seat, tenant).update()
             shared.sql("insert into $schema.scan_job (id, tenant_id, status, threshold_days) values (?, ?, 'COMPLETE', 90)").params(job, tenant).update()
 
-            flyway("47").migrate()
+            flyway("48").migrate()
 
             assertThat(shared.sql("select count(*) from $schema.scan_job").query(Int::class.java).single()).isOne()
             fun scanRow(extra: String = "", values: String = "", vararg params: Any) = shared.sql(

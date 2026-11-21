@@ -22,7 +22,7 @@ Revised 2026-11-20, hygiene extras (spec 2026-11-20 §9, DATA-INVENTORY V44): ac
 presence for super administrators, Google's account warnings, the primary domain's mail DNS, storage-use counts and the app list (§3, §4).
 Revised 2026-11-20, settings check (DATA-INVENTORY V45): three optional read-only permissions asked only from the Security screen,
 and the settings, organisational units and admin roles read under them, with their retention (§3, §4).
-Revised 2026-11-21, Drive sharing (spec 2026-11-21 §8, DATA-INVENTORY V47): Google's Drive audit log under the permission already
+Revised 2026-11-21, Drive sharing (spec 2026-11-21 §8, DATA-INVENTORY V48): Google's Drive audit log under the permission already
 held, per file owner, with no file name or identifier, and the coverage probe (§3, §4). The feature ships off (DRIVE_SHARING_ENABLED).
 -->
 

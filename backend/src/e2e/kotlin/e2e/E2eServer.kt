@@ -69,7 +69,7 @@ fun main() {
         // docs/E2E.md); the incremental grant goes to the consent stand-in.
         "licencereclaim.security-reads.enabled=$securityReads",
         "licencereclaim.oauth.authorization-endpoint=$baseUrl/__e2e/consent",
-        // Drive sharing (spec 2026-11-21 §9): on here unless E2E_DRIVE_SHARING=false (the flag-off walk, docs/E2E.md step 14).
+        // Drive sharing (spec 2026-11-21 §9): on here unless E2E_DRIVE_SHARING=false (the flag-off walk, docs/E2E.md step 15).
         // Off in production until the owner's live checks pass.
         "licencereclaim.drive-sharing.enabled=$driveSharing",
         "agent.name=Radar",

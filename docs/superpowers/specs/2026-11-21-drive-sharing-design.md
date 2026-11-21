@@ -22,9 +22,9 @@ justification. The owner lifted that on 2026-11-19. The pain research ranked Dri
 complaint. It ruled out a *current* file inventory, which needs the restricted `drive.metadata.readonly`. This spec builds
 neither of those. It builds the change history, and says plainly that it is a history.
 
-**Migration V47** (`V47__drive_sharing.sql`). The parallel #14 branch (scheduled actions) may also take V47, and Flyway
-refuses two files of one version, so whichever branch merges second renumbers its file to the next free version. The same
-applies to `docs/E2E.md` step 14. Rulings start at **650** (`docs/decisions/2026-11-21-drive-sharing-rulings.md`).
+**Migration V48** (`V48__drive_sharing.sql`). Written as V47; the parallel #14 branch (scheduled actions) merged first and
+took V47, and Flyway refuses two files of one version, so this branch renumbered its file to V48 at merge time. Likewise its
+`docs/E2E.md` step is 15 (step 14 is scheduled actions). Rulings start at **650** (`docs/decisions/2026-11-21-drive-sharing-rulings.md`).
 
 ## Google's documentation this rests on (fetched 2026-11-21)
 
@@ -297,7 +297,7 @@ Each page is one `scan_evidence` row, `reports` / `activities.list drive {eventN
   30 days, the event's time, owner and name still let the admin find it in the Admin console's Drive log, where the title
   is.
 
-### 4.4 Storage: V47, expand-only
+### 4.4 Storage: V48, expand-only
 
 ```
 drive_sharing_scan                   -- one row per scan, as admin_log_scan
@@ -594,7 +594,7 @@ except the coverage probe (`users/{email}/â€¦`, the email a seat, `maxResults â‰
 no finding raised and none resolved), `drive-unknown-event` (400 on name 7: NOT_READABLE). `/__e2e/status` gains
 `driveSecretStored`, true if a canary appears in any table or evidence row, and it must be false.
 
-**`docs/E2E.md` step 14 (Drive sharing)**, on a fresh start with `DRIVE_SHARING_ENABLED=true` (`E2E_DRIVE_SHARING`,
+**`docs/E2E.md` step 15 (Drive sharing)**, on a fresh start with `DRIVE_SHARING_ENABLED=true` (`E2E_DRIVE_SHARING`,
 unset or `true` on, as ruling 566):
 
 - the stub log shows 8 drive requests, no request without `eventName`, and no probe (the main read saw Business Standard
@@ -648,8 +648,8 @@ delete from agent_finding where kind = 'DRIVE_FILES_PUBLIC';
 delete from agent_briefing where text -> 'leads' -> 'DRIVE_SHARING' is not null;
 ```
 
-V47's tables are unknown to the previous release, which never reads them. `agent_message.facts` with a `drive` field
-parses, since unknown properties are ignored. V47 is not undone (expand-only). Turning the flag off is the first rollback
+V48's tables are unknown to the previous release, which never reads them. `agent_message.facts` with a `drive` field
+parses, since unknown properties are ignored. V48 is not undone (expand-only). Turning the flag off is the first rollback
 and needs no SQL.
 
 ## Decided against

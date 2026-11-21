@@ -17,12 +17,12 @@ the spec does not.
 - An optional read never fails a scan. Unknown (UNREAD, REFUSED, PARTIAL, SILENT) is never "none" and never resolves a
   finding. The new client method has a default that answers UNREAD `NOT_SUPPORTED` and never throws.
 - `DRIVE_SHARING_ENABLED` is false by default: off means no request, no row, no surface.
-- Migration **V47** only, expand-only (`MigrationSafetyTest`); tables cascade from `tenant` and the scan (V9 composite
-  FKs). If #14 merges first, renumber to the next free version, and the E2E step likewise.
+- Migration **V48** only, expand-only (`MigrationSafetyTest`); tables cascade from `tenant` and the scan (V9 composite
+  FKs). #14 merged first, so it is V48 (written as V47) and E2E step 15.
 - Copy is the spec's, verbatim. The email names nobody and no outside domain.
 - Gates per task: `cd backend && ./gradlew check --no-daemon` (JaCoCo 80 %, needs Docker). Frontend tasks also run
   `cd frontend && npm run build && npm run lint && npx vitest run --coverage` (80 %). Before any deploy:
-  `scripts/e2e-server.sh` and `docs/E2E.md` step 14 (owner's rule), then the spec §9 live checks, with check 1 as the gate.
+  `scripts/e2e-server.sh` and `docs/E2E.md` step 15 (owner's rule), then the spec §9 live checks, with check 1 as the gate.
 - Commits: explicit paths only. Doc-only commits carry `[skip ci]`. Every message ends
   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Never the owner's phone number or address, anywhere,
   including fixtures.
@@ -39,9 +39,9 @@ the spec does not.
 
 ## Batch A: the read (Tasks 1–3)
 
-### Task 1: V47, repository, retention
+### Task 1: V48, repository, retention
 
-**Files:** `backend/src/main/resources/db/migration/V47__drive_sharing.sql`; new `persistence/DriveSharingRepository.kt`;
+**Files:** `backend/src/main/resources/db/migration/V48__drive_sharing.sql`; new `persistence/DriveSharingRepository.kt`;
 modify `scan/RetentionScheduler.kt` and `scan/ScanFailureWriter.kt`.
 
 - Interfaces:
@@ -52,7 +52,7 @@ modify `scan/RetentionScheduler.kt` and `scan/ScanFailureWriter.kt`.
   - `DriveSharingRepository.save(tenantId, jobId, scan, owners)`, `scan(tenantId, jobId)`, `owners(tenantId, jobId)`, `previousFetched(tenantId, beforeJobId): DriveSharingScanRecord?` (latest earlier non-FAILED scan with `fetched`), `pruneOwners(olderThan: Instant)`, `clearBoundaries(olderThan: Instant)`
 - Behaviour: spec §4.4 and §4.5, exactly, with the checks and the `unique nulls not distinct`. Domains are sorted and capped
   at 10 with `more_domains`. Boundary keys are capped at 1,000, else `boundaryComplete=false`.
-- Tests: `V47MigrationTest` (applies on a V46 database with rows; check violations refused); round trips; cross-tenant
+- Tests: `V48MigrationTest` (applies on a V47 database with rows; check violations refused); round trips; cross-tenant
   reads empty; cascade on disconnect and on scan prune; `pruneOwners` at 180 days and `clearBoundaries` at 30;
   `ScanFailureWriter` cleanup.
 
@@ -157,16 +157,16 @@ ${DRIVE_SHARING_ENABLED:false}`).
 
 ## Batch D: e2e and documents (Task 7)
 
-### Task 7: stub, step 14, documents
+### Task 7: stub, step 15, documents
 
 **Files:** `backend/src/e2e/kotlin/e2e/GoogleStub.kt`, `StubDomain.kt`, `E2eServer.kt` (`E2E_DRIVE_SHARING`),
-the e2e status endpoint (`driveSecretStored`, beside `recoveryValueStored`); `docs/E2E.md` (fixture paragraph, scenarios, step 14); `docs/DATA-INVENTORY.md`;
+the e2e status endpoint (`driveSecretStored`, beside `recoveryValueStored`); `docs/E2E.md` (fixture paragraph, scenarios, step 15); `docs/DATA-INVENTORY.md`;
 `docs/legal/privacy-policy.md`, `data-processing-agreement.md` (spec §8 wording, dated the ship day);
 `docs/OAUTH-VERIFICATION.md` (held item 6); `docs/FEATURES.md` (§7 note, new §24); `docs/STATUS.md`.
 
 - Behaviour: spec §9's fixture, canaries and scenarios (`drive-refused`, `drive-flood`, `drive-silent`,
   `drive-unknown-event`). The stub refuses any `applications/drive` request outside the eight names or the probe form, and
   any `startTime` older than 30 days plus a minute.
-- Gate: walk step 14 by hand and record the result in `docs/STATUS.md`, saying what stayed stubbed (Google). Then the
+- Gate: walk step 15 by hand and record the result in `docs/STATUS.md`, saying what stayed stubbed (Google). Then the
   owner runs the spec §9 live checks, check 1 first; their answers become rulings. Only then is `DRIVE_SHARING_ENABLED`
   turned on, by the owner.

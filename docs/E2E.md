@@ -16,7 +16,7 @@ Needs Docker (see the gotchas in the project memory if a pull hangs) and Node, s
 the app and 8089 for the stub; `E2E_PORT` and `E2E_STUB_PORT` change them. Every start is a fresh, empty database.
 `E2E_SECURITY_READS=false scripts/e2e-server.sh start` runs it with the settings audit off (`licencereclaim.security-reads.enabled=false`),
 for the flag-off regression walk (step 13); unset or `true` it is on, anything else refuses to start. The banner says which.
-`E2E_DRIVE_SHARING=false` does the same for the Drive sharing read (`licencereclaim.drive-sharing.enabled`, step 14).
+`E2E_DRIVE_SHARING=false` does the same for the Drive sharing read (`licencereclaim.drive-sharing.enabled`, step 15).
 The detached form logs to `backend/build/e2e/server.log`. Restart it after changing code: it runs the classes it started with.
 
 | | |
@@ -493,10 +493,10 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      id and the app's name), the Policy API's answers (shapes from Google's reference and the 2026-11-20 live probe: `settings/` prefix,
      camelCase values, `orgUnits/{id}`), whether Google accepts the anchored filter (first preview run, docs/OAUTH-VERIFICATION.md), role
      names and assignment shapes, and the 429's timing.
-14. **Drive sharing (spec 2026-11-21 Drive sharing).** Walk it on a fresh start (`scripts/e2e-server.sh stop`, `start`; the banner says "Drive
+15. **Drive sharing (spec 2026-11-21 Drive sharing).** Walk it on a fresh start (`scripts/e2e-server.sh stop`, `start`; the banner says "Drive
    sharing: on"), signed in at `/__e2e/login?next=/security`; the first scan runs. The sentences are the ones in `ProposalText.drivePublic`,
    `BriefingTemplate.driveLead`, `AskText` and `frontend/src/lib/driveSharing.ts` at the time of writing (rulings 650 to 739); a mismatch
-   means read the code, not the doc. If #14 (scheduled actions) merged first, this is step 15.
+   means read the code, not the doc.
    - `/__stub/log?contains=applications/drive`: 8 requests, one per name in spec §2.1's order, each `eventName={name}`, `maxResults=1000`,
      `startTime` 30 days before the scan; no request without `eventName`, and no probe (`users/{email}/applications/drive`): the main read
      saw Business Standard owners, so the SKU is LOGGED. The app's log has one `drive sharing for scan` line, with names, states, page and

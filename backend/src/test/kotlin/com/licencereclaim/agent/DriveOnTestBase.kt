@@ -9,7 +9,7 @@ import java.util.UUID
 
 /**
  * The agent on with `DRIVE_SHARING_ENABLED` on: every test that needs the Drive gate on in Spring shares this one context. Rows are
- * written straight into V47's tables (statements counted for Ask Radar's ceilings, as `AskServiceTest`) for a finished scan, as a stage on the owner's tenant would have written them.
+ * written straight into V48's tables (statements counted for Ask Radar's ceilings, as `AskServiceTest`) for a finished scan, as a stage on the owner's tenant would have written them.
  */
 @TestPropertySource(properties = ["licencereclaim.drive-sharing.enabled=true"])
 @org.springframework.context.annotation.Import(com.licencereclaim.ask.StatementCounter.Wrapper::class)

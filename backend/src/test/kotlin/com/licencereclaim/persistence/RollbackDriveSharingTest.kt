@@ -63,7 +63,7 @@ class RollbackDriveSharingTest : DriveOnTestBase() {
         assertThat(count("select count(*) from agent_finding where tenant_id = ?", t)).isEqualTo(otherFindings)
         assertThat(count("select count(*) from agent_proposal where tenant_id = ?", t)).isEqualTo(otherProposals)
         assertThat(jdbc.sql("select scan_job_id from agent_briefing where tenant_id = ?").param(t).query(UUID::class.java).list()).containsExactly(j2)
-        assertThat(count("select count(*) from drive_sharing_owner where tenant_id = ?", t)).describedAs("V47's tables stay (expand-only)").isOne()
+        assertThat(count("select count(*) from drive_sharing_owner where tenant_id = ?", t)).describedAs("V48's tables stay (expand-only)").isOne()
 
         val before = listOf("agent_finding", "agent_proposal", "agent_briefing", "drive_sharing_owner").map { count("select count(*) from $it where tenant_id = ?", t) }
         run()

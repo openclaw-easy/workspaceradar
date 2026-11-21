@@ -512,7 +512,7 @@ no outside domain, Ask Radar one chip. `DRIVE_FILES_PUBLIC` raises one REVIEW pe
 no action: Radar never changes sharing (three writes, as before). Unknown is never "none": a refused, cut-short or silent read, or an
 edition Google does not log, says which. Radar keeps no file name, no file id (raw or hashed) and no shared drive name, and keeps
 outside people as domains only; `DriveSharingPrivacyTest` and the harness's `driveSecretStored` check it. It is a history of changes,
-not the current state. Walked on the local harness as `docs/E2E.md` step 14; the owner's live checks (spec §9, check 1 the gate:
+not the current state. Walked on the local harness as `docs/E2E.md` step 15; the owner's live checks (spec §9, check 1 the gate:
 does Business Starter get the log) come before the flag goes on.
 
 ---

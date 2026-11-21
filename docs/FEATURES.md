@@ -537,6 +537,19 @@ outside people as domains only; `DriveSharingPrivacyTest` and the harness's `dri
 not the current state. Walked on the local harness as `docs/E2E.md` step 15; the owner's live checks (spec §9, check 1 the gate:
 does Business Starter get the log) come before the flag goes on.
 
+### 25. App requests and recent access changes — built 2026-11-21 on `token-log-2026-11`, not merged, not deployed, off
+
+Behind `TOKEN_LOG_ENABLED` (default off) ([spec](superpowers/specs/2026-11-21-token-log-design.md), rulings 800 to 826 in
+`docs/decisions/2026-11-21-token-log-rulings.md`; research item #21). **No new scope:** each scan reads Google's `token` audit log
+under the held, verified `admin.reports.audit.readonly`, three event names one request each (`request`, `revoke`, `authorize`), the
+last 30 days (5 pages a name, 12 a scan, 60 s). Security's "App requests and recent access changes", right after the app list,
+shows apps people asked for (how many people, how many requests, the last day, the client ID API controls searches by) and apps
+given or removed access. Not a finding, not in the briefing, no Home line (ruling 813). **"Still pulling data" is not built:**
+Google writes API-call events only for some Enterprise and Education editions, so on Business editions silence cannot mean idle
+(ruling 802). People are counted, never kept: addresses become per-read ordinals inside the client, and no scope is kept
+(`tokenSecretStored` in the harness). Each part says "Nobody …" only when its own names were read in full. Walked on the local
+harness as `docs/E2E.md` step 16; the owner's live checks (spec §8) come before the flag goes on.
+
 ---
 
 ## Around the product (not numbered features)

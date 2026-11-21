@@ -356,6 +356,19 @@ class ScheduledActionsApiTest : ActionsTestBase() {
     }
 
     @Test
+    fun `an annual renewal that has passed or is tomorrow is a 409 for the options and for a date, and Now still approves`() {
+        val t = scanned("renewal-passed")
+        tenants.updatePlan(t, PlanType.ANNUAL_COMMITMENT, today(t).plusDays(1))
+        val o = mockMvc.get("$base/schedule-options") { admin(t) }.andReturn().response
+        assertThat(o.status to json(o.contentAsString)["reason"].asText()).isEqualTo(409 to "RENEWAL_DATE_PASSED")
+        val r = decide(t, release(t), """{"decision":"APPROVE","scheduledFor":"${today(t).plusDays(1)}"}""")
+        assertThat(r.status to json(r.contentAsString)["reason"].asText()).isEqualTo(409 to "RENEWAL_DATE_PASSED")
+        val all = approveAll(t, """{"ids":["${release(t)}"],"scheduledFor":"${today(t).plusDays(1)}"}""")
+        assertThat(all.status to json(all.contentAsString)["reason"].asText()).isEqualTo(409 to "RENEWAL_DATE_PASSED")
+        assertThat(json(decide(t, release(t), """{"decision":"APPROVE"}""").contentAsString)["proposal"]["state"].asText()).isEqualTo("EXECUTED")
+    }
+
+    @Test
     fun `the renewal plan and its CSV say when a seat's release is scheduled`() {
         val renewal = LocalDate.now(berlin).plusDays(40)
         val t = scanned("renewal", PlanType.ANNUAL_COMMITMENT, renewal)
@@ -400,6 +413,18 @@ class ScheduledActionsOffApiTest : AgentTestBase() {
         }.andReturn().response
         assertThat(r.status).isEqualTo(409)
         assertThat(objectMapper.readTree(r.contentAsString)["reason"].asText()).isEqualTo("ACTIONS_UNAVAILABLE")
+
+        // Review fix (ruling 645): a date out of range does not hide that actions are off, for one or for a list.
+        val today = ScheduleRules.today(tenants.find(tenant.id)!!, Instant.now())
+        val one = mockMvc.post("/api/v1/agent/proposals/$id/decision") {
+            signedIn(tenant.id); contentType = MediaType.APPLICATION_JSON; content = """{"decision":"APPROVE","scheduledFor":"$today"}"""
+        }.andReturn().response
+        assertThat(one.status to objectMapper.readTree(one.contentAsString)["reason"].asText()).isEqualTo(409 to "ACTIONS_UNAVAILABLE")
+        val all = mockMvc.post("/api/v1/agent/proposals/approve-all") {
+            signedIn(tenant.id); contentType = MediaType.APPLICATION_JSON; content = """{"ids":["$id"],"scheduledFor":"$today"}"""
+        }.andReturn().response
+        assertThat(all.status).isEqualTo(200)
+        assertThat(objectMapper.readTree(all.contentAsString)["refused"].single()["reason"].asText()).isEqualTo("ACTIONS_UNAVAILABLE")
         assertThat(proposalRepo.find(tenant.id, id)!!.state).isEqualTo(ProposalState.PROPOSED)
     }
 }

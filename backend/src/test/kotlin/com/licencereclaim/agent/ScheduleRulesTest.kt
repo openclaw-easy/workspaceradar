@@ -30,14 +30,16 @@ class ScheduleRulesTest {
         assertThat(w(PlanType.ANNUAL_COMMITMENT, null)).describedAs("annual, no renewal date").isEqualTo(ScheduleWindow(today.plusDays(1), today.plusDays(90), LatestReason.NINETY_DAYS))
         assertThat(w(PlanType.FLEXIBLE, renewal)).describedAs("Flexible ignores a renewal date").isEqualTo(ScheduleWindow(today.plusDays(1), today.plusDays(90), LatestReason.NINETY_DAYS))
         assertThat(w(PlanType.UNKNOWN, renewal)).isEqualTo(ScheduleWindow(today.plusDays(1), today.plusDays(90), LatestReason.NINETY_DAYS))
-        assertThat(w(PlanType.ANNUAL_COMMITMENT, today.minusDays(3))).describedAs("a renewal date already past").isEqualTo(ScheduleWindow(today.plusDays(1), today.plusDays(90), LatestReason.NINETY_DAYS))
-        assertThat(w(PlanType.ANNUAL_COMMITMENT, today)).describedAs("renewal today").isEqualTo(ScheduleWindow(today.plusDays(1), today.plusDays(90), LatestReason.NINETY_DAYS))
-        assertThat(w(PlanType.ANNUAL_COMMITMENT, today.plusDays(1))).describedAs("renewal tomorrow: no date before it is left").isEqualTo(ScheduleWindow(today.plusDays(1), today.plusDays(90), LatestReason.NINETY_DAYS))
+        // Review fix (ruling 643): a declared annual renewal that is past, today or tomorrow leaves no date to schedule: never on
+        // or after the renewal, and never 90 days "as if Flexible" on a plan that says otherwise.
+        assertThat(w(PlanType.ANNUAL_COMMITMENT, today.minusDays(3))).describedAs("a renewal date already past").isNull()
+        assertThat(w(PlanType.ANNUAL_COMMITMENT, today)).describedAs("renewal today").isNull()
+        assertThat(w(PlanType.ANNUAL_COMMITMENT, today.plusDays(1))).describedAs("renewal tomorrow: no date before it is left").isNull()
         assertThat(w(PlanType.ANNUAL_COMMITMENT, today.plusDays(2))).describedAs("renewal in two days: tomorrow only").isEqualTo(ScheduleWindow(today.plusDays(1), today.plusDays(1), LatestReason.RENEWAL))
         assertThat(w(PlanType.ANNUAL_COMMITMENT, today.plusDays(500))).describedAs("a renewal date too far out").isEqualTo(ScheduleWindow(today.plusDays(1), today.plusDays(366), LatestReason.YEAR))
         assertThat(w(PlanType.ANNUAL_COMMITMENT, today.plusDays(367))).isEqualTo(ScheduleWindow(today.plusDays(1), today.plusDays(366), LatestReason.RENEWAL))
 
-        val window = w(PlanType.FLEXIBLE, null)
+        val window = w(PlanType.FLEXIBLE, null)!!
         assertThat(window.contains(today)).describedAs("today is what Now means").isFalse()
         assertThat(window.contains(today.plusDays(1))).isTrue()
         assertThat(window.contains(today.plusDays(90))).isTrue()

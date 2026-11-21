@@ -266,7 +266,8 @@ class ProposalDecisionService(
      * the waiting total, so it is left out of both.
      */
     private fun dateRefusal(tenant: Tenant, date: LocalDate, now: Instant, movingFrom: LocalDate?): String? {
-        if (!ScheduleRules.window(tenant, ScheduleRules.today(tenant, now)).contains(date)) return DATE_OUT_OF_RANGE
+        val window = ScheduleRules.window(tenant, ScheduleRules.today(tenant, now)) ?: return RENEWAL_DATE_PASSED
+        if (!window.contains(date)) return DATE_OUT_OF_RANGE
         val onDate = proposals.countScheduled(tenant.id, date) - (if (movingFrom == date) 1 else 0)
         if (onDate >= ScheduleRules.MAX_PER_DATE) return SCHEDULE_FULL
         if (movingFrom == null && proposals.countScheduled(tenant.id, null) >= ScheduleRules.MAX_WAITING) return SCHEDULE_FULL
@@ -279,7 +280,11 @@ class ProposalDecisionService(
     /** Ruling 542: a settings review hidden with the security reads off is not there to see, decide or approve. */
     private fun visible(tenant: Tenant, p: Proposal?): Proposal? = p?.takeUnless { SettingsVisibility.hidden(it, gates.securityReads(tenant)) }
 
-    /** [callRefused]: the whole call was refused (a date outside the window, [DATE_OUT_OF_RANGE]) and nothing was approved. */
+    /**
+     * [callRefused]: the whole call was refused and nothing was approved: a date outside the window ([DATE_OUT_OF_RANGE]), or an
+     * annual renewal date that leaves no window ([RENEWAL_DATE_PASSED], ruling 643). Never while actions are off or the decider
+     * is a replaced admin: those are said per id (ruling 645).
+     */
     data class ApproveAllOutcome(val approved: List<UUID>, val refused: List<Pair<UUID, String>>, val needsGrant: Boolean, val callRefused: String? = null)
 
     /**
@@ -301,8 +306,14 @@ class ProposalDecisionService(
             val now = clock.instant()
             val stale = isReplaced(tenant, by)
             val locked = if (scheduledFor != null) current(tenant) else tenant
-            if (scheduledFor != null && !ScheduleRules.window(locked, ScheduleRules.today(locked, now)).contains(scheduledFor)) return@inLock DATE_OUT_OF_RANGE
-            val s = scheduledFor?.let { ScheduleRules.schedule(it, locked, now) }
+            // Ruling 645: actions off, or a replaced admin, is said per id as without a date; the window is judged only past them.
+            val gated = !props.actionsEnabled || stale
+            if (scheduledFor != null && !gated) {
+                val window = ScheduleRules.window(locked, ScheduleRules.today(locked, now)) ?: return@inLock RENEWAL_DATE_PASSED
+                if (!window.contains(scheduledFor)) return@inLock DATE_OUT_OF_RANGE
+            }
+            // Only built when it can be stored: past the gates, every id below is refused before it is read.
+            val s = scheduledFor?.takeIf { !gated }?.let { ScheduleRules.schedule(it, locked, now) }
             var onDate = scheduledFor?.let { proposals.countScheduled(tenant.id, it) } ?: 0
             var waiting = if (scheduledFor != null) proposals.countScheduled(tenant.id, null) else 0
             ids.distinct().forEachIndexed { i, id ->
@@ -310,8 +321,8 @@ class ProposalDecisionService(
                 val at = now.plus(i.toLong(), ChronoUnit.MICROS)
                 when {
                     p == null -> refused += id to NOT_FOUND
-                    p.kind == ProposalKind.REVIEW -> refused += id to (if (s != null) NOT_SCHEDULABLE else NOT_APPROVABLE)
-                    s != null && !ScheduleRules.schedulable(p) -> refused += id to NOT_SCHEDULABLE
+                    p.kind == ProposalKind.REVIEW -> refused += id to (if (scheduledFor != null) NOT_SCHEDULABLE else NOT_APPROVABLE)
+                    scheduledFor != null && !ScheduleRules.schedulable(p) -> refused += id to NOT_SCHEDULABLE
                     !props.actionsEnabled || suspensionOff(tenant, p.kind) -> refused += id to ACTIONS_UNAVAILABLE
                     stale -> refused += id to SIGN_IN_AGAIN
                     p.state != ProposalState.PROPOSED -> refused += id to ALREADY_DECIDED
@@ -323,7 +334,8 @@ class ProposalDecisionService(
                         waiting++
                         grant = grant || needsGrant(tenant, p.kind)
                     }
-                    s == null && proposals.decide(tenant.id, id, ProposalState.APPROVED, by, channel, null, null, at) -> {
+                    // Without a date only: an approval asked with one is never stored as immediate, whatever made `s` null.
+                    scheduledFor == null && proposals.decide(tenant.id, id, ProposalState.APPROVED, by, channel, null, null, at) -> {
                         approved += id
                         grant = grant || needsGrant(tenant, p.kind)
                     }
@@ -406,5 +418,7 @@ class ProposalDecisionService(
         const val NOT_SCHEDULABLE = "NOT_SCHEDULABLE"
         /** A date change on an approval that has none (409, ruling 618). */
         const val NOT_SCHEDULED = "NOT_SCHEDULED"
+        /** An annual plan whose declared renewal date has passed or is tomorrow: no date is left before it (409, ruling 643). */
+        const val RENEWAL_DATE_PASSED = "RENEWAL_DATE_PASSED"
     }
 }

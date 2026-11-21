@@ -57,8 +57,8 @@ class ActionExecutor(
     private val contexts: ProposalContexts,
     private val clock: Clock = Clock.systemUTC(),
     private val gates: FeatureGates = FeatureGates(props),
-    /** Spec §3.2 step 8 (ruling 610). Spring injects the billing service; the default is for constructions that predate it. */
-    private val entitlement: Entitlement = Entitlement.EVERYONE,
+    /** Spec §3.2 step 8 (ruling 610). Required (ruling 642): a construction that forgot it would run every approval as paid. */
+    private val entitlement: Entitlement,
 ) {
     private val log = LoggerFactory.getLogger(ActionExecutor::class.java)
 
@@ -211,8 +211,10 @@ class ActionExecutor(
      * Scheduled actions spec §3.3 (ruling 611): every scheduled approval not yet claimed, due or not, held or not, judged on
      * [job] by the claim's own skip rule ([judge]). A skip ends as the claim ends one: an evidence row (outcome SKIPPED_CHANGED,
      * its reason, the schedule, no call) and the proposal SKIPPED_CHANGED. No Google call; the daily rate does not count it. A
-     * row still valid is left alone. The caller (the scan hook) holds the tenant lock. Nothing while actions are off. Returns
-     * how many were skipped.
+     * row still valid is left alone, and so is one the judgement is unsure of ([DEFINITE_SKIPS], ruling 644): a seat this scan
+     * could not judge, a product it could not read, or the suspension switch, may read otherwise on the next scan, so the claim
+     * on the day judges it. The caller (the scan hook) holds the tenant lock. Nothing while actions are off. Returns how many
+     * were skipped.
      */
     fun preflightScheduled(tenant: Tenant, job: ScanJob, now: Instant): Int {
         if (!props.actionsEnabled) return 0
@@ -222,7 +224,8 @@ class ActionExecutor(
         var skipped = 0
         for (p in rows) {
             val judged = judge(tenant, p, job, ctx)
-            val reason = judged.skip ?: continue
+            // Ruling 644: only a definite change ends a schedule before its date; an unsure one is the claim's to judge on the day.
+            val reason = judged.skip?.takeIf { it in DEFINITE_SKIPS } ?: continue
             val actionId = actions.claim(tenant.id, p, judged.productId, p.decidedBy, p.decidedAt, now) ?: continue
             actions.finish(tenant.id, actionId, null, null, ActionOutcome.SKIPPED_CHANGED, reason, now)
             proposals.finishExecution(tenant.id, p.id, ProposalState.SKIPPED_CHANGED, now)
@@ -347,4 +350,13 @@ class ActionExecutor(
 
     /** Whether this tenant's credential can suspend users today (Home and Settings say so). */
     fun canSuspend(tenantId: UUID): Boolean = OAuthScopes.hasDirectoryWrite(credentials.grantedScopes(tenantId))
+
+    companion object {
+        /**
+         * Ruling 644: the skips that end a schedule before its date. Each is a change the scan saw: the finding resolved (the
+         * account was used, or it left the directory), the seat is gone, it is now an admin or the connected admin, or it is now
+         * active. `SEAT_NOT_JUDGED`, `PRODUCT_UNKNOWN`, `SEAT_NOT_ELIGIBLE` and `SUSPENSIONS_OFF` are not: they are left for the claim.
+         */
+        val DEFINITE_SKIPS = setOf("FINDING_RESOLVED", "SEAT_GONE", "SEAT_IS_ADMIN", "SEAT_IS_CONNECTED_ADMIN", "SEAT_ACTIVE")
+    }
 }

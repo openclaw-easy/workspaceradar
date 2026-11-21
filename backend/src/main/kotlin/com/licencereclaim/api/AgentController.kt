@@ -363,7 +363,7 @@ class AgentController(
         if (body.ids.isEmpty()) return badRequest("IDS_REQUIRED")
         if (body.ids.size > MAX_BULK) return badRequest("TOO_MANY_IDS")
         val r = decisions.approveAll(tenant, body.ids, who(http, tenant), scheduledFor = body.scheduledFor) ?: return paidFeature()
-        r.callRefused?.let { return badRequest(it) }
+        r.callRefused?.let { return refusal(it) }
         if (r.approved.isNotEmpty()) log.info("tenant {}: {} proposals approved together{}", tenant.id, r.approved.size, if (body.scheduledFor != null) ", scheduled" else "")
         val grant = if (r.needsGrant) grantUrl("/home") else null
         return ResponseEntity.ok(ApproveAllResponseDto(r.approved, r.refused.map { RefusedDto(it.first, it.second) }, grant))
@@ -416,14 +416,15 @@ class AgentController(
     /**
      * Spec §1.3, §2, §8: the dates the Approve dialog may offer, in the tenant's zone now. A read, so not paid: the approval that
      * uses them is (ruling 634). [ScheduleOptionsDto.beforeRenewal] is judged for a figure realisable at renewal; the dialog
-     * offers it only on such a proposal (ruling 633). 404 while actions are off.
+     * offers it only on such a proposal (ruling 633). 404 while actions are off; 409 `RENEWAL_DATE_PASSED` when no date is left.
      */
     @GetMapping("/schedule-options")
-    fun scheduleOptions(http: HttpServletRequest): ResponseEntity<ScheduleOptionsDto> {
+    fun scheduleOptions(http: HttpServletRequest): ResponseEntity<Any> {
         val tenant = tenant(http) ?: return unauthorized()
         if (!props.actionsEnabled) return ResponseEntity.notFound().build()
         val today = ScheduleRules.today(tenant, clock.instant())
-        val w = ScheduleRules.window(tenant, today)
+        // Ruling 643: an annual renewal date past or tomorrow leaves no date; the dialog offers Now and says to update it in Settings.
+        val w = ScheduleRules.window(tenant, today) ?: return conflict(ProposalDecisionService.RENEWAL_DATE_PASSED)
         return ResponseEntity.ok(
             ScheduleOptionsDto(
                 today = today, earliest = w.earliest, latest = w.latest, latestReason = w.latestReason,

@@ -10,6 +10,10 @@ This file is the **current state**. What happened each day, and why, is in
 
 ## 0. Where it stands
 
+**2026-11-21: scheduled approved actions (item 14) being built on branch `scheduled-actions-2026-11`, not merged or deployed.**
+A rollback past its migration (V47) needs `infra/lightsail/rollback-past-v47.sql` first, with the app stopped, or the older
+build releases every waiting scheduled approval within a minute: the spec's "Rolling back past this release" (ruling 641).
+
 **2026-11-20: hygiene extras built on branch `hygiene-extras-2026-11`, not merged, not deployed** (should-haves 9, 10, 11, 12,
 13, 15, 17; spec `docs/superpowers/specs/2026-11-20-hygiene-extras-design.md`, rulings 400 to 492 in
 `docs/decisions/2026-11-20-hygiene-extras-rulings.md`, feature register §4, §15, §20). Security gains the admin accounts table

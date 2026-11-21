@@ -68,6 +68,7 @@ All dates are computed in the tenant's zone at the moment of scheduling (`today`
 | Latest date, `ANNUAL_COMMITMENT` with a renewal date after `today + 1` | the renewal date − 1 day | A release after the renewal date pays for the seat for another year (CLAUDE.md §6 risk 1) |
 | Latest date, otherwise | `today + 90` | On Flexible every month waited is billed; a date further out is a standing intention, not one approved change |
 | Absolute latest | `today + 366` | Bounds a wrong declared renewal date |
+| `ANNUAL_COMMITMENT` with a renewal date that has passed, is today or is tomorrow | no date (`RENEWAL_DATE_PASSED`, 409; ruling 643) | No date is left before the renewal, and the declared date is most likely stale: "The renewal date has passed or is tomorrow; update it in Settings." |
 | Scheduled actions due on one date, per tenant | 50 | The executor's daily rate (`ActionRules.MAX_PER_DAY`); a 51st would be held `RATE_LIMITED` past its day |
 | Scheduled actions waiting, per tenant | 200 | `MAX_BULK` and the 200-row page Home and Activity read (rulings 69, 75) |
 
@@ -374,7 +375,7 @@ and the evidence row 365 days after it finished.
 | `POST /proposals/{id}/decision` | `DecisionRequestDto` gains `scheduledFor: LocalDate?`, read only with `APPROVE`. Refusals `DATE_OUT_OF_RANGE` (400), `SCHEDULE_FULL`, `NOT_SCHEDULABLE` (409) |
 | `POST /proposals/approve-all` | `ApproveAllRequestDto` gains `scheduledFor: LocalDate?` (§6) |
 | `PUT /proposals/{id}/schedule` | **new**: `{scheduledFor: LocalDate?}` (§4.1); 204, or the refusals above plus `ALREADY_DECIDED` / `NOT_SCHEDULED` (409), 402, 404 with actions off |
-| `GET /schedule-options` | **new**: `ScheduleOptionsDto(today, earliest, latest, latestReason: "RENEWAL" \| "NINETY_DAYS" \| "YEAR", beforeRenewal: LocalDate?, zone, dueTime: "06:00")`; 404 with actions off |
+| `GET /schedule-options` | **new**: `ScheduleOptionsDto(today, earliest, latest, latestReason: "RENEWAL" \| "NINETY_DAYS" \| "YEAR", beforeRenewal: LocalDate?, zone, dueTime: "06:00")`; 404 with actions off; 409 `RENEWAL_DATE_PASSED` when no date is left (ruling 643), which every dated approval and date change also answers |
 | `ProposalDto` | gains `schedule: ScheduleDto?` (`scheduledFor`, `zone`, `dueAt`, `runBy`, `scheduledAt`) and `suspendedOn: LocalDate?` (admin log, when known) |
 | `ActionDto` | gains `scheduledFor`, `scheduledZone`, `dueAt`, `scheduledAt` |
 | `HomeDto` | unchanged (§5.3) |
@@ -449,6 +450,36 @@ licensing off (ruling 92), then undo it.
 No feature flag of its own (ruling 621): scheduling is part of approving, behind `AGENT_ACTIONS_ENABLED` like approving. With actions off
 the new endpoints answer 404 and approve with a date is refused `ACTIONS_UNAVAILABLE`, as approve is. Deploy after
 `scripts/e2e-server.sh` and step 14 (owner's rule), with the owner's dispatch.
+
+### Rolling back past this release
+
+Added after the Batch A review (ruling 641). A build older than V47 must never start on a database this release has written,
+until `infra/lightsail/rollback-past-v47.sql` has run:
+
+- the older runner's `pendingApprovals` has no `due_at` condition, so it would release **every waiting scheduled approval
+  within a minute**: changes the admin approved for a later date, run early, and on an annual plan possibly in a month that
+  pays for the seat anyway (Rule 8, CLAUDE.md §6 risk 1);
+- it reads `hold_reason` with `HoldReason.valueOf`, which throws on `NOT_PAID`, `PLAN_CHANGED` and `SCHEDULE_MISSED`;
+- it never checks the plan is paid at run time, so an approval held `NOT_PAID` would run on a lapsed plan.
+
+The file returns every approval that is only waiting and has a schedule or one of the three holds to `PROPOSED` (decision and
+the seven schedule columns cleared, 14 days to live, as ruling 38 returns a replaced admin's approvals), leaves a claim in
+flight or an unknown outcome to the older build's reaper and scan, and clears the three holds on any other row. It holds no
+transaction control of its own and is safe to run again; `RollbackPastV47Test` runs it as written. The order:
+
+1. `ssh ubuntu@<host> 'cd /opt/workspaceradar && docker compose stop app'` (nothing can schedule or run meanwhile);
+2. `ssh ubuntu@<host> 'cd /opt/workspaceradar && docker compose exec -T db psql -U "$(grep ^DB_USER= .env | cut -d= -f2)" -d licencereclaim -v ON_ERROR_STOP=1 -1' < infra/lightsail/rollback-past-v47.sql`;
+3. run the Deploy workflow on the older tag.
+
+The cost: every waiting schedule is lost, and the admin approves again on the older build (with a date, once this release is
+back). Stated beside ruling 600 in ruling 641.
+
+**`deploy.sh`'s automatic rollback.** When a new image does not become healthy, `deploy.sh` starts the image `.env` named
+before it. On **this release's first deploy** that image predates V47. It is safe there only because the new image never
+became healthy, so it served no request and nobody could schedule anything; but its action sweep may have run, so run step 2
+above once after an automatic rollback on the first deploy (it changes nothing if nothing was scheduled or held). On every
+later deploy the automatic rollback lands on this release or a newer one, which knows the columns. A **manual** rollback to an
+older tag, once this release has been live, always needs the three steps.
 
 ## Decided against
 

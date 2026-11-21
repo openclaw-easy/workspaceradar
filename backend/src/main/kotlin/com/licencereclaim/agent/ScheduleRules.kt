@@ -42,12 +42,15 @@ object ScheduleRules {
 
     /**
      * Spec §1.3 (ruling 605): from tomorrow; to the day before an annual renewal that is after tomorrow, else 90 days out;
-     * never more than 366 days out.
+     * never more than 366 days out. Null (ruling 643) on an annual plan whose declared renewal date has passed or is tomorrow:
+     * no date is left before it, and the plan is not Flexible, so no 90 days either; the admin updates the date in Settings.
      */
-    fun window(tenant: Tenant, today: LocalDate): ScheduleWindow {
+    fun window(tenant: Tenant, today: LocalDate): ScheduleWindow? {
         val earliest = today.plusDays(1)
         val cap = today.plusDays(MAX_DAYS)
-        val renewal = tenant.renewalDate?.takeIf { tenant.planType == PlanType.ANNUAL_COMMITMENT && it.isAfter(earliest) }
+        val annual = tenant.planType == PlanType.ANNUAL_COMMITMENT
+        if (annual && tenant.renewalDate?.isAfter(earliest) == false) return null
+        val renewal = tenant.renewalDate?.takeIf { annual }
         return when {
             renewal == null -> ScheduleWindow(earliest, today.plusDays(DEFAULT_DAYS), LatestReason.NINETY_DAYS)
             renewal.minusDays(1).isAfter(cap) -> ScheduleWindow(earliest, cap, LatestReason.YEAR)
@@ -62,7 +65,7 @@ object ScheduleRules {
     fun beforeRenewal(tenant: Tenant, today: LocalDate, realisable: Realisable): LocalDate? {
         if (tenant.planType != PlanType.ANNUAL_COMMITMENT || realisable != Realisable.AT_RENEWAL) return null
         val date = tenant.renewalDate?.minusDays(BEFORE_RENEWAL_DAYS) ?: return null
-        return date.takeIf { window(tenant, today).contains(it) }
+        return date.takeIf { window(tenant, today)?.contains(it) == true }
     }
 
     /**

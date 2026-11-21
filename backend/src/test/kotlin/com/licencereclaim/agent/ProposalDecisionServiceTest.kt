@@ -78,6 +78,39 @@ class ProposalDecisionServiceTest : ActionsTestBase() {
         }
     }
 
+    /** Review fix (ruling 643): a declared annual renewal past or tomorrow refuses every date; Run now still works. */
+    @Test
+    fun `an annual renewal date that has passed or is tomorrow refuses a date, for one, for a list and for a change, and Run now still runs`() {
+        val t = scanned("renewal-passed")
+        val svc = service()
+        val p = release(t)
+        val q = release(t, "bs-dormant-2@")
+        val date = today(t).plusDays(5)
+        assertThat(svc.approve(tenant(t), p.id, admin, scheduledFor = date)).isInstanceOf(ApproveOutcome.Approved::class.java)
+        for (renewal in listOf(today(t).plusDays(1), today(t), today(t).minusDays(10))) {
+            tenants.updatePlan(t, PlanType.ANNUAL_COMMITMENT, renewal)
+            assertThat(svc.approve(tenant(t), q.id, admin, scheduledFor = date)).describedAs("$renewal").isEqualTo(ApproveOutcome.Refused(ProposalDecisionService.RENEWAL_DATE_PASSED))
+            assertThat(svc.approveAll(tenant(t), listOf(q.id), admin, scheduledFor = date)!!.callRefused).isEqualTo(ProposalDecisionService.RENEWAL_DATE_PASSED)
+            assertThat(svc.reschedule(tenant(t), p.id, date, admin)).isEqualTo(ApproveOutcome.Refused(ProposalDecisionService.RENEWAL_DATE_PASSED))
+        }
+        assertThat(proposals.find(t, q.id)!!.state).isEqualTo(ProposalState.PROPOSED)
+        assertThat(svc.reschedule(tenant(t), p.id, null, admin)).describedAs("Run now needs no window").isInstanceOf(ApproveOutcome.Approved::class.java)
+        assertThat(proposals.find(t, p.id)!!.schedule).isNull()
+    }
+
+    /** Review fix (ruling 645): the gates answer for themselves before the window, in approve-all as in approve. */
+    @Test
+    fun `a replaced admin is told to sign in again, not that the date is out of range`() {
+        val t = scanned("gates-first")
+        val svc = service()
+        val p = release(t)
+        val all = svc.approveAll(tenant(t), listOf(p.id), "someone-else@pds.test", scheduledFor = today(t))!!
+        assertThat(all.callRefused).isNull()
+        assertThat(all.refused).containsExactly(p.id to ProposalDecisionService.SIGN_IN_AGAIN)
+        assertThat(svc.approve(tenant(t), p.id, "someone-else@pds.test", scheduledFor = today(t))).isEqualTo(ApproveOutcome.Refused(ProposalDecisionService.SIGN_IN_AGAIN))
+        assertThat(proposals.find(t, p.id)!!.state).isEqualTo(ProposalState.PROPOSED)
+    }
+
     @Test
     fun `an approval with a date stores the schedule, reaches nobody, and does not wake the runner`() {
         val t = scanned("store")

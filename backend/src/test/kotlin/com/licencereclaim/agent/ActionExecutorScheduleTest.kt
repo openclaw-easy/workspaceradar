@@ -55,7 +55,7 @@ class ActionExecutorScheduleTest : ActionsTestBase() {
 
     private fun executor(paid: Boolean = true) = ActionExecutor(
         agentProps, tenants, jobs, proposals, findings, seats, results, addOnRepository, credentials, actions, writerFactory, proposalContexts, clock,
-        entitlement = if (paid) Entitlement.EVERYONE else Entitlement { false },
+        entitlement = if (paid) entitlement else Entitlement { false },
     )
 
     private fun scanned(tag: String, plan: PlanType = PlanType.FLEXIBLE, renewal: LocalDate? = null): UUID {
@@ -283,5 +283,37 @@ class ActionExecutorScheduleTest : ActionsTestBase() {
         assertThat(actions.latestForProposal(t, valid.id)).isNull()
         assertThat(writer.calls).describedAs("not even a read").isEmpty()
         assertThat(actions.countSince(t, start.minus(Duration.ofDays(1)))).describedAs("a skip does not count toward the daily rate").isZero()
+    }
+
+    /**
+     * Review fix (ruling 644): before the date only a definite change ends a schedule. A seat the newest scan could not judge, or
+     * a licence product it could not read, may read fine on the next scan, so the row waits and the claim on the day judges it.
+     */
+    @Test
+    fun `preflight leaves a not-judgeable seat or an unread product for the day, when the claim still judges it`() {
+        val t = scanned("preflight-unsure")
+        val ex = executor()
+        val tenant = tenants.find(t)!!
+        val degraded = release(t, "bs-dormant-0@")
+        val unread = release(t, "bs-dormant-2@")
+        val s = schedule(t, degraded)
+        schedule(t, unread)
+        val job = jobs.latestFinished(t)!!
+        jdbc.sql("update dormancy_verdict set confidence = 'DEGRADED' where tenant_id = ? and scan_job_id = ? and seat_id = ?").params(t, job.id, degraded.subjectId).update()
+        jdbc.sql("update agent_proposal set sku_id = 'no-such-sku' where tenant_id = ? and id = ?").params(t, unread.id).update()
+        assertThat(ex.skipReason(tenant, proposals.find(t, degraded.id)!!, job, null, clock.instant())).isEqualTo("SEAT_NOT_JUDGED")
+        assertThat(ex.skipReason(tenant, proposals.find(t, unread.id)!!, job, null, clock.instant())).isEqualTo("PRODUCT_UNKNOWN")
+
+        assertThat(jobs.inTenantLock(t) { ex.preflightScheduled(tenant, job, clock.instant()) }).isZero()
+        listOf(degraded, unread).forEach {
+            assertThat(proposals.find(t, it.id)!!.state).isEqualTo(ProposalState.APPROVED)
+            assertThat(actions.latestForProposal(t, it.id)).describedAs("no evidence row before the day").isNull()
+        }
+
+        // On the day the claim's judgement is unchanged: nothing is written on a seat it cannot judge.
+        clock.moveTo(s.dueAt)
+        val ran = ex.runPending(t)
+        assertThat(ran.map { it.outcome to it.reason }).contains(ActionOutcome.SKIPPED_CHANGED to "SEAT_NOT_JUDGED", ActionOutcome.SKIPPED_CHANGED to "PRODUCT_UNKNOWN")
+        assertThat(writer.calls).isEmpty()
     }
 }

@@ -30,6 +30,7 @@ class ActionExecutorTest : ActionsTestBase() {
     @Autowired lateinit var writerFactory: com.licencereclaim.google.write.GoogleWriterFactory
     @Autowired lateinit var proposalContexts: ProposalContexts
     @Autowired lateinit var addOnRepository: com.licencereclaim.persistence.AddOnRepository
+    @Autowired lateinit var entitlement: com.licencereclaim.billing.Entitlement
 
     private fun scanned(tag: String, scopes: List<String> = OAuthScopes.SENSITIVE): Pair<UUID, UUID> {
         seedPrices()
@@ -171,7 +172,7 @@ class ActionExecutorTest : ActionsTestBase() {
         val p = approve(t, openRelease(t))
         val skewed = ActionExecutor(
             agentProps, tenants, jobs, proposals, findings, seats, results, addOnRepository, credentials, actions, writerFactory, proposalContexts,
-            Clock.offset(Clock.systemUTC(), Duration.ofHours(1)),
+            Clock.offset(Clock.systemUTC(), Duration.ofHours(1)), entitlement = entitlement,
         )
         writer.answer("DELETE", "licensing.licenseAssignments.delete", Scripted(502, "{}"))
         assertThat(skewed.execute(tenants.find(t)!!, p.id)!!.outcome).isEqualTo(ActionOutcome.UNKNOWN_OUTCOME)

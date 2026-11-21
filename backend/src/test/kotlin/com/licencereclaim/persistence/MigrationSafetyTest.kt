@@ -132,6 +132,16 @@ class MigrationSafetyTest {
             "alter table t add column a text, add constraint t_ck check (a is null or a = 'x');",
             // Not a check.
             "alter table t add column a date, add constraint t_uk unique (a);",
+            // Review fix (ruling 646): a column with a default or a generated value is not null for the running release's rows.
+            "alter table t add column a date default now(), add constraint t_ck check (a is null);",
+            "alter table t add column a numeric(10,2) default 0, add constraint t_ck check (a is null);",
+            "alter table t add column a date generated always as (null) stored, add constraint t_ck check (a is null);",
+            // A column that may already exist, with values the running release wrote.
+            "alter table t add column if not exists a date, add constraint t_ck check (a is null);",
+            // A schema-qualified table: refused, never matched by its schema's name.
+            "alter table s.t add column a date, add constraint t_ck check (a is null);",
+            "alter table s.t add column a date;\nalter table s.u add constraint u_ck check (a is null);",
+            "alter table only t add column a date;\nalter table only u add constraint u_ck check (a is null);",
         ).forEach { sql -> assertThat(DESTRUCTIVE.any { it.containsMatchIn(withoutChecksOnNewColumns(sql)) }).describedAs(sql).isTrue() }
     }
 
@@ -191,12 +201,22 @@ class MigrationSafetyTest {
         }
     }
 
-    /** Ruling 623: removes `add constraint C check (...)` on table T when [checkOnNewColumns] holds for it. */
+    /**
+     * Ruling 623: removes `add constraint C check (...)` on table T when [checkOnNewColumns] holds for it. Ruling 646: a column
+     * counts as new only when its own clause has no `default` and no `generated` (either gives the running release's rows a
+     * value) and is not `if not exists` (it may already hold values); a schema-qualified table, or `only` / `if exists` before
+     * the name, is never exempt, so two tables are never read as one.
+     */
     private fun withoutChecksOnNewColumns(sql: String): String {
-        val statement = Regex("alter\\s+table\\s+(\\w+)\\b[^;]*;", RegexOption.IGNORE_CASE)
+        val statement = Regex("alter\\s+table\\s+([\\w.]+)\\b[^;]*;", RegexOption.IGNORE_CASE)
+        val plain = Regex("\\w+")
         val added = statement.findAll(sql).groupBy({ it.groupValues[1].lowercase() }) { m ->
-            Regex("\\badd\\s+column\\s+(?:if\\s+not\\s+exists\\s+)?(\\w+)", RegexOption.IGNORE_CASE).findAll(m.value).map { it.groupValues[1].lowercase() }.toList()
-        }.mapValues { (_, cols) -> cols.flatten().toSet() }
+            Regex("\\badd\\s+column\\s+(if\\s+not\\s+exists\\s+)?(\\w+)", RegexOption.IGNORE_CASE).findAll(m.value).mapNotNull { c ->
+                val clause = clauseAfter(m.value, c.range.last + 1)
+                val tainted = c.groups[1] != null || Regex("\\b(default|generated)\\b", RegexOption.IGNORE_CASE).containsMatchIn(clause)
+                c.groupValues[2].lowercase().takeUnless { tainted }
+            }.toList()
+        }.filterKeys { plain.matches(it) && it !in setOf("only", "if") }.mapValues { (_, cols) -> cols.flatten().toSet() }
         return statement.replace(sql) { m ->
             val columns = added[m.groupValues[1].lowercase()].orEmpty()
             var text = m.value
@@ -218,7 +238,20 @@ class MigrationSafetyTest {
         }
     }
 
-    private fun matchingParen(s: String, open: Int): Int? {
+    /** The rest of an `add column` clause from [from]: up to the next comma or semicolon outside parentheses. */
+    private fun clauseAfter(s: String, from: Int): String {
+        var depth = 0
+        for (i in from until s.length) {
+            when (s[i]) {
+                '(' -> depth++
+                ')' -> depth--
+                ',', ';' -> if (depth == 0) return s.substring(from, i)
+            }
+        }
+        return s.substring(from)
+    }
+
+        private fun matchingParen(s: String, open: Int): Int? {
         var depth = 0
         for (i in open until s.length) {
             if (s[i] == '(') depth++ else if (s[i] == ')') { depth--; if (depth == 0) return i }

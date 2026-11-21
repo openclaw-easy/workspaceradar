@@ -538,6 +538,7 @@ function App() {
                       scanStatus={scanPoll.data?.status ?? null}
                       securityReadsEnabled={state.session.securityReadsEnabled === true}
                       driveSharingEnabled={state.session.driveSharingEnabled === true}
+                      tokenLogEnabled={state.session.tokenLogEnabled === true}
                     />
                   }
                 />

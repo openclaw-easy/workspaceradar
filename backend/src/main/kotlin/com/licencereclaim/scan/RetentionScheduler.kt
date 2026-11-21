@@ -50,6 +50,7 @@ class RetentionScheduler(
     private val abandonWarning: AbandonWarning,
     private val adminLogs: com.licencereclaim.persistence.AdminLogRepository,
     private val driveSharing: com.licencereclaim.persistence.DriveSharingRepository,
+    private val tokenLog: com.licencereclaim.persistence.TokenLogRepository,
 ) {
 
     private val log = LoggerFactory.getLogger(RetentionScheduler::class.java)
@@ -94,6 +95,13 @@ class RetentionScheduler(
         val owners = driveSharing.pruneOwners(now.minus(DRIVE_OWNER_RETENTION))
         val boundaries = driveSharing.clearBoundaries(now.minus(DRIVE_BOUNDARY_RETENTION))
         if (owners > 0 || boundaries > 0) log.info("pruned {} drive_sharing_owner row(s) and emptied {} boundary list(s)", owners, boundaries)
+    }
+
+    /** Token log spec §4, ruling 816: per-app counts are kept 180 days after their scan's read; the scan row follows its scan. */
+    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
+    fun pruneTokenLog() {
+        val apps = tokenLog.pruneApps(Instant.now().minus(TOKEN_APP_RETENTION))
+        if (apps > 0) log.info("pruned {} token_log_app row(s)", apps)
     }
 
     /**
@@ -214,6 +222,9 @@ class RetentionScheduler(
 
         /** Drive sharing spec §4.5: the boundary keys of a scan's last hour. */
         val DRIVE_BOUNDARY_RETENTION: Duration = Duration.ofDays(30)
+
+        /** Token log spec §4: per-app token counts, as long as Google keeps the token log. */
+        val TOKEN_APP_RETENTION: Duration = Duration.ofDays(180)
 
         /** An agent email's rendered text and HTML. */
         val AGENT_MESSAGE_BODY_RETENTION: Duration = Duration.ofDays(30)

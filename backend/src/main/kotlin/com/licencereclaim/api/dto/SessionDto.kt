@@ -22,6 +22,8 @@ data class SessionDto(
     val securityReadsEnabled: Boolean,
     /** Drive sharing spec §7.2: whether the Drive log's section, part, chip and kind exist for this tenant. */
     val driveSharingEnabled: Boolean = false,
+    /** Token log spec §5: whether Security shows "App requests and recent access changes" for this tenant. */
+    val tokenLogEnabled: Boolean = false,
     /** The agent's persona name; null while it is switched off. */
     val agentName: String?,
 )

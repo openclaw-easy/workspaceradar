@@ -10,6 +10,19 @@ This file is the **current state**. What happened each day, and why, is in
 
 ## 0. Where it stands
 
+**2026-11-21: token log built on branch `token-log-2026-11`, not merged, not deployed, behind `TOKEN_LOG_ENABLED` (off)** (research
+item #21; spec `docs/superpowers/specs/2026-11-21-token-log-design.md`, rulings 800 to 838 in
+`docs/decisions/2026-11-21-token-log-rulings.md`, 827 to 836 the review fix wave, FEATURES §25). Google's `token` audit log under the held, verified
+`admin.reports.audit.readonly` (`request`, `revoke`, `authorize`, 30 days): **no new scope, no consent-screen change, no Google
+write**. Security's "App requests and recent access changes", after the app list: apps people asked for (people, requests, last day,
+client ID) and access given or removed. Not a finding, not in the briefing (ruling 813). "Still pulling data" is not built: Google
+writes API-call events only on some Enterprise and Education editions (ruling 802). People are counted, never kept; no scope kept.
+Migration V49 (expand-only; renumber with its test and E2E step 16 if another branch merges a V49 first). **No rollback SQL needed**
+(ruling 818). Data inventory, privacy policy and DPA updated and dated 2026-11-21 (re-date them if it ships later). Walked on the
+local harness (`docs/E2E.md` step 16, flag on and off). **Before the flag goes on:** merge after review, deploy with the flag off,
+then spec §8's live checks on the owner's tenant in the APIs Explorer, check 1 first (does `applicationName=token` answer on
+Business Starter); then `TOKEN_LOG_ENABLED=true` in the instance's `.env`.
+
 **2026-11-21: scheduled approved actions (should-have item 14) built on branch `scheduled-actions-2026-11`, merged to master 2026-11-21 (deploy follows), not
 deployed** (spec `docs/superpowers/specs/2026-11-21-scheduled-actions-design.md`, plan `docs/superpowers/plans/2026-11-21-scheduled-actions.md`,
 rulings 600 to 652 in `docs/decisions/2026-11-21-scheduled-actions-rulings.md`, feature register §20 "Scheduled approvals" and §3).

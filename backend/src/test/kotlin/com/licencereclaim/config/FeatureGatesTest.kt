@@ -57,6 +57,16 @@ class FeatureGatesTest {
         assertThat(gates.securityReadsPreview).isEmpty()
         assertThat(gates.grantEnabled(tenant("C-1"), GrantFeature.SECURITY_READ)).isFalse()
         assertThat(gates.driveSharing(tenant("C-1"))).isFalse()
+        assertThat(gates.tokenLog(tenant("C-1"))).describedAs("TOKEN_LOG_ENABLED unset").isFalse()
+    }
+
+    @Test
+    fun `the token log follows its own flag, whatever the others say (token log ruling 817)`() {
+        for (drive in listOf(false, true)) for (on in listOf(false, true)) {
+            val gates = FeatureGates(agent(true, true), false, "", driveSharingEnabled = drive, tokenLogEnabled = on)
+            assertThat(gates.tokenLog(tenant("C-any"))).describedAs("drive=$drive on=$on").isEqualTo(on)
+            assertThat(gates.driveSharing(tenant("C-any"))).isEqualTo(drive)
+        }
     }
 
     @Test

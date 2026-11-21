@@ -600,6 +600,7 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         val userKey = decode(parts[5])
         if (parts[7] == "admin") return adminLog(req, userKey, start)
         if (parts[7] == "drive") return driveLog(req, userKey, start)
+        if (parts[7] == "token") return tokenLog(req, userKey, start)
         val today = today()
         val events: List<Pair<StubUser, Map<String, Any?>>> = when (parts[7]) {
             "gemini_in_workspace_apps" -> {
@@ -704,6 +705,54 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         }
         return driveItems(req, events, start, now)
     }
+
+    /**
+     * Token log spec (2026-11-21) §7: the `token` log. The app asks one of the three names per request, domain-wide, never a list
+     * and never none, with the spec's mask exactly, no `endTime`, and a `startTime` 30 days back; anything else is unrecognised.
+     * Every event carries Google's `scope`, `scope_data`, `requester_email` (a request), `ipAddress` and `actor.profileId`.
+     */
+    private fun tokenLog(req: Req, userKey: String, start: Instant): Reply {
+        if (userKey != "all") unrecognised(req, "the token log is read for the domain")
+        if (req.query["endTime"] != null) unrecognised(req, "the token read sends no endTime")
+        if (req.query["fields"] != TOKEN_FIELDS) unrecognised(req, "the token read asks for exactly the spec's mask (§2), not ${req.query["fields"]}")
+        val now = clock.instant()
+        val real = Instant.now()
+        val oldest = minOf(now, real).minus(30, ChronoUnit.DAYS).minus(1, ChronoUnit.MINUTES)
+        val newest = maxOf(now, real).minus(29, ChronoUnit.DAYS)
+        if (start.isBefore(oldest) || start.isAfter(newest)) unrecognised(req, "startTime $start is not the token read's 30-day window")
+        val name = req.query["eventName"] ?: unrecognised(req, "the token log is read one event name at a time, never whole")
+        if (',' in name) throw Refused(400, errorBody(400, "Invalid request: filter.event_type doesn't follow \\w+ pattern", "invalid"))
+        if (name !in StubDomain.TOKEN_EVENT_NAMES) unrecognised(req, "the app reads no token event named $name")
+        if (state.tokenRefused) throw Refused(403, errorBody(403, "Not Authorized to access this resource/api", "forbidden"))
+        if (state.tokenUnknown && name == StubDomain.TOKEN_UNKNOWN_NAME) throw Refused(400, errorBody(400, "Invalid request: unknown event name", "invalid"))
+        val events = state.tokenEvents.filter { it.name == name } + if (state.tokenFlood && name == StubDomain.TOKEN_FLOOD_NAME) state.tokenFloodEvents else emptyList()
+        val inWindow = events.filter { !it.at.isBefore(start) && !it.at.isAfter(now) }.sortedByDescending { it.at }
+        val (rows, next) = page(req, inWindow, 1..1000)
+        return masked(req, mapOf("kind" to "admin#reports#activities", "etag" to "\"stub\"").let { if (rows.isEmpty()) it else it + ("items" to rows.map(::tokenItem)) }.withNext(next))
+    }
+
+    /** Google's shape (Token Audit activity events), with what the mask must drop and the parameters Radar never keeps. */
+    private fun tokenItem(e: StubTokenEvent): Map<String, Any?> = mapOf(
+        "kind" to "admin#reports#activity", "etag" to "\"stub\"",
+        "id" to mapOf("time" to GOOGLE_TIME.format(e.at), "uniqueQualifier" to e.qualifier, "applicationName" to "token", "customerId" to StubDomain.CUSTOMER_ID),
+        "actor" to mapOf("callerType" to "USER", "email" to e.actor, "profileId" to "stub-profile"),
+        "ipAddress" to "203.0.113.8",
+        "events" to listOf(mapOf(
+            "type" to "auth",
+            "name" to e.name,
+            "parameters" to buildList {
+                e.app?.let { add(mapOf("name" to "app_name", "value" to it)) }
+                e.client?.let { add(mapOf("name" to "client_id", "value" to it)) }
+                add(mapOf("name" to "client_type", "value" to "WEB"))
+                add(mapOf("name" to "scope", "multiValue" to listOf(StubDomain.TOKEN_CANARY_SCOPE, "https://www.googleapis.com/auth/calendar")))
+                add(mapOf("name" to "scope_data", "multiMessageValue" to listOf(mapOf("parameter" to listOf(mapOf("name" to "scope_name", "value" to StubDomain.TOKEN_CANARY_SCOPE))))))
+                if (e.name == "request") {
+                    add(mapOf("name" to "app_request_info", "value" to "APP_REQUEST_TYPE_INDIVIDUAL"))
+                    e.requester?.let { add(mapOf("name" to "requester_email", "value" to it)) }
+                }
+            },
+        )),
+    )
 
     private fun driveItems(req: Req, events: List<StubDriveEvent>, start: Instant, now: Instant): Reply {
         val inWindow = events.filter { !it.at.isBefore(start) && !it.at.isAfter(now) }.sortedByDescending { it.at }
@@ -954,6 +1003,9 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             method == "POST" && path == "/__stub/scenario/drive-flood" -> { state.driveFlood = true; state.label += ", Drive log sharing flood"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/drive-silent" -> { state.driveSilent = true; state.label += ", Drive log silent"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/drive-unknown-event" -> { state.driveUnknown = true; state.label += ", one Drive event name refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/token-refused" -> { state.tokenRefused = true; state.label += ", token log refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/token-flood" -> { state.tokenFlood = true; state.label += ", token log grants flood"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/token-unknown-event" -> { state.tokenUnknown = true; state.label += ", one token event name refused"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/reset" -> { state = StubDomain.State(); mapOf("scenario" to state.label) }
             else -> null
         }
@@ -984,6 +1036,8 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         /** As Google sent it live (2026-11-19): RFC 3339 with milliseconds. */
         val GOOGLE_TIME: java.time.format.DateTimeFormatter = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
         /** Drive sharing spec §2.2, verbatim: what both Drive requests must ask for, and nothing beyond. */
+        /** Token log spec §2, verbatim: what the token read must ask for, and nothing beyond. */
+        const val TOKEN_FIELDS = "nextPageToken,items(id(time,uniqueQualifier),actor(email,callerType),events(type,name,parameters(name,value)))"
         const val DRIVE_FIELDS = "nextPageToken,items(id(time,uniqueQualifier),actor(email,callerType),events(type,name,parameters(name,value,boolValue,multiValue)))"
         const val ADMIN = "admin.googleapis.com"
         const val LICENSING = "licensing.googleapis.com"

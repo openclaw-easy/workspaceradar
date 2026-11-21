@@ -79,6 +79,16 @@ nothing is saved in the console now; the feature ships off (`DRIVE_SHARING_ENABL
   dates are kept, never file names, identifiers or contents, and a few users' own Drive events are read to tell whether the edition
   logs them."
 
+**Token log, held for the next request (2026-11-21; the owner's decision of 2026-11-19 covers it).** Security's "App requests
+and recent access changes" reads the `token` audit log under the already verified `admin.reports.audit.readonly` (spec
+`docs/superpowers/specs/2026-11-21-token-log-design.md`). **No new scope, no consent-screen change**, so nothing is saved in the
+console now; the feature ships off (`TOKEN_LOG_ENABLED`). With the next scope request:
+
+- **`admin.reports.audit.readonly`**, add to the text above, after item (6): "(7) the `token` log's app access request, grant and
+  revoke events, each requested by name for the last 30 days, to show the administrator which apps users asked for and which apps
+  were given or removed access; only counts per app, the app's name and client ID and dates are kept, never who asked or the
+  permissions requested."
+
 **Third submission (settings audit, three read scopes): drafted 2026-11-20, not submitted.** See "Third submission" below:
 scopes, texts, console steps, the first preview run, rolling back and the film.
 

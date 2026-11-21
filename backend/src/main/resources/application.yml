@@ -147,6 +147,10 @@ licencereclaim:
   # Drive log, no row, no section, briefing part, chip or finding. Turned on by the owner after the spec §9 live checks.
   drive-sharing:
     enabled: ${DRIVE_SHARING_ENABLED:false}
+  # Token log (docs/superpowers/specs/2026-11-21-token-log-design.md §6). Off by default: no request to Google's token log, no row,
+  # no section. Turned on by the owner after the spec §8 live checks.
+  token-log:
+    enabled: ${TOKEN_LOG_ENABLED:false}
 
 # Funnel analytics: anonymous events sent from the server to Google Analytics 4 (Measurement
 # Protocol); no script, no cookie, nothing that identifies a visitor (analytics/Ga4FunnelAnalytics).

@@ -36,6 +36,7 @@ fun main() {
     val stubUrl = "http://127.0.0.1:$stubPort"
     val securityReads = securityReadsFlag()
     val driveSharing = driveSharingFlag()
+    val tokenLog = tokenLogFlag()
 
     requireRealBundle()
     requireGuardIsTheJvmResolver()
@@ -72,6 +73,9 @@ fun main() {
         // Drive sharing (spec 2026-11-21 §9): on here unless E2E_DRIVE_SHARING=false (the flag-off walk, docs/E2E.md step 15).
         // Off in production until the owner's live checks pass.
         "licencereclaim.drive-sharing.enabled=$driveSharing",
+        // Token log (spec 2026-11-21 token log §7): on here unless E2E_TOKEN_LOG=false (the flag-off walk, docs/E2E.md step 16).
+        // Off in production until the owner's live checks pass.
+        "licencereclaim.token-log.enabled=$tokenLog",
         "agent.name=Radar",
         "agent.from=radar@${StubDomain.DOMAIN}",
         // AgentProperties insists on https; links in captured mail are served with http by /__e2e/mail/{n}.html.
@@ -121,7 +125,7 @@ fun main() {
         postgres.stop()
     })
     writePid()
-    printBanner(baseUrl, stubUrl, securityReads, driveSharing)
+    printBanner(baseUrl, stubUrl, securityReads, driveSharing, tokenLog)
     check(context.isRunning) { "the application did not start" }
 }
 
@@ -190,7 +194,14 @@ private fun driveSharingFlag(): Boolean = when (val raw = System.getenv("E2E_DRI
     else -> error("E2E_DRIVE_SHARING must be true or false, not '$raw'")
 }
 
-private fun printBanner(baseUrl: String, stubUrl: String, securityReads: Boolean, driveSharing: Boolean) {
+/** `E2E_TOKEN_LOG`: unset or `true` turns the token log read on, `false` off; anything else refuses to start. */
+private fun tokenLogFlag(): Boolean = when (val raw = System.getenv("E2E_TOKEN_LOG")?.trim()?.lowercase()) {
+    null, "", "true" -> true
+    "false" -> false
+    else -> error("E2E_TOKEN_LOG must be true or false, not '$raw'")
+}
+
+private fun printBanner(baseUrl: String, stubUrl: String, securityReads: Boolean, driveSharing: Boolean, tokenLog: Boolean) {
     println(
         """
 
@@ -207,6 +218,7 @@ private fun printBanner(baseUrl: String, stubUrl: String, securityReads: Boolean
           Mail DNS:      FixtureDnsResolver (no real DNS); curl -X POST $stubUrl/__stub/scenario/dns-clean
           Security reads: ${if (securityReads) "on" else "off (E2E_SECURITY_READS=false)"}
           Drive sharing: ${if (driveSharing) "on" else "off (E2E_DRIVE_SHARING=false)"}
+          Token log:     ${if (tokenLog) "on" else "off (E2E_TOKEN_LOG=false)"}
           HTTP client:   ${ClientHttpRequestFactories.get(ClientHttpRequestFactorySettings.DEFAULTS).javaClass.name}
           Stop:          Ctrl-C, or scripts/e2e-server.sh stop
         ========================================================================================

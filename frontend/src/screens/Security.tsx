@@ -22,6 +22,7 @@ import AdminLogSection from "./AdminLogSection";
 import AdminRolesList from "./AdminRolesList";
 import AuthorizedAppsList from "./AuthorizedAppsList";
 import DriveSharingSection from "./DriveSharingSection";
+import TokenLogSection from "./TokenLogSection";
 import ForwardingSection from "./ForwardingSection";
 import GoogleFlaggedSection from "./GoogleFlaggedSection";
 import MailAuthCard from "./MailAuthCard";
@@ -54,6 +55,8 @@ export interface SecurityProps {
   securityReadsEnabled?: boolean;
   /** Drive sharing spec §7.2: "Files shared outside your domain". Off (the default), nothing is asked for and nothing is shown. */
   driveSharingEnabled?: boolean;
+  /** Token log spec §5: "App requests and recent access changes". Off (the default), nothing is asked for and nothing is shown. */
+  tokenLogEnabled?: boolean;
 }
 
 type Load = { kind: "loading" } | { kind: "ok"; value: HygieneDto } | { kind: "unauthenticated" } | { kind: "scanFailed" } | { kind: "error" };
@@ -76,7 +79,7 @@ const PAGE = 50;
 const PROMISE =
   "The app changes nothing in your Workspace without your explicit approval of that specific change, and every change it makes is logged with Google's response. Until you approve something, it only reads.";
 
-function Security({ jobId, scanStatus, securityReadsEnabled = false, driveSharingEnabled = false }: SecurityProps) {
+function Security({ jobId, scanStatus, securityReadsEnabled = false, driveSharingEnabled = false, tokenLogEnabled = false }: SecurityProps) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   // Spec 2026-11-20 §2.4: Ask Radar's links land here. `admin-changes` is AdminLogSection's own: its card waits on its own fetch.
   useHashScroll(["account-hygiene", "forwarding", "mail-authentication", "authorized-apps"], load.kind !== "loading");
@@ -122,6 +125,8 @@ function Security({ jobId, scanStatus, securityReadsEnabled = false, driveSharin
       {/* Separate reads with their own states (spec §3.3, §7): shown whatever the account report did. */}
       {load.kind === "ok" && load.value.mailDns && <MailAuthCard mailDns={load.value.mailDns} />}
       {load.kind === "ok" && load.value.apps && <AuthorizedAppsList apps={load.value.apps} />}
+      {/* Token log spec §5: right after the app list, keyed by the job; its own `#app-requests` scroll. */}
+      {tokenLogEnabled && <TokenLogSection key={`token-${jobId}`} jobId={jobId} scanStatus={scanStatus} />}
     </Box>
   );
 }

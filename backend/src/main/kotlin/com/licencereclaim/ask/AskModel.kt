@@ -25,6 +25,7 @@ enum class AskQuestion(val group: AskGroup, val starred: Boolean = false, val pa
     ADMINS_NO_2SV(AskGroup.SECURITY, starred = true),
     WHO_ADMINS(AskGroup.SECURITY),
     FORWARDING_OUTSIDE(AskGroup.SECURITY),
+    DRIVE_SHARED_OUTSIDE(AskGroup.SECURITY),
     ADMIN_CHANGES(AskGroup.ADMIN_CHANGES, starred = true),
     MAIL_ACCESS(AskGroup.ADMIN_CHANGES);
 
@@ -34,6 +35,12 @@ enum class AskQuestion(val group: AskGroup, val starred: Boolean = false, val pa
     companion object {
         /** The controller's parse: an id that is no question is a 404, never Spring's enum error (spec §3). */
         fun parse(id: String): AskQuestion? = entries.firstOrNull { it.name == id }
+
+        /**
+         * Drive sharing spec §7.2: the questions that do not exist for a tenant while their gate is off. Not offered as a chip or
+         * a related question, and the controller answers 404 for them, as for an unknown id.
+         */
+        fun hidden(driveSharing: Boolean): Set<AskQuestion> = if (driveSharing) emptySet() else setOf(DRIVE_SHARED_OUTSIDE)
 
         private val RELATED: Map<AskQuestion, List<AskQuestion>> by lazy {
             mapOf(
@@ -49,7 +56,8 @@ enum class AskQuestion(val group: AskGroup, val starred: Boolean = false, val pa
                 LAST_LOGIN_WRONG to listOf(SAVINGS_WHEN),
                 ADMINS_NO_2SV to listOf(WHO_ADMINS),
                 WHO_ADMINS to listOf(ADMINS_NO_2SV, ADMIN_CHANGES),
-                FORWARDING_OUTSIDE to listOf(MAIL_ACCESS),
+                FORWARDING_OUTSIDE to listOf(MAIL_ACCESS, DRIVE_SHARED_OUTSIDE),
+                DRIVE_SHARED_OUTSIDE to listOf(FORWARDING_OUTSIDE),
                 ADMIN_CHANGES to listOf(WHO_ADMINS, MAIL_ACCESS),
                 MAIL_ACCESS to listOf(FORWARDING_OUTSIDE, ADMIN_CHANGES),
             )

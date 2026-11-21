@@ -227,7 +227,7 @@ class AgentController(
                 // Drive sharing spec §6.4: the Drive lead beside the other parts, counts only, as the email says it.
                 driveLine = facts?.takeIf { BriefingPart.DRIVE_SHARING in it.parts() }?.let { BriefingTemplate.lead(BriefingPart.DRIVE_SHARING, it) },
                 ask = if (job != null) {
-                    AskQuestionDto.chips({ entitlement.isPaid(tenant) }) { log.warn("home: the paid check for Ask Radar's chips failed, tenant {}: {}", tenant.id, it.javaClass.simpleName) }
+                    AskQuestionDto.chips({ entitlement.isPaid(tenant) }, com.licencereclaim.ask.AskQuestion.hidden(gates.driveSharing(tenant))) { log.warn("home: the paid check for Ask Radar's chips failed, tenant {}: {}", tenant.id, it.javaClass.simpleName) }
                 } else emptyList(),
             ),
         )

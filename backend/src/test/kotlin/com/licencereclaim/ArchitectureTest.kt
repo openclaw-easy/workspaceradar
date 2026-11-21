@@ -372,7 +372,7 @@ class ArchitectureTest {
         /** `StorageText` divides megabytes by a literal for its one decimal: storage, not money (ruling 335). */
         val FLOAT_ALLOWED_ASK_FILES = setOf("StorageText.kt")
         val ASK_RECEIVER_CALL = Regex(
-            """\b(jobs|results|findings|proposals|seats|savings|contexts|editionFit|aiSeats|addOnWatch|addOns|licences|leavers|hygiene|forwarding|adminLogs|entitlement)\.(\w+)\(""",
+            """\b(jobs|results|findings|proposals|seats|savings|contexts|editionFit|aiSeats|addOnWatch|addOns|licences|leavers|hygiene|forwarding|adminLogs|entitlement|gates|securityReads|driveSharing)\.(\w+)\(""",
         )
         /** Every type `AskService` is built from (ruling 344): one more injected type, of any name, fails until it is added here. */
         val ASK_SERVICE_TYPES = listOf(
@@ -397,6 +397,8 @@ class ArchitectureTest {
             // Settings audit, ruling 510: the security-reads gate and the roles part of the stored reads, for WHO_ADMINS only.
             "com.licencereclaim.config.FeatureGates",
             "com.licencereclaim.persistence.SecurityReadRepository",
+            // Drive sharing spec §6.5: the Drive gate and Security's own Drive rows, for DRIVE_SHARED_OUTSIDE only.
+            "com.licencereclaim.persistence.DriveSharingRepository",
             "java.time.Clock",
         )
         /** Every repository and reader method `AskService` may call: reads, each one (spec §3). */
@@ -419,6 +421,7 @@ class ArchitectureTest {
             "adminLogs.scan", "adminLogs.briefing", "adminLogs.newOn", "adminLogs.view",
             "entitlement.isPaid",
             "gates.securityReads", "securityReads.roles",
+            "gates.driveSharing", "driveSharing.scan", "driveSharing.owners",
         )
         val PURE_INSIGHT_FILES = setOf(
             "AtRiskProjector.kt", "BriefFactsBuilder.kt", "BriefModel.kt", "BriefPrompt.kt",

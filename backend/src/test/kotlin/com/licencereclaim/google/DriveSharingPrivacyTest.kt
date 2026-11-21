@@ -82,6 +82,8 @@ class DriveSharingPrivacyTest : ApiTestBase() {
     @Autowired lateinit var customerReportStage: CustomerReportStage
     @Autowired lateinit var recompute: SavingsRecomputeService
     @Autowired lateinit var securityReadStage: SecurityReadStage
+    @Autowired lateinit var findingRepo: com.licencereclaim.persistence.FindingRepository
+    @Autowired lateinit var proposalRepo: com.licencereclaim.persistence.ProposalRepository
 
     private lateinit var server: MockWebServer
     private val asked = CopyOnWriteArrayList<RecordedRequest>()
@@ -235,6 +237,23 @@ class DriveSharingPrivacyTest : ApiTestBase() {
         } while (objectMapper.readTree(body)["rows"].size() == 200)
         assertThat(responses.joinToString()).contains("activities.list drive publish_change", "radarFile", "***@partner-outside.example")
         responses += mockMvc.get("/api/v1/scans/${job.id}") { signedIn(tenant.id) }.andReturn().response.contentAsString
+
+        // Security's endpoint with the gate on (Batch B carry, Task 5), and Ask Radar's answer from the same rows.
+        val controller = com.licencereclaim.api.DriveSharingController(tenants, jobs, repo, seats, results, findingRepo, proposalRepo, FeatureGates(agentProps, driveSharingEnabled = true))
+        val request = org.springframework.mock.web.MockHttpServletRequest().apply {
+            setSession(org.springframework.mock.web.MockHttpSession().also { sess -> com.licencereclaim.signedInAttributes(tenant.id).forEach(sess::setAttribute) })
+        }
+        val endpoint = controller.driveSharing(job.id, request)
+        assertThat(endpoint.body!!.state).isEqualTo(com.licencereclaim.drive.DriveSharingState.PARTIAL)
+        assertThat(endpoint.body!!.rows).isNotEmpty()
+        responses += objectMapper.writeValueAsString(endpoint.body)
+        val askScan = com.licencereclaim.ask.AskScan(
+            job.id, job.startedAt!!, java.time.LocalDate.now(), 0, false, 90, java.time.ZoneOffset.UTC, java.time.LocalDate.now(),
+            com.licencereclaim.money.Currency.EUR, com.licencereclaim.savings.PlanType.UNKNOWN, null, "drive-privacy.test", "Radar", false,
+        )
+        responses += objectMapper.writeValueAsString(com.licencereclaim.ask.SecurityAnswers.driveSharedOutside(
+            askScan, com.licencereclaim.ask.DriveInputs(scan, rows, seats.emails(tenant.id), results.skuNames(tenant.id, job.id), null),
+        ))
 
         // The agent's side (Batch B carry): the briefing facts and their email, and the finding and review built from the rows.
         val on = FeatureGates(agentProps, driveSharingEnabled = true)

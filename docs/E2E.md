@@ -664,13 +664,15 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      `maxResults=1000`, `startTime` 30 days before the scan, the spec's mask, no `endTime`. The app's log has one `token log for scan`
      line with names, states, pages and event counts (`request=READ/1p/4`, `revoke=READ/1p/2`, `authorize=READ/1p/4`), `apps=5
      unattributed=1`, and no address, app name or client ID.
+   - The section's first line under the intro: "From {window start} to {today}, the day of this scan." (ruling 833).
    - Security, "App requests and recent access changes", right after "Apps with access to your users' data". "Apps people asked for":
-     Miro (`Client ID: 444-miro.apps.googleusercontent.com`), "2 people (3 requests)", last asked 1 day back; Notion (no client ID),
+     Miro (`Client ID: 444-miro.apps.googleusercontent.com`), "2 people (3 requests)" under "How many asked", last asked 1 day back; Notion (no client ID),
      "1 person", 6 days back. Nothing for "Old App" (40 days back, outside the window). Under it, "Radar cannot see whether a request was
      answered. … look under Apps pending review."
    - "Access given or removed", most recent first: Calendly, "1 person, last on {5 days back}" and "On {2 days back}"; Zoom for Google
      Workspace, "2 people, last on {3 days back}"; Slack, removed "On {7 days back}" (the admin removed it: no people count, ruling
-     810). Under it, "This shows changes, not which apps are in use …" and "1 more event in the log named no app."
+     810). Under the table, "Google's token log also has 1 change of access that named no app." (carol@'s grant with no app, ruling
+     830), then "This shows changes, not which apps are in use …". Neither part says "Nobody …".
    - `POST /__stub/scenario/next`, force a rescan: Miro appears first under "Access given or removed", "1 person, last on {today}".
    - **Each scenario**, then force a rescan, read Security, then `POST /__stub/scenario/reset`:
      - `token-refused`: one token request (`request`, 403) and none after it; "Google did not return its token log for your domain

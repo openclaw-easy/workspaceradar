@@ -1139,6 +1139,219 @@ class HttpGoogleWorkspaceClient(
         }
     }
 
+    // ---- the Drive log (drive sharing spec 2026-11-21 §2) ----
+
+    /**
+     * Spec §2.1-§2.2, rulings 652-655: the eight names in order, one request each, from [start] with no `endTime`. At most
+     * [DriveSharingRead.MAX_PAGES_PER_NAME] pages a name and [DriveSharingRead.MAX_PAGES] a read, and no request (retries
+     * included) is started once [budget] is spent; a name cut short is PARTIAL, a name never started UNREAD (`PAGE_CAP`,
+     * `TIME_BUDGET`). A 401, or a 403 naming the scope, is `PERMISSION_DENIED` and every later name is unread without a request.
+     * Any other 403, or a 400/404, on the first name's first page is the whole read refused: only Google's status and reason code
+     * are kept. A 400/404 on a later name's first page is that name NOT_READABLE. The first name to spend its retries makes every
+     * later one unread (`TRANSIENT_ERROR`). Every recorded body is rebuilt first ([DriveSharingEvidence]); no Google body reaches
+     * an exception message or a log line. Then the coverage probe (§3.4), inside the same budget.
+     */
+    override fun getDriveSharingEvents(
+        start: Instant, budget: Duration, probeEmails: (Set<String>) -> List<String>, ownDomains: Set<String>,
+    ): DriveSharingListing {
+        val deadline = now().plus(budget)
+        val startTime = start.truncatedTo(ChronoUnit.SECONDS).toString()
+        val own = ownDomains.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        // The call's one map from `doc_id` to its ordinal: ids live here, for this call, and nowhere else (spec §4.1).
+        val refs = HashMap<String, String>()
+        val events = mutableListOf<DriveEvent>()
+        val read = linkedMapOf<String, DriveNameRead>()
+        val reasons = linkedMapOf<String, String>()
+        val pagesByName = linkedMapOf<String, Int>()
+        var stop: String? = null
+        var refused: String? = null
+        var totalPages = 0
+        for ((index, name) in DriveLogEvents.NAMES.withIndex()) {
+            val stopped = stop
+            if (stopped != null) {
+                read[name] = DriveNameRead.UNREAD
+                reasons[name] = stopped
+                continue
+            }
+            val outcome = readDriveName(name, startTime, deadline, refs, own, first = index == 0, pagesLeft = DriveSharingRead.MAX_PAGES - totalPages)
+            if (outcome.refused != null) {
+                refused = outcome.refused
+                DriveLogEvents.NAMES.forEach { read[it] = DriveNameRead.UNREAD; reasons[it] = DriveSharingRead.REFUSED }
+                events.clear()
+                break
+            }
+            events += outcome.events
+            totalPages += outcome.pages
+            pagesByName[name] = outcome.pages
+            read[name] = outcome.read
+            outcome.reason?.let { reasons[name] = it }
+            stop = outcome.stop
+        }
+        val probes = if (refused != null || (stop != null && stop in NO_PROBE_AFTER) || read.values.none { it == DriveNameRead.READ || it == DriveNameRead.PARTIAL }) {
+            emptyMap()
+        } else {
+            probe(events, probeEmails, startTime, deadline)
+        }
+        return DriveSharingListing(events.toList(), read, reasons, refused, probes, pagesByName)
+    }
+
+    private data class DriveNameOutcome(
+        val read: DriveNameRead, val reason: String?, val events: List<DriveEvent>, val pages: Int, val stop: String? = null, val refused: String? = null,
+    )
+
+    private class DriveBudgetSpent : RuntimeException("the Drive read's time budget is spent")
+
+    private sealed interface DrivePage {
+        data class Body(val body: String) : DrivePage
+        data class Failed(val status: Int, val reasons: List<String>) : DrivePage
+    }
+
+    private fun spent(deadline: Instant): Boolean = !now().isBefore(deadline)
+
+    private fun readDriveName(
+        name: String, startTime: String, deadline: Instant, refs: MutableMap<String, String>, own: Set<String>, first: Boolean, pagesLeft: Int,
+    ): DriveNameOutcome {
+        val endpoint = "activities.list drive $name"
+        val out = mutableListOf<DriveEvent>()
+        val tokens = HashSet<String>()
+        var pageToken: String? = null
+        var pages = 0
+        /** Cut short: what was read counts (PARTIAL), or nothing was (UNREAD). */
+        fun cut(reason: String, stop: String? = null) =
+            DriveNameOutcome(if (pages > 0) DriveNameRead.PARTIAL else DriveNameRead.UNREAD, reason, out, pages, stop)
+        val kept: (JsonNode) -> Boolean = { node ->
+            val e = DriveSharingEvidence.eventOf(node, name, "", Instant.EPOCH, null, null, null)
+            com.licencereclaim.drive.DriveClassifier.classify(e, own) != null && countedOwner(e, own)
+        }
+        while (true) {
+            if (pages >= DriveSharingRead.MAX_PAGES_PER_NAME) return cut(DriveSharingRead.NAME_PAGE_CAP)
+            if (pages >= pagesLeft) return cut(DriveSharingRead.PAGE_CAP, DriveSharingRead.PAGE_CAP)
+            if (spent(deadline)) return cut(DriveSharingRead.TIME_BUDGET, DriveSharingRead.TIME_BUDGET)
+            val url = buildString {
+                append("$adminBaseUrl/admin/reports/v1/activity/users/all/applications/drive")
+                append("?eventName=${queryValue(name)}&startTime=${queryValue(startTime)}&maxResults=${DriveSharingRead.PAGE_SIZE}")
+                append("&fields=${queryValue(DriveSharingRead.FIELDS)}")
+                if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
+            }
+            val requestParams = requestParamsOf(
+                "eventName" to name, "startTime" to startTime, "maxResults" to DriveSharingRead.PAGE_SIZE, "pageToken" to pageToken,
+            )
+            val page = try {
+                fetchDrivePage(endpoint, requestParams, url, deadline) { DriveSharingEvidence.rebuild(it, name, refs, own, kept) }
+            } catch (e: DriveBudgetSpent) {
+                return cut(DriveSharingRead.TIME_BUDGET, DriveSharingRead.TIME_BUDGET)
+            } catch (e: RetryableGoogleException) {
+                val reason = if (spent(deadline)) DriveSharingRead.TIME_BUDGET else DriveSharingRead.TRANSIENT_ERROR
+                return cut(reason, reason)
+            } catch (e: PermanentGoogleException) {
+                return cut(DriveSharingRead.UNREADABLE_RESPONSE)
+            }
+            when (page) {
+                is DrivePage.Failed -> {
+                    val scope = page.status == 401 || (page.status == 403 && page.reasons.any { it in SCOPE_REASONS })
+                    return when {
+                        scope -> cut(DriveSharingRead.PERMISSION_DENIED, DriveSharingRead.PERMISSION_DENIED)
+                        first && pages == 0 && page.status in REFUSING_STATUSES ->
+                            DriveNameOutcome(DriveNameRead.UNREAD, DriveSharingRead.REFUSED, emptyList(), 0,
+                                refused = "HTTP_${page.status}" + (page.reasons.firstOrNull()?.let { ":$it" } ?: ""))
+                        // Ruling 688: a later refusal is the read refused from there on, as the admin log's 403 is.
+                        page.status == 403 -> cut(DriveSharingRead.PERMISSION_DENIED, DriveSharingRead.PERMISSION_DENIED)
+                        pages == 0 && page.status in NOT_READABLE_STATUSES -> DriveNameOutcome(DriveNameRead.NOT_READABLE, "HTTP_${page.status}", out, 0)
+                        else -> cut("HTTP_${page.status}")
+                    }
+                }
+                is DrivePage.Body -> {
+                    val root = runCatching { json.readTree(page.body) }.getOrNull()?.takeIf { it.isObject }
+                        ?: return cut(DriveSharingRead.UNREADABLE_RESPONSE)
+                    val parsed = runCatching { DriveSharingEvidence.events(root, name, refs) }.getOrNull()
+                        ?: return cut(DriveSharingRead.UNREADABLE_RESPONSE)
+                    out += parsed
+                    pages++
+                    val next = root["nextPageToken"].textOrNull() ?: return DriveNameOutcome(DriveNameRead.READ, null, out, pages)
+                    if (!tokens.add(next)) return cut(DriveSharingRead.UNREADABLE_RESPONSE)
+                    pageToken = next
+                }
+            }
+        }
+    }
+
+    /** Spec §2.3: an event on a file owned outside the tenant's own domains is someone else's, never counted nor kept. */
+    private fun countedOwner(e: DriveEvent, own: Set<String>): Boolean {
+        if (e.ownerIsSharedDrive || e.owner == null || e.name == DriveLogEvents.MEMBERSHIP) return true
+        val domain = AdminLogParameters.domainOf(e.owner) ?: return true
+        return domain in own
+    }
+
+    /**
+     * Spec §3.4: one page of each chosen seat's own Drive events (`users/{email}`, at most [DriveSharingRead.PROBE_RESULTS]),
+     * inside the read's budget, at most [DriveSharingRead.MAX_PROBES]. Only the event times and whether the file was the seat's
+     * own are recorded. A 401/403 or a spent retry budget makes every later probe unread without a request.
+     */
+    private fun probe(events: List<DriveEvent>, probeEmails: (Set<String>) -> List<String>, startTime: String, deadline: Instant): Map<String, ProbeResult> {
+        val owners = events.filter { !it.ownerIsSharedDrive }.mapNotNull { it.owner }.toSet()
+        val asked = probeEmails(owners).map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
+        val out = linkedMapOf<String, ProbeResult>()
+        var stop: String? = null
+        for ((i, email) in asked.withIndex()) {
+            val stopped = stop
+            out[email] = when {
+                i >= DriveSharingRead.MAX_PROBES -> ProbeResult.unread(DriveSharingRead.PROBE_CAP)
+                stopped != null -> ProbeResult.unread(stopped)
+                spent(deadline) -> ProbeResult.unread(DriveSharingRead.TIME_BUDGET).also { stop = DriveSharingRead.TIME_BUDGET }
+                else -> {
+                    val url = buildString {
+                        append("$adminBaseUrl/admin/reports/v1/activity/users/${UriUtils.encodePathSegment(email, Charsets.UTF_8)}/applications/drive")
+                        append("?startTime=${queryValue(startTime)}&maxResults=${DriveSharingRead.PROBE_RESULTS}&fields=${queryValue(DriveSharingRead.FIELDS)}")
+                    }
+                    val requestParams = requestParamsOf("userKey" to email, "startTime" to startTime, "maxResults" to DriveSharingRead.PROBE_RESULTS)
+                    try {
+                        when (val page = fetchDrivePage("activities.list drive probe", requestParams, url, deadline) { DriveSharingEvidence.rebuildProbe(it, email) }) {
+                            is DrivePage.Body -> {
+                                val root = runCatching { json.readTree(page.body) }.getOrNull()?.takeIf { it.isObject }
+                                if (root == null) ProbeResult.unread(DriveSharingRead.UNREADABLE_RESPONSE)
+                                else ProbeResult(true, DriveSharingEvidence.ownFileSeen(root, email), null)
+                            }
+                            is DrivePage.Failed -> {
+                                if (page.status == 401 || page.status == 403) stop = DriveSharingRead.PERMISSION_DENIED
+                                ProbeResult.unread(if (page.status == 401 || page.status == 403) DriveSharingRead.PERMISSION_DENIED else "HTTP_${page.status}")
+                            }
+                        }
+                    } catch (e: DriveBudgetSpent) {
+                        stop = DriveSharingRead.TIME_BUDGET
+                        ProbeResult.unread(DriveSharingRead.TIME_BUDGET)
+                    } catch (e: RetryableGoogleException) {
+                        stop = if (spent(deadline)) DriveSharingRead.TIME_BUDGET else DriveSharingRead.TRANSIENT_ERROR
+                        ProbeResult.unread(stop!!)
+                    } catch (e: PermanentGoogleException) {
+                        ProbeResult.unread(DriveSharingRead.UNREADABLE_RESPONSE)
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    /**
+     * One Drive page, retried as every optional read is, but inside the read's budget: no attempt starts past [deadline], and no
+     * wait runs past it. A 2xx body is recorded as [forRecord] rebuilds it; any other status as [DriveSharingEvidence.errorBody]
+     * keeps it (code, status and reasons only), so no echoed field reaches the evidence.
+     */
+    private fun fetchDrivePage(endpoint: String, requestParams: Map<String, Any?>, url: String, deadline: Instant, forRecord: (String) -> String): DrivePage =
+        GoogleRetry.withBackoff(
+            maxAttempts, baseBackoffMs, maxBackoffMs, maxRetryAfterMs,
+            totalWaitBudgetMs = Duration.between(now(), deadline).toMillis().coerceAtLeast(0),
+        ) {
+            if (spent(deadline)) throw DriveBudgetSpent()
+            val raw = performGet(url)
+            val ok = raw.status in 200..299
+            recordRaw("reports", endpoint, requestParams, raw.copy(body = if (ok) forRecord(raw.body) else DriveSharingEvidence.errorBody(raw.body)))
+            when {
+                ok -> DrivePage.Body(raw.body)
+                isRetryable(raw) -> throw RetryableGoogleException("Google reports.$endpoint returned ${raw.status}", retryAfterMs = raw.retryAfterMs)
+                else -> DrivePage.Failed(raw.status, DriveSharingEvidence.errorReasons(raw.body))
+            }
+        }
+
     // ---- HTTP + retry plumbing ----
 
     private fun fetch(api: String, endpoint: String, requestParams: Map<String, Any?>, url: String): String =
@@ -1518,5 +1731,12 @@ class HttpGoogleWorkspaceClient(
         const val SERVICE_DISABLED = "SERVICE_DISABLED"
         const val SCOPE_INSUFFICIENT = "SCOPE_INSUFFICIENT"
         private const val MY_CUSTOMER = "my_customer"
+        /** Spec §2.2: Google's word that the token lacks the scope, not a refusal of the domain. */
+        private val SCOPE_REASONS = setOf("insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT")
+        /** Spec §2.2: on the first name's first page, the read refused as a whole. */
+        private val REFUSING_STATUSES = setOf(400, 403, 404)
+        private val NOT_READABLE_STATUSES = setOf(400, 404)
+        /** After these the coverage probe is not asked: the scope is gone, Google is failing, or the time is spent. */
+        private val NO_PROBE_AFTER = setOf(DriveSharingRead.PERMISSION_DENIED, DriveSharingRead.TRANSIENT_ERROR, DriveSharingRead.TIME_BUDGET)
     }
 }

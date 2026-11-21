@@ -120,4 +120,25 @@ class RecordingGoogleWorkspaceClientTest(
         assertThat(listing.events).containsExactly(event)
         assertThat(evidence.all(tenant.id, job.id).filter { it.endpoint == "activities.list admin" }).hasSize(1)
     }
+
+    @Test
+    fun `the Drive read is recorded as codes and counts, never an event's addresses, file or owner`() {
+        val tenant = tenants.create("C-ev-drive", "ev-drive.test")
+        val job = jobs.create(tenant.id, 90)
+        val event = DriveEvent(
+            "k", DriveLogEvents.USER_ACCESS, Instant.parse("2026-11-20T10:00:00Z"), "bob@ev-drive.test", "USER", "f1", "document",
+            "bob@ev-drive.test", false, mapOf("target_user" to "secret.person@partner.example"),
+        )
+        val fake = object : GoogleWorkspaceClient by FixtureDomain.client {
+            override fun getDriveSharingEvents(start: Instant, budget: java.time.Duration, probeEmails: (Set<String>) -> List<String>, ownDomains: Set<String>) =
+                DriveSharingListing(listOf(event), DriveLogEvents.NAMES.associateWith { DriveNameRead.READ }, emptyMap(), null,
+                    mapOf("probe.person@ev-drive.test" to ProbeResult(true, true, null)))
+        }
+        val listing = RecordingGoogleWorkspaceClient(fake, evidence, tenant.id, job.id, objectMapper)
+            .getDriveSharingEvents(Instant.parse("2026-10-21T00:00:00Z"), DriveSharingRead.BUDGET, { emptyList() }, setOf("ev-drive.test"))
+        assertThat(listing.events).containsExactly(event)
+        val row = evidence.all(tenant.id, job.id).single()
+        assertThat(row.endpoint).isEqualTo("activities.list drive")
+        assertThat(row.responseBody).contains("change_user_access").doesNotContain("secret.person", "partner.example", "bob@", "probe.person", "f1")
+    }
 }

@@ -139,6 +139,38 @@ class ArchitectureTest {
         assertThat(offenders).describedAs("restricted OAuth scope").isEmpty()
     }
 
+    /**
+     * Drive sharing spec §7.3, ruling 677: the Drive log is read through the Reports API under the held audit scope only. No source
+     * names a Drive API host or a Drive scope, and no scope Radar asks for is one: Rule 1 as a build failure, not a review comment.
+     */
+    @Test
+    fun `no source names a Drive API host or a Drive scope`() {
+        val offenders = mainSources.filter { DRIVE_API.containsMatchIn(it.readText()) }
+        assertThat(offenders.map { it.path }).describedAs("a Drive API host or scope").isEmpty()
+        val asked = com.licencereclaim.auth.OAuthScopes.WITH_ACTIONS + com.licencereclaim.auth.OAuthScopes.SECURITY_READ +
+            com.licencereclaim.auth.OAuthScopes.OPTIONAL + com.licencereclaim.auth.GrantFeature.entries.flatMap { it.scopes }
+        assertThat(asked).describedAs("guard the guard: the scopes were found").isNotEmpty()
+        assertThat(asked.filter { DRIVE_API.containsMatchIn(it) || "/auth/drive" in it }).describedAs("a Drive scope Radar asks for").isEmpty()
+    }
+
+    @Test
+    fun `the Drive guard catches every shape it is there for, and not the audit log's own path`() {
+        listOf(
+            "https://www.googleapis.com/drive/v3/files", "https://drive.googleapis.com/drive/v3/files?q=x",
+            "https://www.googleapis.com/auth/drive", "https://www.googleapis.com/auth/drive.readonly",
+            "https://www.googleapis.com/auth/drive.metadata", "https://www.googleapis.com/auth/drive.metadata.readonly",
+        ).forEach { assertThat(DRIVE_API.containsMatchIn(it)).describedAs(it).isTrue() }
+        val dir = kotlin.io.path.createTempDirectory("drive-guard").toFile()
+        try {
+            val offender = File(dir, "Rogue.kt").apply { writeText("val u = \"https://drive.googleapis.com/drive/v3/files\"") }
+            assertThat(DRIVE_API.containsMatchIn(offender.readText())).isTrue()
+        } finally {
+            dir.deleteRecursively()
+        }
+        assertThat(DRIVE_API.containsMatchIn("\$adminBaseUrl/admin/reports/v1/activity/users/all/applications/drive")).isFalse()
+        assertThat(DRIVE_API.containsMatchIn("drive:timestamp_last_active_usage")).isFalse()
+    }
+
     @Test
     fun `no money type uses floating point`() {
         val offenders = mainSources.filter { file ->
@@ -314,12 +346,14 @@ class ArchitectureTest {
         assertThat(flagRead.containsMatchIn(gates.single().readText())).describedAs("the rule matches the gate's own read").isTrue()
         val offenders = mainSources.filter { it.name != "FeatureGates.kt" }.filter { f ->
             val text = f.readText()
-            flagRead.containsMatchIn(text) || "security-reads." in text
+            flagRead.containsMatchIn(text) || "security-reads." in text || "drive-sharing." in text
         }
         assertThat(offenders.map { it.path }).describedAs("a gated flag read outside FeatureGates").isEmpty()
     }
 
     private companion object {
+        /** Ruling 677: a Drive API host, or a Drive scope (`drive`, `drive.readonly`, `drive.metadata`, `drive.metadata.readonly`, ...). */
+        val DRIVE_API = Regex("""googleapis\.com/drive\b|drive\.googleapis\.com|/auth/drive\b""")
         /** The clock type itself, not a name that merely contains it (`RoutineClock` is a pure class). */
         val CLOCK_TYPE = Regex("""\bClock\b|java\.time\.Clock""")
         val PURE_AGENT_FILES = setOf(

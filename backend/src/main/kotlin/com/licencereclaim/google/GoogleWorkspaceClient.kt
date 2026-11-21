@@ -110,4 +110,15 @@ interface GoogleWorkspaceClient {
 
     /** Settings audit spec §2: the admin roles and who holds them. Optional: never throws; unread is unknown. */
     fun getRoles(): RoleListing = RoleListing.unavailable("NOT_SUPPORTED")
+
+    /**
+     * Drive sharing spec (2026-11-21) §2.1-§2.2: the eight names of [DriveLogEvents], each read on its own from [start] up to now,
+     * the whole read stopped after [budget] (no request started past it). Then the coverage probe (§3.4): [probeEmails] is given
+     * the owner addresses the main read saw (lower-cased, shared drive items left out) and answers which seats to ask about; at
+     * most [DriveSharingRead.MAX_PROBES] are. [ownDomains]: the tenant's own domains, for what the evidence keeps verbatim (§4.3).
+     * Optional: never throws for Google's answers, and a client that cannot read it says every name is unread.
+     */
+    fun getDriveSharingEvents(
+        start: Instant, budget: Duration, probeEmails: (Set<String>) -> List<String>, ownDomains: Set<String>,
+    ): DriveSharingListing = DriveSharingListing.unavailable(DriveSharingRead.NOT_SUPPORTED)
 }

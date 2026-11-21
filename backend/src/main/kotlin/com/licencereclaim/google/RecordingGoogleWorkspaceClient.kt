@@ -103,6 +103,24 @@ class RecordingGoogleWorkspaceClient(
     override fun getRoles(): RoleListing =
         delegate.getRoles().also { record("directory", "roles.list roleAssignments.list", emptyMap<String, Any>(), it) }
 
+    /**
+     * Drive sharing spec §4.1: the parsed view's codes and counts only, never an event. Without this the interface default would
+     * answer for every fake-driven scan.
+     */
+    override fun getDriveSharingEvents(
+        start: Instant, budget: java.time.Duration, probeEmails: (Set<String>) -> List<String>, ownDomains: Set<String>,
+    ): DriveSharingListing =
+        delegate.getDriveSharingEvents(start, budget, probeEmails, ownDomains).also { l ->
+            record(
+                "reports", "activities.list drive", mapOf("startTime" to start.toString(), "names" to DriveLogEvents.NAMES),
+                mapOf(
+                    "readByName" to l.readByName.mapValues { it.value.name }, "reasonByName" to l.reasonByName, "refused" to l.refused,
+                    "eventsByName" to l.events.groupingBy { it.name }.eachCount(), "probes" to l.coverageEvents.size,
+                    "probesWithOwnFile" to l.coverageEvents.values.count { it.ownFileSeen },
+                ),
+            )
+        }
+
     override fun usageAvailability(date: LocalDate, parameters: List<String>): UsageAvailability =
         delegate.usageAvailability(date, parameters)
             .also {

@@ -10,9 +10,9 @@ files, this document is out of date until you update it. A privacy policy built 
 inventory makes claims that are no longer true, which is Rule 9 applied to legal text.
 
 *Derived from `backend/src/main/resources/db/migration/` (V1–V50) and the classes named below;
-re-checked 2026-11-21 for the token log on branch `token-log-2026-11`, not merged, not deployed, off (`TOKEN_LOG_ENABLED`; V49: `token_log_scan`,
+re-checked 2026-11-21 for the token log merged and deployed 2026-11-21, off (`TOKEN_LOG_ENABLED`; V49: `token_log_scan`,
 `token_log_app`; the `token` audit log under the held `admin.reports.audit.readonly`, no new scope; per app only, no address kept);
-re-checked 2026-11-21 for the daily admin-log read on branch `admin-poll-2026-11`, not merged, not deployed, off (`ADMIN_LOG_POLL_ENABLED`;
+re-checked 2026-11-21 for the daily admin-log read merged and deployed 2026-11-21, off (`ADMIN_LOG_POLL_ENABLED`;
 V50: `admin_log_poll`, `admin_log_event.alerted_on`, the `ADMIN_ALERT` routine; the same `admin` and `login` names under the held
 `admin.reports.audit.readonly` over a short window, no new scope and no new personal data category);
 re-checked 2026-11-21 for Drive sharing on branch `drive-sharing-2026-11`, not deployed, off (`DRIVE_SHARING_ENABLED`; V48: `drive_sharing_scan`,

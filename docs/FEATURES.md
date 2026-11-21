@@ -537,7 +537,7 @@ outside people as domains only; `DriveSharingPrivacyTest` and the harness's `dri
 not the current state. Walked on the local harness as `docs/E2E.md` step 15; the owner's live checks (spec §9, check 1 the gate:
 does Business Starter get the log) come before the flag goes on.
 
-### 25. App requests and recent access changes — built 2026-11-21 on `token-log-2026-11`, not merged, not deployed, off
+### 25. App requests and recent access changes — built 2026-11-21, merged and deployed 2026-11-21, off
 
 Behind `TOKEN_LOG_ENABLED` (default off) ([spec](superpowers/specs/2026-11-21-token-log-design.md), rulings 800 to 838 in
 `docs/decisions/2026-11-21-token-log-rulings.md`; research item #21). **No new scope:** each scan reads Google's `token` audit log
@@ -549,7 +549,7 @@ Google writes API-call events only for some Enterprise and Education editions, s
 (ruling 802). People are counted, never kept: addresses become per-read ordinals inside the client, and no scope is kept
 (`tokenSecretStored` in the harness). Each part says "Nobody …" only when its own names were read in full. Walked on the local
 harness as `docs/E2E.md` step 16; the owner's live checks (spec §8) come before the flag goes on.
-### 26. Daily admin-log read and same-day security alerts — built 2026-11-21 on `admin-poll-2026-11`, not merged, not deployed, off
+### 26. Daily admin-log read and same-day security alerts — built 2026-11-21, merged and deployed 2026-11-21, off
 
 Behind `ADMIN_LOG_POLL_ENABLED` (default off) ([spec](superpowers/specs/2026-11-21-admin-log-poll-design.md), rulings 850 to 878 in
 `docs/decisions/2026-11-21-admin-log-poll-rulings.md`; research item #24). **No new scope, no Google write:** once a tenant-local day

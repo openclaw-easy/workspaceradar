@@ -15,7 +15,7 @@ export function transferTitle(email: string): string {
 }
 
 export const TRANSFER_WHAT_MOVES =
-  "Google moves every file this person owns in My Drive, private and shared, to the colleague you choose. They arrive in a new folder in the colleague's My Drive and keep their sharing.";
+  "Google moves every file this person owns in My Drive, private and shared, to the colleague you choose. They arrive in a new folder in the colleague's My Drive.";
 
 export const TRANSFER_NOT_UNDONE = "This cannot be undone. Radar cannot move the files back.";
 
@@ -43,9 +43,25 @@ export const TRANSFER_NO_RECIPIENTS = "No active account to give the files to wa
 
 export const TRANSFER_LOAD_FAILED = "The transfer options didn't load. Close and try again.";
 
-/** Ruling 1071: on a release of a seat whose transfer is not over. */
+/** Ruling 1093: on a release of a seat whose transfer is not over, before it is approved. */
 export const RELEASE_WAIT_FOR_TRANSFER =
-  "A transfer of this person's files has not finished yet. Wait until it shows Completed: Google's documents do not say whether a transfer still works once the licence is gone.";
+  "A transfer of this person's files has not finished yet. If you approve, Radar waits until Google says the transfer is over before releasing the licence: Google's documents do not say whether a transfer still works once the licence is gone.";
+
+/** Ruling 1093: an approved release held for its seat's transfer. */
+export const RELEASE_HELD_FOR_TRANSFER =
+  "Waiting for the transfer of this person's files to finish. The licence is released as soon as Google says the transfer is over.";
+
+/** Review I-3: an unconfirmed transfer action. No scan settles it; the transfer list does. */
+export const TRANSFER_DIDNT_CONFIRM =
+  "Google didn't confirm the request. Radar is not sending it again; it reads Google's list of transfers within minutes to tell whether it happened.";
+
+/** Review I-3: an unconfirmed request that Google's list of transfers does not show. */
+export const TRANSFER_NOT_LISTED_DETAIL =
+  "Google didn't confirm the request, and its list of transfers does not show it. You can transfer again from the leaver checklist.";
+
+/** Review I-3: Google no longer accepts the app's connection. */
+export const TRANSFER_CREDENTIAL_REJECTED =
+  "Google no longer accepts the app's connection, so nothing was sent. Reconnect Google Workspace, then transfer again from the leaver checklist.";
 
 /** Why the server refused the dialog's request or options, in plain words. */
 export function transferRefusalText(code: string | null | undefined): string {
@@ -77,6 +93,8 @@ const LABEL: Record<TransferStatus, string> = {
   COMPLETED: "Completed",
   FAILED: "Failed",
   NOT_SENT: "Not sent",
+  REFUSED: "Refused",
+  NOT_LISTED: "Not listed",
   UNCONFIRMED: "Not confirmed",
   UNRECOGNISED: "Unknown",
 };
@@ -89,7 +107,7 @@ export function transferStatusLabel(s: TransferStatus): string {
 /** The chip's colour: green only for Google's own "completed". */
 export function transferStatusTone(s: TransferStatus): "success" | "error" | "warning" | "default" {
   if (s === "COMPLETED") return "success";
-  if (s === "FAILED") return "error";
+  if (s === "FAILED" || s === "REFUSED" || s === "NOT_LISTED") return "error";
   if (s === "UNCONFIRMED" || s === "UNRECOGNISED") return "warning";
   return "default";
 }
@@ -100,10 +118,13 @@ export function transferStatusText(t: TransferDto): string {
   const checked = t.checkedAt ? ` Last checked ${formatShortDateTime(t.checkedAt)}.` : "";
   const what = t.includeCalendar ? "Files and future calendar events" : "Files";
   switch (t.status) {
-    case "WAITING":
+    case "WAITING": {
+      // Ruling 1095: an approval that has not reached Google lapses; the row says when.
+      const lapses = t.expiresAt ? ` If it has not started by ${formatShortDateTime(t.expiresAt)}, it lapses and nothing is sent.` : "";
       return t.holdReason === "SCOPE_REQUIRED"
-        ? `${what}${to}: waiting for Google's permission to transfer data.`
-        : `${what}${to}: approved, waiting to start.`;
+        ? `${what}${to}: waiting for Google's permission to transfer data.${lapses}`
+        : `${what}${to}: approved, waiting to start.${lapses}`;
+    }
     case "REQUESTED":
       return `${what}${to}: Google accepted the request and has not started it yet.${checked}`;
     case "IN_PROGRESS":
@@ -113,10 +134,46 @@ export function transferStatusText(t: TransferDto): string {
     case "FAILED":
       return `${what}${to}: Google says the transfer failed. Check Data transfers in the Admin console.`;
     case "NOT_SENT":
-      return `${what}${to}: nothing was asked of Google.`;
+      return `${what}${to}: nothing was asked of Google.${notSentWhy(t.reason)}`;
+    case "REFUSED": {
+      // Review I-2: Google was asked, and said no.
+      const code = /^HTTP_(\d{3})$/.exec(t.reason ?? "")?.[1];
+      return `${what}${to}: Google refused the request${code ? ` (${code})` : ""}. Nothing was transferred. The details are under Activity.`;
+    }
+    case "NOT_LISTED":
+      return `${what}${to}: Google didn't confirm the request, and its list of transfers does not show it.`;
     case "UNCONFIRMED":
       return `${what}${to}: Google didn't confirm the request. Radar is not sending it again; it checks Google's list of transfers shortly.`;
     case "UNRECOGNISED":
-      return `${what}${to}: Google's answer does not say whether it finished${t.googleStatus ? ` ("${t.googleStatus}")` : ""}. Check Data transfers in the Admin console.${checked}`;
+      // Ruling 1090: Google's overall "completed" beside an application that says otherwise is not done.
+      if (t.googleStatus?.toLowerCase() === "completed") {
+        const other = [t.driveStatus && `Drive "${t.driveStatus}"`, t.calendarStatus && `Calendar "${t.calendarStatus}"`].filter(Boolean).join(", ");
+        return `${what}${to}: Google says the transfer is complete, but not for every part (${other}). Check Data transfers in the Admin console.${checked}`;
+      }
+      return t.googleStatus
+        ? `${what}${to}: Google's answer does not say whether it finished ("${t.googleStatus}"). Check Data transfers in the Admin console.${checked}`
+        : `${what}${to}: Google no longer lists this transfer, so Radar cannot tell whether it finished. Check Data transfers in the Admin console.${checked}`;
+  }
+}
+
+/** Why nothing was asked of Google, when the action says (a skip's reason), as a sentence after the status. */
+function notSentWhy(reason: string | null | undefined): string {
+  switch (reason) {
+    case "SOURCE_NOT_SUSPENDED":
+      return " The account was no longer suspended when Radar looked.";
+    case "SOURCE_ARCHIVED":
+      return " The account had been archived when Radar looked.";
+    case "RECIPIENT_NOT_ACTIVE":
+      return " The colleague's account was suspended or archived when Radar looked.";
+    case "RECIPIENT_GONE":
+    case "USER_GONE":
+    case "SEAT_GONE":
+      return " One of the two accounts no longer exists.";
+    case "TRANSFER_IN_PROGRESS":
+      return " Google already had a transfer of these files under way.";
+    case "DATA_TRANSFER_OFF":
+      return " Transfers were switched off.";
+    default:
+      return "";
   }
 }

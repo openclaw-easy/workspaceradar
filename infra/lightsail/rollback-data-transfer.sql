@@ -8,6 +8,11 @@
 -- Google's answer). The V54 table and column stay (expand-only): the older build never reads them. Turning DATA_TRANSFER_ENABLED
 -- off is the first rollback and needs none of this, but it does not remove the rows.
 --
+-- The kept rows include the recipient's address (in the action's recorded calls). They are a rollback record, not part of the
+-- product: once the rollback is settled (a release with V54 is back, or the evidence is no longer needed), and at the latest 365
+-- days after the newest kept action finished (the action_evidence retention, Rule 8), drop the table: drop table
+-- rollback_data_transfer_evidence; (N-5). It also goes with its tenant on a disconnect.
+--
 -- 1. Where the kept rows go: one row per original row, as JSON, with the table it came from. Removed with its tenant.
 create table if not exists rollback_data_transfer_evidence (
     kept_at    timestamptz not null default now(),
@@ -29,6 +34,10 @@ insert into rollback_data_transfer_evidence (tenant_id, source, row_id, content)
     select d.tenant_id, 'data_transfer', d.proposal_id::text, to_jsonb(d) from data_transfer d
     on conflict (source, row_id) do nothing;
 
--- 3. The rows the older build cannot read. Their action_evidence and data_transfer rows cascade from the proposal.
+-- 3. The rows the older build cannot read: the transfer actions first, then their proposals (data_transfer cascades from those).
 delete from action_evidence where kind = 'TRANSFER_DATA';
 delete from agent_proposal where kind = 'TRANSFER_DATA';
+
+-- 4. A release held for its seat's transfer (ruling 1093) carries a hold reason the older build's HoldReason.valueOf does not
+-- know. The hold goes: the older build judges that release again on its next run, as any approval.
+update agent_proposal set hold_reason = null where hold_reason = 'TRANSFER_UNFINISHED';

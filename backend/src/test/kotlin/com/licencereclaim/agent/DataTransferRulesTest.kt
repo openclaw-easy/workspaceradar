@@ -36,7 +36,9 @@ class DataTransferRulesTest {
         assertThat(DataTransferRules.statusOf("pending")).isEqualTo(TransferStatus.REQUESTED)
         assertThat(DataTransferRules.statusOf("done")).isEqualTo(TransferStatus.UNRECOGNISED)
         assertThat(DataTransferRules.statusOf(null)).isEqualTo(TransferStatus.UNRECOGNISED)
-        assertThat(TransferStatus.entries.filter { it.final }).containsExactlyInAnyOrder(TransferStatus.COMPLETED, TransferStatus.FAILED, TransferStatus.NOT_SENT)
+        assertThat(TransferStatus.entries.filter { it.final }).containsExactlyInAnyOrder(
+            TransferStatus.COMPLETED, TransferStatus.FAILED, TransferStatus.NOT_SENT, TransferStatus.REFUSED, TransferStatus.NOT_LISTED,
+        )
     }
 
     @Test
@@ -95,6 +97,7 @@ class DataTransferRulesTest {
         assertThat(DataTransferRules.party(Party.RECIPIENT, 200, u(suspended = true), "a@x.test")).isEqualTo(FreshParty.RECIPIENT_NOT_ACTIVE)
         assertThat(DataTransferRules.party(Party.RECIPIENT, 200, u(suspended = false, archived = true), "a@x.test")).isEqualTo(FreshParty.RECIPIENT_NOT_ACTIVE)
         assertThat(DataTransferRules.party(Party.RECIPIENT, 200, """{"suspended":false}""", "a@x.test")).isEqualTo(FreshParty.UNREADABLE)
+        assertThat(DataTransferRules.party(Party.SOURCE, 200, u(archived = true), "a@x.test")).describedAs("N-6").isEqualTo(FreshParty.SOURCE_ARCHIVED)
     }
 
     @Test
@@ -117,5 +120,40 @@ class DataTransferRulesTest {
         assertThat(DataTransferRules.settledBy(page, "222", t0)?.id).isEqualTo("ours")
         assertThat(DataTransferRules.settledBy(page, "444", t0)).isNull()
         assertThat(DataTransferRules.settledBy(page, "222", t0.plus(Duration.ofMinutes(10)))).isNull()
+    }
+
+    @Test
+    fun `overall completed is done only when every requested application agrees (ruling 1090)`() {
+        val both = DataTransferRules.applicationIds(includeCalendar = true)
+        fun t(drive: String?, cal: String?) = DataTransferRules.parseTransfer(
+            """{"overallTransferStatusCode":"completed","applicationDataTransfers":[""" +
+                listOfNotNull(drive?.let { """{"applicationId":"55656082996","applicationTransferStatus":"$it"}""" }, cal?.let { """{"applicationId":"435070579839","applicationTransferStatus":"$it"}""" }).joinToString(",") + "]}",
+        )!!
+        assertThat(t("completed", "completed").statusFor(both)).isEqualTo(TransferStatus.COMPLETED)
+        assertThat(t(null, null).statusFor(both)).describedAs("absent statuses do not disagree").isEqualTo(TransferStatus.COMPLETED)
+        assertThat(t("completed", "failed").statusFor(both)).isEqualTo(TransferStatus.UNRECOGNISED)
+        assertThat(t("completed", "failed").statusFor(DataTransferRules.applicationIds(false))).describedAs("not asked for").isEqualTo(TransferStatus.COMPLETED)
+        assertThat(DataTransferRules.parseTransfer("""{"overallTransferStatusCode":"inProgress"}""")!!.statusFor(both)).isEqualTo(TransferStatus.IN_PROGRESS)
+    }
+
+    @Test
+    fun `a settled list is not listed only when it is whole and dates every transfer to the recipient, and known ids are not ours (rulings 1066, 1091)`() {
+        fun page(json: String) = DataTransferRules.parseList(json)!!
+        val dated = page("""{"dataTransfers":[{"id":"x","newOwnerUserId":"222","requestTime":"2026-11-20T10:00:00Z"}]}""")
+        assertThat(DataTransferRules.settle(dated, "222", t0)).isEqualTo(DataTransferRules.Settlement.NotListed)
+        assertThat(DataTransferRules.settle(page("""{"dataTransfers":[{"id":"x","newOwnerUserId":"222"}]}"""), "222", t0)).isEqualTo(DataTransferRules.Settlement.Undecided)
+        assertThat(DataTransferRules.settle(page("""{"dataTransfers":[],"nextPageToken":"n"}"""), "222", t0)).isEqualTo(DataTransferRules.Settlement.Undecided)
+        val recent = page("""{"dataTransfers":[{"id":"mine","newOwnerUserId":"222","requestTime":"2026-11-21T10:00:30Z"}]}""")
+        assertThat(DataTransferRules.settle(recent, "222", t0)).isInstanceOf(DataTransferRules.Settlement.Found::class.java)
+        assertThat(DataTransferRules.settle(recent, "222", t0, knownIds = setOf("mine"))).describedAs("N-7").isEqualTo(DataTransferRules.Settlement.NotListed)
+    }
+
+    @Test
+    fun `a final transfer, or an unknown one whose reads ended, no longer blocks another (ruling 1088)`() {
+        assertThat(DataTransferRules.blocksAnother(TransferStatus.IN_PROGRESS, t0)).isTrue()
+        assertThat(DataTransferRules.blocksAnother(TransferStatus.UNRECOGNISED, t0)).isTrue()
+        assertThat(DataTransferRules.blocksAnother(TransferStatus.UNRECOGNISED, null)).isFalse()
+        assertThat(DataTransferRules.blocksAnother(TransferStatus.REFUSED, null)).isFalse()
+        assertThat(DataTransferRules.blocksAnother(TransferStatus.WAITING, null)).isTrue()
     }
 }

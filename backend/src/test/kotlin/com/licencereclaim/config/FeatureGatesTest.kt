@@ -62,6 +62,7 @@ class FeatureGatesTest {
             assertThat(gates.dataTransfer(other)).describedAs("actions=$actions flag=$flag preview=$preview other").isEqualTo(otherOn)
             assertThat(gates.grantEnabled(owner, GrantFeature.DATA_TRANSFER)).isEqualTo(ownerOn)
             assertThat(gates.grantEnabled(other, GrantFeature.DATA_TRANSFER)).isEqualTo(otherOn)
+            assertThat(gates.dataTransferAnywhere()).describedAs("N-9").isEqualTo(actions && (flag || preview.isNotEmpty()))
         }
         assertThat(FeatureGates(agent(true, false), dataTransferPreviewCustomerIds = " C-a ,, C-b ").dataTransferPreview).containsExactlyInAnyOrder("C-a", "C-b")
         val off = FeatureGates(agent(true, false))

@@ -156,6 +156,26 @@ describe("LeaverTransfer", () => {
     expect(screen.getByText(/does not say whether it finished \("weird"\)/)).toBeVisible();
   });
 
+  it("after an approval it reads the row again until it leaves Waiting, and a newer page answer replaces it (M-10)", async () => {
+    const answers = [
+      { offer: false, latest: transferDto({ status: "WAITING" }) },
+      { offer: false, latest: transferDto({ status: "REQUESTED" }) },
+    ];
+    serve({
+      "/api/v1/agent/transfers/options": () => json(options()),
+      "/api/v1/agent/transfers?seatId=": () => json(answers.shift() ?? { offer: false, latest: transferDto({ status: "REQUESTED" }) }),
+      "/api/v1/agent/transfers": () => json({ transfer: transferDto({ status: "WAITING" }), grantUrl: null }),
+    });
+    const { rerender } = render(<LeaverTransfer seatId="s1" email="leaver@x.test" transfer={{ offer: true }} pollMs={10} />);
+    await userEvent.click(screen.getByRole("button", { name: "Transfer files…" }));
+    await chooseColleague();
+    await userEvent.click(screen.getByRole("checkbox", { name: TRANSFER_ACKNOWLEDGE }));
+    await userEvent.click(screen.getByRole("button", { name: "Transfer files" }));
+    expect(await screen.findByText("Requested")).toBeVisible();
+    rerender(<LeaverTransfer seatId="s1" email="leaver@x.test" transfer={{ offer: true, latest: transferDto({ status: "COMPLETED" }) }} pollMs={10} />);
+    expect(await screen.findByText("Completed")).toBeVisible();
+  });
+
   it("a transfer waiting for Google's permission links to it and can be withdrawn", async () => {
     vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 204 }));
     render(<LeaverTransfer seatId="s1" email="leaver@x.test" transfer={{ offer: false, latest: transferDto({ status: "WAITING", holdReason: "SCOPE_REQUIRED", withdrawable: true }) }} />);

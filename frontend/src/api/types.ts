@@ -243,6 +243,8 @@ export type TransferStatus =
   | "COMPLETED"
   | "FAILED"
   | "NOT_SENT"
+  | "REFUSED"
+  | "NOT_LISTED"
   | "UNCONFIRMED"
   | "UNRECOGNISED";
 
@@ -265,6 +267,10 @@ export interface TransferDto {
   actionId: string | null;
   holdReason: HoldReason | null;
   withdrawable: boolean;
+  /** The action's reason when it did not go through (`HTTP_400`, `SOURCE_NOT_SUSPENDED`, ...). */
+  reason?: string | null;
+  /** When an approval that has not reached Google lapses; absent once it ran. */
+  expiresAt?: string | null;
 }
 
 /** A suspended leaver's transfer on the checklist: whether one can be approved now, and the newest one. */
@@ -1366,7 +1372,9 @@ export type HoldReason =
   /** Spec §3.2 step 8, §3.4: the plan type or annual renewal date is not the one it was scheduled under; waits for the admin. */
   | "PLAN_CHANGED"
   /** Spec §1.4: it could not run by `runBy`; waits for the admin, never runs late by itself. */
-  | "SCHEDULE_MISSED";
+  | "SCHEDULE_MISSED"
+  /** Data transfer ruling 1093: a release of a seat whose file transfer is not over waits for it; re-judged every run. */
+  | "TRANSFER_UNFINISHED";
 /** agent/ActionModel.kt: `enum class ActionOutcome` */
 export type ActionOutcome = "RUNNING" | "DONE" | "FAILED" | "UNKNOWN_OUTCOME" | "SKIPPED_CHANGED";
 

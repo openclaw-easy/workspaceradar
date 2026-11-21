@@ -73,7 +73,7 @@ class DataTransferRepository(private val jdbc: JdbcClient) {
      */
     fun unfinishedForSource(tenantId: UUID, sourceSeatId: UUID, excluding: UUID? = null): DataTransferRecord? =
         jdbc.sql(
-            """$SELECT d where tenant_id = ? and source_seat_id = ? and status not in ('COMPLETED', 'FAILED', 'NOT_SENT')
+            """$SELECT d where tenant_id = ? and source_seat_id = ? and $BLOCKING
                  and (?::uuid is null or proposal_id <> ?::uuid)
                  and exists (select 1 from agent_proposal p where p.tenant_id = d.tenant_id and p.id = d.proposal_id
                              and (p.state in ('APPROVED', 'EXECUTED')))
@@ -86,7 +86,7 @@ class DataTransferRepository(private val jdbc: JdbcClient) {
         else jdbc.sql(
             """select distinct d.source_seat_id from data_transfer d
                join agent_proposal p on p.tenant_id = d.tenant_id and p.id = d.proposal_id and p.state in ('APPROVED', 'EXECUTED')
-               where d.tenant_id = ? and d.source_seat_id = any(?) and d.status not in ('COMPLETED', 'FAILED', 'NOT_SENT')""",
+               where d.tenant_id = ? and d.source_seat_id = any(?) and $BLOCKING""",
         ).params(tenantId, seatIds.toTypedArray()).query(UUID::class.java).list().toSet()
 
     /** Google accepted the request (the action is DONE): its id, its first answer, when to ask again. */
@@ -101,9 +101,13 @@ class DataTransferRepository(private val jdbc: JdbcClient) {
             *statusParams(update), update.status.name, Timestamp.from(update.checkedAt), tenantId, proposalId,
         ).update() > 0
 
-    /** The action ended without asking Google (failed or skipped before the request), or may have asked ([TransferStatus.UNCONFIRMED]). */
+    /**
+     * The action ended without Google's acceptance: nothing was sent ([TransferStatus.NOT_SENT]), Google refused it
+     * ([TransferStatus.REFUSED]), its list does not show it ([TransferStatus.NOT_LISTED]), or it may have been sent
+     * ([TransferStatus.UNCONFIRMED]) until the transfer list settles it.
+     */
     fun markOutcome(tenantId: UUID, proposalId: UUID, actionId: UUID, status: TransferStatus): Boolean {
-        require(status == TransferStatus.NOT_SENT || status == TransferStatus.UNCONFIRMED) { "an outcome without Google's acceptance is NOT_SENT or UNCONFIRMED, not $status" }
+        require(status in OUTCOMES) { "an outcome without Google's acceptance is one of $OUTCOMES, not $status" }
         return jdbc.sql("update data_transfer set action_id = ?, status = ?, next_check_at = null where tenant_id = ? and proposal_id = ?")
             .params(actionId, status.name, tenantId, proposalId).update() > 0
     }
@@ -114,13 +118,42 @@ class DataTransferRepository(private val jdbc: JdbcClient) {
             """update data_transfer set status = ?, google_status = ?, drive_status = ?, calendar_status = ?, status_response = ?::jsonb,
                  checked_at = ?, next_check_at = ?, finished_at = case when ?::text in ('COMPLETED', 'FAILED') then coalesce(finished_at, ?::timestamptz) else finished_at end,
                  google_transfer_id = coalesce(google_transfer_id, ?::text)
-               where tenant_id = ? and proposal_id = ? and status not in ('COMPLETED', 'FAILED', 'NOT_SENT')""",
+               where tenant_id = ? and proposal_id = ? and status not in ('COMPLETED', 'FAILED', 'NOT_SENT', 'REFUSED', 'NOT_LISTED')""",
         ).params(*statusParams(update), update.status.name, Timestamp.from(update.checkedAt), update.googleTransferId?.take(200), tenantId, proposalId).update() > 0
 
     /** A read that did not answer: only when to try again changes. */
     fun deferCheck(tenantId: UUID, proposalId: UUID, nextCheckAt: Instant?): Boolean =
-        jdbc.sql("update data_transfer set next_check_at = ? where tenant_id = ? and proposal_id = ? and status not in ('COMPLETED', 'FAILED', 'NOT_SENT')")
+        jdbc.sql("update data_transfer set next_check_at = ? where tenant_id = ? and proposal_id = ? and status not in ('COMPLETED', 'FAILED', 'NOT_SENT', 'REFUSED', 'NOT_LISTED')")
             .params(nextCheckAt?.let(Timestamp::from), tenantId, proposalId).update() > 0
+
+    /**
+     * Ruling 1092 (M-2): rows whose own update was lost: still WAITING, with no action, while their proposal is EXECUTED. With the
+     * id of the action that Google accepted and Google's answer to it, from which [markRequested] rebuilds the row.
+     */
+    fun lostUpdates(tenantId: UUID, limit: Int): List<Triple<DataTransferRecord, UUID, String?>> =
+        jdbc.sql(
+            """select d.tenant_id, d.proposal_id, d.source_seat_id, d.recipient_seat_id, d.include_calendar, d.status, d.action_id, d.google_transfer_id,
+                      d.google_status, d.drive_status, d.calendar_status, d.requested_at, d.checked_at, d.next_check_at, d.finished_at, d.created_at,
+                      a.id as done_action_id, a.write_response::text as done_response, a.finished_at as done_at
+               from data_transfer d
+               join agent_proposal p on p.tenant_id = d.tenant_id and p.id = d.proposal_id and p.state = 'EXECUTED'
+               join lateral (select n.id, n.write_response, n.finished_at from action_evidence n where n.tenant_id = d.tenant_id and n.proposal_id = d.proposal_id
+                             and n.outcome = 'DONE' order by n.started_at desc limit 1) a on true
+               where d.tenant_id = ? and d.status = 'WAITING' and d.action_id is null
+               order by d.created_at limit ?""",
+        ).params(tenantId, limit).query { rs, _ -> Triple(map(rs), rs.getObject("done_action_id", UUID::class.java), rs.getString("done_response")) }.list()
+
+    /** The tenants [lostUpdates] has something for. */
+    fun tenantsWithLostUpdates(): List<UUID> =
+        jdbc.sql(
+            """select distinct d.tenant_id from data_transfer d join agent_proposal p on p.tenant_id = d.tenant_id and p.id = d.proposal_id
+               where d.status = 'WAITING' and d.action_id is null and p.state = 'EXECUTED'""",
+        ).query(UUID::class.java).list()
+
+    /** N-7: every Google transfer id the tenant's rows hold, but [except]'s. */
+    fun knownGoogleIds(tenantId: UUID, except: UUID): Set<String> =
+        jdbc.sql("select google_transfer_id from data_transfer where tenant_id = ? and proposal_id <> ? and google_transfer_id is not null")
+            .params(tenantId, except).query(String::class.java).list().toSet()
 
     /** Every transfer of the tenant whose status is due to be read again at [now], oldest request first, at most [limit]. */
     fun due(tenantId: UUID, now: Instant, limit: Int): List<DataTransferRecord> =
@@ -176,6 +209,12 @@ class DataTransferRepository(private val jdbc: JdbcClient) {
     )
 
     private companion object {
+        val OUTCOMES = setOf(TransferStatus.NOT_SENT, TransferStatus.REFUSED, TransferStatus.NOT_LISTED, TransferStatus.UNCONFIRMED)
+        /**
+         * Ruling 1088 ([com.licencereclaim.agent.DataTransferRules.blocksAnother]): a row that still stands in the way of another
+         * transfer of its leaver. Not final, and not unknown with its reads ended. The proposal check stays with each caller.
+         */
+        const val BLOCKING = """status not in ('COMPLETED', 'FAILED', 'NOT_SENT', 'REFUSED', 'NOT_LISTED') and not (status = 'UNRECOGNISED' and next_check_at is null)"""
         const val SELECT = """select tenant_id, proposal_id, source_seat_id, recipient_seat_id, include_calendar, status, action_id, google_transfer_id,
             google_status, drive_status, calendar_status, requested_at, checked_at, next_check_at, finished_at, created_at from data_transfer"""
     }

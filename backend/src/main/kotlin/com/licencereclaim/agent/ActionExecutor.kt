@@ -235,6 +235,9 @@ class ActionExecutor(
         if (skip == null) {
             // Ruling 609: the saving that was approved lands as approved only under the plan and renewal date it was scheduled under.
             if (schedule != null && ScheduleRules.planChanged(schedule, tenants.find(tenant.id) ?: tenant)) return hold(HoldReason.PLAN_CHANGED)
+            // Ruling 1093 (M-8): a release waits while the seat's file transfer is not over, however it was approved (a card, Approve
+            // all, the email's confirm page, a date); it runs on its own once Google says the transfer ended.
+            if (p.kind == ProposalKind.RELEASE_LICENCE && !isUndo && transferUnfinished(tenant, judged.seat?.id)) return hold(HoldReason.TRANSFER_UNFINISHED)
             if (actions.countSince(tenant.id, now.minus(Duration.ofDays(1))) >= ActionRules.MAX_PER_DAY) return hold(HoldReason.RATE_LIMITED)
             if (ActionRules.needsDirectoryWrite(p.kind) && !OAuthScopes.hasDirectoryWrite(credentials.grantedScopes(tenant.id))) return hold(HoldReason.SCOPE_REQUIRED)
             if (ActionRules.needsDataTransfer(p.kind) && !OAuthScopes.hasDataTransfer(credentials.grantedScopes(tenant.id))) return hold(HoldReason.SCOPE_REQUIRED)
@@ -395,7 +398,7 @@ class ActionExecutor(
      */
     private fun perform(w: GoogleWorkspaceWriter, c: Claim.Go): Performed {
         val p = c.proposal
-        if (p.kind == ProposalKind.TRANSFER_DATA) return performTransfer(w, c, c.transfer ?: error("a transfer is claimed with its recipient"))
+        if (p.kind == ProposalKind.TRANSFER_DATA) return performTransfer(p.tenantId, w, c, c.transfer ?: error("a transfer is claimed with its recipient"))
         val licenceWrite = p.kind == ProposalKind.RELEASE_LICENCE || p.kind == ProposalKind.REASSIGN_LICENCE
         val identity = if (licenceWrite) w.getUser(c.googleUserId) else null
         if (identity != null) refusedBy(p.kind, identity, c.userEmail)?.let { return it.copy(identity = identity) }
@@ -437,7 +440,7 @@ class ActionExecutor(
      * asked for), the transfer list (nothing from this leaver under way), then the one request. Each read that does not answer
      * the question stops it with nothing sent. The request is never retried once it may have left ([HttpGoogleWorkspaceWriter]).
      */
-    private fun performTransfer(w: GoogleWorkspaceWriter, c: Claim.Go, t: TransferGo): Performed {
+    private fun performTransfer(tenantId: UUID, w: GoogleWorkspaceWriter, c: Claim.Go, t: TransferGo): Performed {
         val source = w.getTransferParty(c.googleUserId)
         partyRefusal(DataTransferRules.Party.SOURCE, source, c.userEmail)?.let { return it.copy(identity = source) }
         val recipient = w.getTransferParty(t.recipientGoogleId)
@@ -459,6 +462,11 @@ class ActionExecutor(
             DataTransferRules.ListCheck.TOO_MANY -> return Performed(pre, null, ActionOutcome.FAILED, "PRECHECK_TOO_MANY_TRANSFERS", source, more)
             DataTransferRules.ListCheck.UNREADABLE -> return Performed(pre, null, ActionOutcome.FAILED, unanswered(pre), source, more)
         }
+        // Ruling 1089 (M-7): the one irreversible call goes only on a claim that is still this run's. A claim the reaper gave up on
+        // (a stalled run past its timeout) may already be settled "not listed"; sending now would make that false.
+        if (!actions.stillClaimed(tenantId, c.actionId, clock.instant().minus(ActionRules.TRANSFER_CLAIM_TIMEOUT))) {
+            return Performed(pre, null, ActionOutcome.FAILED, DataTransferRules.CLAIM_LOST, source, more)
+        }
         val write = w.insertTransfer(c.googleUserId, t.recipientGoogleId, DataTransferRules.applications(t.includeCalendar))
         val (outcome, reason) = ActionRules.outcomeOf(write.status, write.transport)
         val named = if (write.transport == Transport.NOT_SENT) ActionRules.notSentReason(write.responseJson) else reason
@@ -474,33 +482,42 @@ class ActionExecutor(
             DataTransferRules.FreshParty.GONE -> Performed(null, null, ActionOutcome.SKIPPED_CHANGED, if (recipient) "RECIPIENT_GONE" else "USER_GONE")
             DataTransferRules.FreshParty.ADDRESS_CHANGED -> Performed(null, null, ActionOutcome.SKIPPED_CHANGED, if (recipient) "RECIPIENT_ADDRESS_CHANGED" else "USER_ADDRESS_CHANGED")
             DataTransferRules.FreshParty.SOURCE_NOT_SUSPENDED -> Performed(null, null, ActionOutcome.SKIPPED_CHANGED, DataTransferRules.SOURCE_NOT_SUSPENDED)
+            DataTransferRules.FreshParty.SOURCE_ARCHIVED -> Performed(null, null, ActionOutcome.SKIPPED_CHANGED, DataTransferRules.SOURCE_ARCHIVED)
             DataTransferRules.FreshParty.RECIPIENT_NOT_ACTIVE -> Performed(null, null, ActionOutcome.SKIPPED_CHANGED, DataTransferRules.RECIPIENT_NOT_ACTIVE)
             DataTransferRules.FreshParty.UNREADABLE -> Performed(null, null, ActionOutcome.FAILED, unanswered(read))
         }
     }
 
     /**
-     * Under the lock, right after the evidence row is final: the transfer's own row (data transfer spec §5.1). Google accepted it:
-     * its id, its first status, the next read. Anything else: nothing was asked of Google ([DataTransferRules.TransferStatus.NOT_SENT]),
-     * or it may have been ([DataTransferRules.TransferStatus.UNCONFIRMED]) until the transfer list settles it.
+     * Right after the evidence row is final: the transfer's own row (data transfer spec §5.1). Google accepted it: its id, its first
+     * status, the next read. Answered with a refusal: [DataTransferRules.TransferStatus.REFUSED] (ruling 1086). No request made:
+     * [DataTransferRules.TransferStatus.NOT_SENT]. No answer: [DataTransferRules.TransferStatus.UNCONFIRMED] until the transfer list
+     * settles it.
      */
     private fun recordTransfer(tenant: Tenant, claim: Claim.Go, calls: Performed, outcome: ActionOutcome, now: Instant) {
         val store = transfers ?: return
         val p = claim.proposal.id
-        when (outcome) {
-            ActionOutcome.DONE -> {
-                val parsed = DataTransferRules.parseTransfer(calls.write?.responseJson)
-                store.markRequested(tenant.id, p, claim.actionId, parsed?.id, statusUpdate(parsed, calls.write?.responseJson, now, now), requestedAt = now)
+        val write = calls.write
+        when {
+            outcome == ActionOutcome.DONE -> {
+                val parsed = DataTransferRules.parseTransfer(write?.responseJson)
+                val requested = DataTransferRules.applicationIds(claim.transfer?.includeCalendar == true)
+                store.markRequested(tenant.id, p, claim.actionId, parsed?.id, statusUpdate(parsed, write?.responseJson, now, now, requested, initial = true), requestedAt = now)
             }
-            ActionOutcome.UNKNOWN_OUTCOME -> store.markOutcome(tenant.id, p, claim.actionId, DataTransferRules.TransferStatus.UNCONFIRMED)
-            else -> store.markOutcome(tenant.id, p, claim.actionId, DataTransferRules.TransferStatus.NOT_SENT)
+            outcome == ActionOutcome.UNKNOWN_OUTCOME -> store.markOutcome(tenant.id, p, claim.actionId, DataTransferRules.TransferStatus.UNCONFIRMED)
+            write == null || write.transport == Transport.NOT_SENT -> store.markOutcome(tenant.id, p, claim.actionId, DataTransferRules.TransferStatus.NOT_SENT)
+            else -> store.markOutcome(tenant.id, p, claim.actionId, DataTransferRules.TransferStatus.REFUSED)
         }
     }
 
-    /** What a status read (or the request's own answer) stores: Google's codes verbatim, Radar's status, when to read again. */
-    private fun statusUpdate(parsed: DataTransferRules.ParsedTransfer?, response: String?, requestedAt: Instant, now: Instant): TransferStatusUpdate {
-        // Accepted with no status yet is a request not yet started; a status Radar does not know stays unknown, never done.
-        val status = if (parsed?.overall == null) DataTransferRules.TransferStatus.REQUESTED else parsed.status
+    /**
+     * What a status read (or the request's own answer, [initial]) stores: Google's codes verbatim, Radar's status for the [requested]
+     * applications (ruling 1090), when to read again. Only the request's own answer may lack a code (a request not yet started).
+     */
+    private fun statusUpdate(
+        parsed: DataTransferRules.ParsedTransfer?, response: String?, requestedAt: Instant, now: Instant, requested: Set<String>, initial: Boolean,
+    ): TransferStatusUpdate {
+        val status = if (initial && parsed?.overall == null) DataTransferRules.TransferStatus.REQUESTED else parsed!!.statusFor(requested)
         return TransferStatusUpdate(
             status = status, googleStatus = parsed?.overall, driveStatus = parsed?.apps?.get(DataTransferRules.DRIVE_APP_ID),
             calendarStatus = parsed?.apps?.get(DataTransferRules.CALENDAR_APP_ID), statusResponse = response, checkedAt = now,
@@ -511,21 +528,26 @@ class ActionExecutor(
     /**
      * Data transfer spec §4.4, ruling 1063: reads where each transfer of the tenant that is due stands (`transfers.get` by its id,
      * or the leaver's transfer list when Google's first answer gave none) and stores it. Never sends anything. Off (actions, the
-     * gate, or the scope not held) it reads nothing. At most [limit] per call. Returns how many statuses were stored.
+     * gate, or the scope not held) it reads nothing. At most [limit] per call, and none once [withinBudget] says the round's time is
+     * spent (ruling 1094). A later read with no status code did not answer (M-5); a 404 ends the reads, the status unknown (N-1).
+     * Returns how many statuses were stored.
      */
-    fun refreshTransfers(tenant: Tenant, limit: Int = REFRESH_LIMIT): Int {
+    fun refreshTransfers(tenant: Tenant, limit: Int = REFRESH_LIMIT, withinBudget: () -> Boolean = { true }): Int {
         val store = transfers ?: return 0
         if (!props.actionsEnabled || !gates.dataTransfer(tenant)) return 0
         if (!OAuthScopes.hasDataTransfer(credentials.grantedScopes(tenant.id))) return 0
         val now = clock.instant()
+        repairLostUpdates(tenant, now)
         val due = store.due(tenant.id, now, limit)
         if (due.isEmpty()) return 0
         val w = writers.forTenant(tenant.id)
         var stored = 0
         for (d in due) {
+            if (!withinBudget()) break
             try {
                 val requestedAt = d.requestedAt ?: d.createdAt
                 val next = DataTransferRules.nextCheck(requestedAt, now)
+                val requested = DataTransferRules.applicationIds(d.includeCalendar)
                 val id = d.googleTransferId
                 val read = if (id != null) w.getTransfer(id) else seats.find(tenant.id, d.sourceSeatId)?.let { w.listTransfers(it.googleUserId) }
                 if (read == null) { store.deferCheck(tenant.id, d.proposalId, null); continue }
@@ -534,17 +556,18 @@ class ActionExecutor(
                     id != null -> DataTransferRules.parseTransfer(read.responseJson)
                     else -> {
                         val recipient = seats.find(tenant.id, d.recipientSeatId)
-                        DataTransferRules.parseList(read.responseJson)?.let { page -> recipient?.let { DataTransferRules.settledBy(page, it.googleUserId, requestedAt) } }
+                        val known = store.knownGoogleIds(tenant.id, d.proposalId)
+                        DataTransferRules.parseList(read.responseJson)?.let { page -> recipient?.let { DataTransferRules.settledBy(page, it.googleUserId, requestedAt, known) } }
                     }
                 }
                 if (read.status == 404 && id != null) {
-                    // Google no longer knows the transfer: said as unknown, never as done (ruling 1062).
-                    store.updateStatus(tenant.id, d.proposalId, TransferStatusUpdate(DataTransferRules.TransferStatus.UNRECOGNISED, "NOT_FOUND", null, null, read.responseJson, now, next))
+                    // Google no longer lists the transfer: unknown, never done (ruling 1062), and no longer read (N-1, ruling 1088).
+                    store.updateStatus(tenant.id, d.proposalId, TransferStatusUpdate(DataTransferRules.TransferStatus.UNRECOGNISED, null, null, null, read.responseJson, now, null))
                     stored++
-                } else if (parsed == null) {
+                } else if (parsed?.overall == null) {
                     store.deferCheck(tenant.id, d.proposalId, next)
                 } else {
-                    store.updateStatus(tenant.id, d.proposalId, statusUpdate(parsed, read.responseJson, requestedAt, now))
+                    store.updateStatus(tenant.id, d.proposalId, statusUpdate(parsed, read.responseJson, requestedAt, now, requested, initial = false))
                     stored++
                 }
             } catch (e: Exception) {
@@ -555,13 +578,37 @@ class ActionExecutor(
     }
 
     /**
-     * Data transfer spec §4.5, ruling 1066: a transfer request whose answer never came is settled from Google's transfer list, read
-     * at least [DataTransferRules.SETTLE_AFTER] after it ended. A transfer to the same recipient requested since the claim means it
-     * landed: the row DONE (`SETTLED_BY_TRANSFER_LIST`), the proposal EXECUTED, the transfer's id kept. None, on a list that is all
-     * there is, means it did not: FAILED (`UNKNOWN_OUTCOME_UNSETTLED`), so the admin may approve it again. A list that did not
-     * answer, or has more pages, settles nothing yet. The list read is kept on the row. Never a resend. Returns how many settled.
+     * Ruling 1092 (M-2): a row whose own update was lost after the evidence was final (a failure between the two, or a process that
+     * died) is rebuilt from the action Google accepted: its answer gives the id and first status, and the reads carry on from there.
+     * No Google call. Returns how many were repaired.
      */
-    fun settleUnknownTransfers(tenant: Tenant): Int {
+    private fun repairLostUpdates(tenant: Tenant, now: Instant): Int {
+        val store = transfers ?: return 0
+        var repaired = 0
+        for ((d, actionId, response) in store.lostUpdates(tenant.id, REFRESH_LIMIT)) {
+            try {
+                val parsed = DataTransferRules.parseTransfer(response)
+                val requestedAt = parsed?.requestTime ?: d.createdAt
+                val update = statusUpdate(parsed, response, requestedAt, now, DataTransferRules.applicationIds(d.includeCalendar), initial = true)
+                // A row with no Google id is read through the leaver's list; one that is due now is read on this very round.
+                if (store.markRequested(tenant.id, d.proposalId, actionId, parsed?.id, update.copy(nextCheckAt = if (update.status.final) null else now), requestedAt)) repaired++
+            } catch (e: Exception) {
+                log.warn("tenant {}: repairing transfer {} failed: {}", tenant.id, d.proposalId, e.javaClass.simpleName)
+            }
+        }
+        if (repaired > 0) log.warn("tenant {}: {} transfer row(s) rebuilt from their evidence", tenant.id, repaired)
+        return repaired
+    }
+
+    /**
+     * Data transfer spec §4.5, rulings 1066 and 1091: a transfer request whose answer never came is settled from Google's transfer
+     * list, read at least [DataTransferRules.SETTLE_AFTER] after it ended. A transfer to the same recipient requested since the claim
+     * means it landed: the row DONE (`SETTLED_BY_TRANSFER_LIST`), the proposal EXECUTED, the transfer's id kept. None, on a list that
+     * is all there is and dates every transfer to that recipient, means Google does not list it: FAILED (`UNKNOWN_OUTCOME_UNSETTLED`),
+     * the row [DataTransferRules.TransferStatus.NOT_LISTED], and the admin may approve it again. Otherwise it waits. The list read is
+     * kept on the row. Never a resend. Stops once [withinBudget] says the round's time is spent. Returns how many settled.
+     */
+    fun settleUnknownTransfers(tenant: Tenant, withinBudget: () -> Boolean = { true }): Int {
         val store = transfers ?: return 0
         if (!props.actionsEnabled || !gates.dataTransfer(tenant)) return 0
         if (!OAuthScopes.hasDataTransfer(credentials.grantedScopes(tenant.id))) return 0
@@ -571,6 +618,7 @@ class ActionExecutor(
         val w = writers.forTenant(tenant.id)
         var settled = 0
         for (a in rows) {
+            if (!withinBudget()) break
             try {
                 val req = store.find(tenant.id, a.proposalId) ?: continue
                 val source = a.subjectId?.let { seats.find(tenant.id, it) } ?: continue
@@ -578,8 +626,10 @@ class ActionExecutor(
                 val read = w.listTransfers(source.googleUserId)
                 if (read.status != 200) continue
                 val page = DataTransferRules.parseList(read.responseJson) ?: continue
-                val found = DataTransferRules.settledBy(page, recipient.googleUserId, a.startedAt)
-                if (found == null && page.more) continue
+                val settlement = DataTransferRules.settle(page, recipient.googleUserId, a.startedAt, store.knownGoogleIds(tenant.id, a.proposalId))
+                if (settlement is DataTransferRules.Settlement.Undecided) continue
+                val found = (settlement as? DataTransferRules.Settlement.Found)?.transfer
+                val requested = DataTransferRules.applicationIds(req.includeCalendar)
                 val done = jobs.inTenantLock(tenant.id) {
                     val outcome = if (found != null) ActionOutcome.DONE else ActionOutcome.FAILED
                     val reason = if (found != null) DataTransferRules.SETTLED_BY_TRANSFER_LIST else "UNKNOWN_OUTCOME_UNSETTLED"
@@ -587,16 +637,25 @@ class ActionExecutor(
                     if (proposals.find(tenant.id, a.proposalId)?.state == ProposalState.APPROVED) {
                         proposals.finishExecution(tenant.id, a.proposalId, if (found != null) ProposalState.EXECUTED else ProposalState.FAILED, now)
                     }
-                    if (found != null) store.markRequested(tenant.id, a.proposalId, a.id, found.id, statusUpdate(found, read.responseJson, found.requestTime ?: a.startedAt, now), found.requestTime ?: a.startedAt)
-                    else store.markOutcome(tenant.id, a.proposalId, a.id, DataTransferRules.TransferStatus.NOT_SENT)
+                    if (found != null) {
+                        val at = found.requestTime ?: a.startedAt
+                        store.markRequested(tenant.id, a.proposalId, a.id, found.id, statusUpdate(found, read.responseJson, at, now, requested, initial = true), at)
+                    } else store.markOutcome(tenant.id, a.proposalId, a.id, DataTransferRules.TransferStatus.NOT_LISTED)
                     true
                 }
-                if (done) { settled++; log.info("tenant {}: unknown transfer {} settled {}", tenant.id, a.id, if (found != null) "requested" else "not requested") }
+                if (done) { settled++; log.info("tenant {}: unknown transfer {} settled {}", tenant.id, a.id, if (found != null) "requested" else "not listed") }
             } catch (e: Exception) {
                 log.warn("tenant {}: settling transfer {} failed: {}", tenant.id, a.id, e.javaClass.simpleName)
             }
         }
         return settled
+    }
+
+    /** Whether [seatId] has a transfer not yet over, while transfers are on for the tenant (ruling 1093). */
+    private fun transferUnfinished(tenant: Tenant, seatId: UUID?): Boolean {
+        val store = transfers ?: return false
+        if (seatId == null || !gates.dataTransfer(tenant)) return false
+        return seatId in store.seatsWithUnfinished(tenant.id, setOf(seatId))
     }
 
     /** What the Directory read refuses, or null to go on. The calls are filled in by the caller, which knows the slot this read belongs in. */

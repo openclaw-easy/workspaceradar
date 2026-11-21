@@ -334,11 +334,15 @@ function DetailsDialog({ action, onClose }: { action: ActionDto; onClose: () => 
           <>
             {detail.action.identity && <Call title="Who the account is now" call={detail.action.identity} />}
             {/* Data transfer spec §7.3: the recipient's read, the applications list, and any list read that settled it. */}
-            {(detail.action.moreCalls ?? []).map((c, i) => (
+            {(detail.action.moreCalls ?? []).filter((c) => !settlingRead(c)).map((c, i) => (
               <Call key={`${c.endpoint}-${i}`} title={moreCallTitle(c.endpoint)} call={c} />
             ))}
             <Call title="Check before changing" call={detail.action.precheck} />
             <Call title="The change" call={detail.action.write} />
+            {/* Review N-2: a list read that settled an unconfirmed request was made afterwards, so it comes after the request. */}
+            {(detail.action.moreCalls ?? []).filter(settlingRead).map((c, i) => (
+              <Call key={`settle-${i}`} title={moreCallTitle(c.endpoint)} call={c} />
+            ))}
           </>
         )}
       </DialogContent>
@@ -355,4 +359,9 @@ function moreCallTitle(endpoint: string): string {
   if (endpoint === "datatransfer.applications.list") return "What Google can transfer in this domain";
   if (endpoint === "datatransfer.transfers.list") return "Google's list of transfers, read afterwards";
   return endpoint;
+}
+
+/** A transfer's extra call made after the request: the transfer-list read that settled it (the run's own list read is its precheck). */
+function settlingRead(c: { endpoint: string }): boolean {
+  return c.endpoint === "datatransfer.transfers.list";
 }

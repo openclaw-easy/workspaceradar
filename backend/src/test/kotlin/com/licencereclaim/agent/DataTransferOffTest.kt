@@ -83,10 +83,12 @@ class DataTransferOffTest : ActionsTestBase() {
         val a = actions.latestForProposal(t, id)!!
         assertThat(a.outcome to a.reason).isEqualTo(ActionOutcome.SKIPPED_CHANGED to "DATA_TRANSFER_OFF")
         assertThat(transfers.find(t, id)!!.status).isEqualTo(TransferStatus.NOT_SENT)
-        jdbc.sql("update data_transfer set next_check_at = now() - interval '1 minute' where tenant_id = ?").param(t).update()
+        // A transfer that was under way when the flag went off is not read either (M-12).
+        jdbc.sql("update data_transfer set status = 'IN_PROGRESS', google_transfer_id = 'T1', next_check_at = now() - interval '1 minute' where tenant_id = ?").param(t).update()
         assertThat(executor.refreshTransfers(tenant)).isZero()
         assertThat(executor.settleUnknownTransfers(tenant)).isZero()
-        poller.runDue()
+        assertThat(poller.runDue()).describedAs("N-9: off everywhere, the round reads nothing").isZero()
+        assertThat(poller.submitRound()).isFalse()
         assertThat(writer.calls).describedAs("no Google call at all").isEmpty()
         val list = mockMvc.get("/api/v1/agent/actions") { signedIn(t) }.andExpect { status { isOk() } }.andReturn().response.contentAsString
         assertThat(objectMapper.readTree(list).single()["transfer"]).describedAs("no transfer shown while off").isNull()

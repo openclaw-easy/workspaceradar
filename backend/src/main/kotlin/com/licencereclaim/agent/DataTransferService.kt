@@ -12,7 +12,6 @@ import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.Tenant
 import org.springframework.stereotype.Service
 import java.time.Clock
-import java.time.Duration
 import java.util.UUID
 
 /** One account the files may go to. */
@@ -28,8 +27,15 @@ data class TransferOptions(
     val paid: Boolean,
 )
 
+/** A leaver's transfer on the checklist: whether one can be approved now, and the newest one. */
+data class LeaverTransferView(val offer: Boolean, val latest: TransferView?)
+
 /** A transfer as the app shows it: its row, who it goes to, and the status said on the screen ([DataTransferRules.displayStatus]). */
-data class TransferView(val record: DataTransferRecord, val recipientEmail: String?, val shown: DataTransferRules.TransferStatus, val proposal: Proposal?)
+data class TransferView(
+    val record: DataTransferRecord, val recipientEmail: String?, val shown: DataTransferRules.TransferStatus, val proposal: Proposal?,
+    /** The action's reason (a refusal's `HTTP_400`, a skip's reason), so the checklist can say why (ruling 1086); null before it ran. */
+    val reason: String? = null,
+)
 
 /**
  * Data transfer spec (2026-11-21) §3: the admin's side of a transfer. [options] says whether a suspended leaver's files can be
@@ -45,6 +51,7 @@ class DataTransferService(
     private val seats: SeatRepository,
     private val proposals: ProposalRepository,
     private val transfers: DataTransferRepository,
+    private val actions: com.licencereclaim.persistence.ActionRepository,
     private val credentials: CredentialRepository,
     private val entitlement: Entitlement,
     private val runner: ActionRunner,
@@ -96,7 +103,7 @@ class DataTransferService(
                 ProposalKind.TRANSFER_DATA, SubjectType.SEAT, source.id, null, emptyList(), null, null, null, Realisable.NONE,
                 ProposalText.transfer(includeCalendar),
             )
-            val id = proposals.insertApprovedTransfer(tenant.id, candidate, by, now, now.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS)))
+            val id = proposals.insertApprovedTransfer(tenant.id, candidate, by, now, now.plus(DataTransferRules.APPROVAL_LIFETIME))
                 ?: return@inTenantLock ApproveOutcome.Refused(IN_PROGRESS)
             transfers.insert(tenant.id, id, source.id, recipient.id, includeCalendar, now)
             ApproveOutcome.Approved(id, needsGrant = !OAuthScopes.hasDataTransfer(credentials.grantedScopes(tenant.id)))
@@ -117,6 +124,16 @@ class DataTransferService(
         return viewsOf(tenant, transfers.latestBySource(tenant.id, seatIds).values).values.associateBy { it.record.sourceSeatId }
     }
 
+    /**
+     * Data transfer spec §7.2: one suspended leaver's transfer on the checklist: whether one can be approved now (ruling 1088: none
+     * stands in the way) and the newest one. Null while the gate is off.
+     */
+    fun leaverTransfer(tenant: Tenant, seatId: UUID): LeaverTransferView? {
+        if (!gates.dataTransfer(tenant)) return null
+        val last = latestForSeats(tenant, listOf(seatId))[seatId]
+        return LeaverTransferView(last == null || !DataTransferRules.blocksAnother(last.shown, last.record.nextCheckAt), last)
+    }
+
     /** Ruling 1071: seats among [seatIds] whose transfer is not over, for the release warning; none while the gate is off. */
     fun unfinishedSeats(tenant: Tenant, seatIds: Collection<UUID>): Set<UUID> =
         if (!gates.dataTransfer(tenant)) emptySet() else transfers.seatsWithUnfinished(tenant.id, seatIds)
@@ -125,9 +142,10 @@ class DataTransferService(
         if (rows.isEmpty()) return emptyMap()
         val emails = seats.emails(tenant.id)
         val byId = proposals.byIds(tenant.id, rows.map { it.proposalId }).associateBy { it.id }
+        val latest = actions.latestForProposals(tenant.id, rows.map { it.proposalId })
         return rows.associate { r ->
             val p = byId[r.proposalId]
-            r.proposalId to TransferView(r, emails[r.recipientSeatId], DataTransferRules.displayStatus(r.status, p?.state, p?.holdReason), p)
+            r.proposalId to TransferView(r, emails[r.recipientSeatId], DataTransferRules.displayStatus(r.status, p?.state, p?.holdReason), p, latest[r.proposalId]?.reason)
         }
     }
 

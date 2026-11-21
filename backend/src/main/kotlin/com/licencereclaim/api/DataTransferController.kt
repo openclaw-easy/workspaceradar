@@ -42,6 +42,17 @@ class DataTransferController(
 ) {
     private val log = LoggerFactory.getLogger(DataTransferController::class.java)
 
+    /**
+     * Data transfer spec §7.2 (M-10): one leaver's transfer as the checklist shows it, so the page can follow a transfer it just
+     * approved, or one it came back to from Google's permission screen, without reloading the whole People page.
+     */
+    @GetMapping
+    fun leaver(@RequestParam seatId: UUID, http: HttpServletRequest): ResponseEntity<com.licencereclaim.api.dto.LeaverTransferDto> {
+        val tenant = tenant(http) ?: return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build()
+        val v = service.leaverTransfer(tenant, seatId) ?: return ResponseEntity.notFound().build()
+        return ResponseEntity.ok(com.licencereclaim.api.dto.LeaverTransferDto(v.offer, v.latest?.toDto(withdrawable(v.latest))))
+    }
+
     /** Whether a transfer can be approved for the leaver [seatId] now, and to whom (ruling 1052). */
     @GetMapping("/options")
     fun options(@RequestParam seatId: UUID, http: HttpServletRequest): ResponseEntity<TransferOptionsDto> {

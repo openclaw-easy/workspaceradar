@@ -13,7 +13,9 @@ enum class ActionOutcome { RUNNING, DONE, FAILED, UNKNOWN_OUTCOME, SKIPPED_CHANG
  * ruling 612), so none of those three is run again by the sweep.
  */
 enum class HoldReason {
-    SCOPE_REQUIRED, RATE_LIMITED, SCAN_STALE, UNKNOWN_OUTCOME, NOT_PAID, PLAN_CHANGED, SCHEDULE_MISSED;
+    SCOPE_REQUIRED, RATE_LIMITED, SCAN_STALE, UNKNOWN_OUTCOME, NOT_PAID, PLAN_CHANGED, SCHEDULE_MISSED,
+    /** Ruling 1093 (M-8): a release of a seat whose file transfer is not over waits for it; re-judged on each run. */
+    TRANSFER_UNFINISHED;
 
     companion object {
         /** The holds the runner never picks up again: only a scan ([UNKNOWN_OUTCOME]) or the admin (the other two) ends them. */

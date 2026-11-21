@@ -268,11 +268,14 @@ class ActionRepository(private val jdbc: JdbcClient) {
      * that dies can leave neither half alone, so no unheld approval with an unknown outcome is left to run again (ruling 21).
      * Each reaped claim says whether its proposal was held (false: it had already left APPROVED, so there was nothing to hold).
      */
-    fun reapStaleClaims(tenantId: UUID, olderThan: Instant, now: Instant): List<ReapedClaim> =
+    fun reapStaleClaims(tenantId: UUID, olderThan: Instant, now: Instant, transferOlderThan: Instant = olderThan): List<ReapedClaim> =
         jdbc.sql(
+            // Ruling 1087: a data transfer's claim is reaped only past its own, longer timeout.
             """with reaped as (
                  update action_evidence set outcome = 'UNKNOWN_OUTCOME', reason = 'CLAIM_TIMED_OUT', finished_at = ?
-                 where tenant_id = ? and outcome = 'RUNNING' and started_at < ? returning tenant_id, proposal_id
+                 where tenant_id = ? and outcome = 'RUNNING'
+                   and started_at < case when kind = 'TRANSFER_DATA' then ?::timestamptz else ?::timestamptz end
+                 returning tenant_id, proposal_id
                ), held as (
                  update agent_proposal p set hold_reason = 'UNKNOWN_OUTCOME'
                  from reaped r where p.tenant_id = r.tenant_id and p.id = r.proposal_id and p.state = 'APPROVED'
@@ -280,11 +283,19 @@ class ActionRepository(private val jdbc: JdbcClient) {
                )
                select r.tenant_id, r.proposal_id, h.id is not null as held
                from reaped r left join held h on h.tenant_id = r.tenant_id and h.id = r.proposal_id""",
-        ).params(Timestamp.from(now), tenantId, Timestamp.from(olderThan)).query { rs, _ ->
+        ).params(Timestamp.from(now), tenantId, Timestamp.from(transferOlderThan), Timestamp.from(olderThan)).query { rs, _ ->
             ReapedClaim(rs.getObject("tenant_id", UUID::class.java), rs.getObject("proposal_id", UUID::class.java), rs.getBoolean("held"))
         }.list()
 
-    /** The tenants [reapStaleClaims] has something to do for. */
+    /**
+     * Ruling 1089 (M-7): whether [actionId] is still this run's live claim: RUNNING and started after [olderThan]. Read right before a
+     * transfer's request, so a claim the reaper already gave up on (and the transfer list may already have settled) sends nothing.
+     */
+    fun stillClaimed(tenantId: UUID, actionId: UUID, olderThan: Instant): Boolean =
+        jdbc.sql("select exists (select 1 from action_evidence where tenant_id = ? and id = ? and outcome = 'RUNNING' and started_at >= ?)")
+            .params(tenantId, actionId, Timestamp.from(olderThan)).query(Boolean::class.java).single()
+
+    /** The tenants [reapStaleClaims] has something to do for (at the shorter timeout: the reap itself applies each kind's own). */
     fun tenantsWithStaleClaims(olderThan: Instant): List<UUID> =
         jdbc.sql("select distinct tenant_id from action_evidence where outcome = 'RUNNING' and started_at < ?")
             .param(Timestamp.from(olderThan)).query { rs, _ -> rs.getObject("tenant_id", UUID::class.java) }.list()

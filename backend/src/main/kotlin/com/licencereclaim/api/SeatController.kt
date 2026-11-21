@@ -171,16 +171,23 @@ class SeatController(
         if (job.status != ScanStatus.COMPLETE && job.status != ScanStatus.PARTIAL) return emptyList<LeaverDto>() to false
         return try {
             val views = leaverChecklists.forScan(tenant, job)
-            val transfers = dataTransfers?.takeIf { it.enabled(tenant) }
+            val suspended = views.filter { it.entry.kind == com.licencereclaim.adminlog.LeaverKind.SUSPENDED }.map { it.entry.seatId }
             // Ruling 1050: offered for a suspended leaver only (a deleted user's files can no longer be transferred from here).
-            val latest = transfers?.latestForSeats(tenant, views.filter { it.entry.kind == com.licencereclaim.adminlog.LeaverKind.SUSPENDED }.map { it.entry.seatId }).orEmpty()
+            // Ruling 1096 (M-9): the transfer read is optional; its failure leaves the checklist without it, never unavailable.
+            val latest = try {
+                dataTransfers?.takeIf { it.enabled(tenant) }?.let { it.latestForSeats(tenant, suspended) }
+            } catch (e: Exception) {
+                org.slf4j.LoggerFactory.getLogger(SeatController::class.java)
+                    .warn("Transfers could not be read for tenant {} scan {}: {}", tenant.id, job.id, e.javaClass.name)
+                null
+            }
             views.map { v ->
                 val dto = v.toDto()
-                if (transfers == null || v.entry.kind != com.licencereclaim.adminlog.LeaverKind.SUSPENDED) dto
+                if (latest == null || v.entry.kind != com.licencereclaim.adminlog.LeaverKind.SUSPENDED) dto
                 else {
                     val last = latest[v.entry.seatId]
                     dto.copy(dataTransfer = com.licencereclaim.api.dto.LeaverTransferDto(
-                        offer = last == null || last.shown.final,
+                        offer = last == null || !com.licencereclaim.agent.DataTransferRules.blocksAnother(last.shown, last.record.nextCheckAt),
                         latest = last?.toDto(DataTransferController.withdrawable(last)),
                     ))
                 }

@@ -31,7 +31,7 @@ import kotlin.random.Random
  * [GoogleCall] for the evidence row, and [com.licencereclaim.agent.ActionRules] decides what it means.
  *
  * A `Retry-After` is honoured up to [maxRetryAfterMs] (30 s by default), not the read client's
- * two minutes: one execution must stay well inside [com.licencereclaim.agent.ActionRules.CLAIM_TIMEOUT],
+ * two minutes: one execution must stay well inside its kind's claim timeout ([com.licencereclaim.agent.ActionRules.claimTimeout]),
  * which states the arithmetic.
  *
  * Each token refresh and each exchange runs under [callDeadline], whole. The client's read timeout ends when the headers
@@ -216,7 +216,7 @@ class HttpGoogleWorkspaceWriter(
         private const val USER_WRITE_FIELDS = "id,primaryEmail,suspended"
         /** What a data transfer's reads of the two users need and keep (data transfer spec §4.3): who, suspended, archived. */
         private const val TRANSFER_PARTY_FIELDS = "id,primaryEmail,suspended,archived"
-        /** One page of applications or transfers; Google's default and its documented maximum is not stated, 100 is its default. */
+        /** One page of applications or transfers: 100, Google's documented default; Google states no maximum. */
         private const val TRANSFER_PAGE = 100
         // The only path segments in this package (ArchitectureTest reads them as the allow-list).
         private const val PRODUCT = "/apps/licensing/v1/product/"

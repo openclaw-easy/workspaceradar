@@ -44,8 +44,13 @@ class RollbackDataTransferTest : ActionsTestBase() {
         val others = count("select count(*) from agent_proposal where tenant_id = ? and kind <> 'TRANSFER_DATA'", t)
         assertThat(others).isPositive()
 
+        val held = jdbc.sql("select id from agent_proposal where tenant_id = ? and kind = 'RELEASE_LICENCE' limit 1").param(t).query(UUID::class.java).single()
+        jdbc.sql("update agent_proposal set state = 'APPROVED', decided_at = now(), hold_reason = 'TRANSFER_UNFINISHED' where id = ?").param(held).update()
+
         run()
 
+        assertThat(jdbc.sql("select hold_reason from agent_proposal where id = ?").param(held).query(String::class.java).list().single())
+            .describedAs("an older build's HoldReason has no TRANSFER_UNFINISHED").isNull()
         assertThat(count("select count(*) from agent_proposal where tenant_id = ? and kind = 'TRANSFER_DATA'", t)).isZero()
         assertThat(count("select count(*) from action_evidence where tenant_id = ? and kind = 'TRANSFER_DATA'", t)).isZero()
         assertThat(count("select count(*) from data_transfer where tenant_id = ?", t)).isZero()

@@ -43,6 +43,9 @@ class FeatureGates(
      */
     fun dataTransfer(t: Tenant): Boolean = agent.actionsEnabled && (dataTransferEnabled || t.googleCustomerId in dataTransferPreview)
 
+    /** N-9: whether data transfers can be on for any tenant at all; off, the transfer poll reads nothing, not even the database. */
+    fun dataTransferAnywhere(): Boolean = agent.actionsEnabled && (dataTransferEnabled || dataTransferPreview.isNotEmpty())
+
     /** The Google customer ids the security reads are previewed for while the flag is off. */
     val securityReadsPreview: Set<String> = idSet(securityReadsPreviewCustomerIds)
 

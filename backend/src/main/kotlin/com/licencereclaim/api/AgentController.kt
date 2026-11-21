@@ -711,7 +711,13 @@ class AgentController(
             val tenantNow = if (planChanged.isEmpty() || figures == null) null else tenants.find(tenantId)
             // Ruling 1071: an open or waiting release on a seat whose transfer is not over says so; read once for the page.
             val releaseSeats = rows.filter { it.kind == ProposalKind.RELEASE_LICENCE && it.state in OPEN_STATES }.mapNotNull { it.subjectId }.toSet()
-            val unfinished = if (releaseSeats.isEmpty() || dataTransfers == null) emptySet() else tenants.find(tenantId)?.let { dataTransfers.unfinishedSeats(it, releaseSeats) }.orEmpty()
+            // Ruling 1096 (M-9): extra, like the leaver's summary; a failure leaves the page without the warning.
+            val unfinished = if (releaseSeats.isEmpty() || dataTransfers == null) emptySet() else try {
+                tenants.find(tenantId)?.let { dataTransfers.unfinishedSeats(it, releaseSeats) }.orEmpty()
+            } catch (e: Exception) {
+                log.warn("tenant {}: the transfer warning could not be read: {}", tenantId, e.javaClass.simpleName)
+                emptySet()
+            }
             val currentFigures = tenantNow?.let { t -> currentFigures(t, planChanged.filter { ScheduleRules.planChanged(it.schedule!!, t) }) }.orEmpty()
             return rows.map { p ->
                 val days = p.findingIds.firstNotNullOfOrNull { byFinding[it]?.details?.get("daysInactive") as? Number }?.toInt()
@@ -772,7 +778,12 @@ class AgentController(
             val undoneBy = actions.undoneBy(tenantId, rows.map { it.id })
             val now = clock.instant()
             val transferRows = rows.filter { it.kind == ProposalKind.TRANSFER_DATA }.map { it.proposalId }
-            val transferViews = if (transferRows.isEmpty() || dataTransfers == null) emptyMap() else tenants.find(tenantId)?.let { dataTransfers.views(it, transferRows) }.orEmpty()
+            val transferViews = if (transferRows.isEmpty() || dataTransfers == null) emptyMap() else try {
+                tenants.find(tenantId)?.let { dataTransfers.views(it, transferRows) }.orEmpty()
+            } catch (e: Exception) {
+                log.warn("tenant {}: transfer rows could not be read: {}", tenantId, e.javaClass.simpleName)
+                emptyMap()
+            }
             return rows.map { a ->
                 val p = figures[a.proposalId]
                 // Only a done action with an inverse can be undone; the seat query is skipped for the rest.

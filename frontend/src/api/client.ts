@@ -40,6 +40,7 @@
  */
 
 import type {
+  LeaverTransferDto,
   TransferApprovalDto,
   TransferOptionsDto,
   ApprovalDto,
@@ -219,6 +220,11 @@ export function approve(id: string, scheduledFor?: string): Promise<FetchResult<
 export function approveAll(ids: string[], scheduledFor?: string): Promise<FetchResult<ApproveAllResponseDto>> {
   const body: ApproveAllRequestDto = scheduledFor === undefined ? { ids } : { ids, scheduledFor };
   return postJson<ApproveAllResponseDto>(`${AGENT}/proposals/approve-all`, body);
+}
+
+/** Data transfer spec §7.2: one leaver's transfer as the checklist shows it, to follow it after an approval or a grant. */
+export function leaverTransfer(seatId: string): Promise<FetchResult<LeaverTransferDto>> {
+  return fetchJson<LeaverTransferDto>(`${AGENT}/transfers?seatId=${encodeURIComponent(seatId)}`);
 }
 
 /** Data transfer spec §3.1: whether a transfer can be approved for the leaver [seatId] now, and to whom. */

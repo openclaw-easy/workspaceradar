@@ -95,7 +95,11 @@ class ArchitectureTest {
             "/admin/datatransfer/v1/applications", "/admin/datatransfer/v1/transfers", "/admin/datatransfer/v1/transfers/",
         )
         // Every call the writer performs, by its endpoint name and verb: the four writes and the reads that check them.
-        val performed = Regex("perform\\(\"([a-zA-Z.]+)\", \"([A-Z]+)\"").findAll(text).map { it.groupValues[1] to it.groupValues[2] }.toSet()
+        // N-3: the endpoint and verb may sit on the call's next lines; every call site must be read by name, or the pin is blind.
+        val calls = Regex("""perform\(\s*"([a-zA-Z.]+)",\s*"([A-Z]+)"""").findAll(text).toList()
+        val callSites = Regex("""(?<!fun )\bperform\(""").findAll(text).count()
+        assertThat(calls).describedAs("every perform( call names its endpoint and verb").hasSize(callSites)
+        val performed = calls.map { it.groupValues[1] to it.groupValues[2] }.toSet()
         assertThat(performed.filter { it.second != "GET" }).containsExactlyInAnyOrder(
             "licensing.licenseAssignments.delete" to "DELETE", "licensing.licenseAssignments.insert" to "POST",
             "directory.users.update" to "PUT", "datatransfer.transfers.insert" to "POST",

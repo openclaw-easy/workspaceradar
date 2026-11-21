@@ -20,7 +20,15 @@ import type {
 } from "../api/types";
 import { fetchJson, type FetchResult } from "../api/client";
 import { formatLongDate } from "../format/date";
-import { transferStatusLabel, transferStatusText, transferStatusTone } from "./transferCopy";
+import {
+  RELEASE_HELD_FOR_TRANSFER,
+  TRANSFER_CREDENTIAL_REJECTED,
+  TRANSFER_DIDNT_CONFIRM,
+  TRANSFER_NOT_LISTED_DETAIL,
+  transferStatusLabel,
+  transferStatusText,
+  transferStatusTone,
+} from "./transferCopy";
 import { SECURITY_GRANT_PARTIAL, SECURITY_GRANT_PARTIAL_FROM_SETTINGS } from "./securityCopy";
 import { formatMoney } from "../format/money";
 import { DECIDED_TEXT, proposalStateText, SIGN_IN_AGAIN_TEXT } from "./agent";
@@ -44,6 +52,7 @@ const HOLD: Record<HoldReason, string> = {
   NOT_PAID: NOT_PAID_TEXT,
   PLAN_CHANGED: PLAN_CHANGED_TEXT,
   SCHEDULE_MISSED: SCHEDULE_MISSED_TEXT,
+  TRANSFER_UNFINISHED: RELEASE_HELD_FOR_TRANSFER,
 };
 
 /** Why an approved proposal is waiting, in plain words. */
@@ -118,6 +127,7 @@ const SKIPPED_WHEN_LOOKED: Record<string, string> = {
   TRANSFER_IN_PROGRESS: "a transfer of these files was already under way at Google",
   TRANSFER_NOT_RECORDED: "the transfer's recipient was not recorded",
   DATA_TRANSFER_OFF: "transferring files is switched off for now",
+  SOURCE_ARCHIVED: "the account had been archived when I looked",
 };
 
 function skippedClause(reason: string | null): string | null {
@@ -159,6 +169,15 @@ export function actionOutcomeText(a: Pick<ActionDto, "outcome" | "reason"> & { k
   if (a.kind === "TRANSFER_DATA" && a.outcome === "DONE") {
     if (a.transfer) return { label: transferStatusLabel(a.transfer.status), tone: transferStatusTone(a.transfer.status), detail: transferStatusText(a.transfer) };
     return { label: "Requested", tone: "default", detail: "Google accepted the request. Only Google's own \"completed\" means the files have moved." };
+  }
+  // Review I-3: no scan settles a transfer and Radar never proposes one, so neither is promised.
+  if (a.kind === "TRANSFER_DATA" && a.outcome === "UNKNOWN_OUTCOME") return { label: "Unconfirmed", tone: "warning", detail: TRANSFER_DIDNT_CONFIRM };
+  if (a.kind === "TRANSFER_DATA" && a.outcome === "FAILED") {
+    if (a.reason === "UNKNOWN_OUTCOME_UNSETTLED") return { label: "Not listed", tone: "error", detail: TRANSFER_NOT_LISTED_DETAIL };
+    if (credentialRejected(a.reason)) return { label: "Failed", tone: "error", detail: TRANSFER_CREDENTIAL_REJECTED };
+    if (a.reason === "CLAIM_LOST") return { label: "Failed", tone: "error", detail: "The run was interrupted before the request, so nothing was sent. You can transfer again from the leaver checklist." };
+    const code = httpCode(a.reason);
+    if (code !== null) return { label: "Refused", tone: "error", detail: `Google refused the request (${code}). Nothing was transferred. You can transfer again from the leaver checklist.` };
   }
   switch (a.outcome) {
     case "DONE":

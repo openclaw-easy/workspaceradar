@@ -2,9 +2,16 @@ import { describe, expect, it } from "vitest";
 import type { TransferStatus } from "../api/types";
 import { actionDto } from "../test/agent";
 import { actionOutcomeText, featureGrantUrl } from "./actions";
-import { transferStatusLabel, transferStatusText, transferStatusTone } from "./transferCopy";
+import {
+  TRANSFER_CREDENTIAL_REJECTED,
+  TRANSFER_DIDNT_CONFIRM,
+  TRANSFER_NOT_LISTED_DETAIL,
+  transferStatusLabel,
+  transferStatusText,
+  transferStatusTone,
+} from "./transferCopy";
 
-const ALL: TransferStatus[] = ["WAITING", "REQUESTED", "IN_PROGRESS", "COMPLETED", "FAILED", "NOT_SENT", "UNCONFIRMED", "UNRECOGNISED"];
+const ALL: TransferStatus[] = ["WAITING", "REQUESTED", "IN_PROGRESS", "COMPLETED", "FAILED", "NOT_SENT", "REFUSED", "NOT_LISTED", "UNCONFIRMED", "UNRECOGNISED"];
 
 function t(status: TransferStatus) {
   return {
@@ -33,6 +40,29 @@ describe("transfer copy", () => {
       "The account was no longer suspended when I looked.",
     );
     expect(actionOutcomeText(actionDto({ kind: "RELEASE_LICENCE", outcome: "DONE", reason: null })).label).toBe("Done");
+  });
+
+  it("an unconfirmed, not listed or rejected transfer promises no scan and no new proposal (I-3)", () => {
+    const unknown = actionOutcomeText(actionDto({ kind: "TRANSFER_DATA", outcome: "UNKNOWN_OUTCOME", reason: "NO_ANSWER" }));
+    expect(unknown.detail).toBe(TRANSFER_DIDNT_CONFIRM);
+    const notListed = actionOutcomeText(actionDto({ kind: "TRANSFER_DATA", outcome: "FAILED", reason: "UNKNOWN_OUTCOME_UNSETTLED" }));
+    expect(notListed.detail).toBe(TRANSFER_NOT_LISTED_DETAIL);
+    const rejected = actionOutcomeText(actionDto({ kind: "TRANSFER_DATA", outcome: "FAILED", reason: "PRECHECK_CREDENTIAL_REJECTED" }));
+    expect(rejected.detail).toBe(TRANSFER_CREDENTIAL_REJECTED);
+    const refused = actionOutcomeText(actionDto({ kind: "TRANSFER_DATA", outcome: "FAILED", reason: "HTTP_400" }));
+    expect(refused.detail).toBe("Google refused the request (400). Nothing was transferred. You can transfer again from the leaver checklist.");
+    for (const o of [unknown, notListed, rejected, refused]) expect(o.detail).not.toMatch(/scan|propose/);
+  });
+
+  it("the checklist says Google refused, or did not list it, never that nothing was asked (I-2)", () => {
+    expect(transferStatusText({ ...t("REFUSED"), reason: "HTTP_400" })).toBe(
+      "Files and future calendar events to colleague@x.test: Google refused the request (400). Nothing was transferred. The details are under Activity.",
+    );
+    expect(transferStatusText(t("NOT_LISTED"))).toContain("its list of transfers does not show it");
+    expect(transferStatusText({ ...t("NOT_SENT"), reason: "SOURCE_NOT_SUSPENDED" })).toContain("no longer suspended");
+    expect(transferStatusText({ ...t("UNRECOGNISED"), googleStatus: "completed", calendarStatus: "failed" })).toContain('Calendar "failed"');
+    expect(transferStatusText(t("UNRECOGNISED"))).toContain("no longer lists");
+    expect(transferStatusText({ ...t("WAITING"), expiresAt: "2026-11-23T10:00:00Z" })).toContain("it lapses and nothing is sent");
   });
 
   it("the transfer grant names its feature", () => {

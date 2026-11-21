@@ -28,6 +28,12 @@ object DataTransferRules {
     /** Ruling 1059: rooms and resources of the future events are released to the new organiser. */
     val CALENDAR_PARAMS: Map<String, List<String>> = mapOf("RELEASE_RESOURCES" to listOf("TRUE"))
 
+    /**
+     * Ruling 1095 (M-11): an approved transfer that has not reached Google within this long (held for Google's permission, the rate
+     * or a scan) expires, and the admin approves it again: an irreversible change does not run days later unattended.
+     */
+    val APPROVAL_LIFETIME: Duration = Duration.ofDays(2)
+
     /** Ruling 1066: how long after an unknown outcome the transfer list is read to settle it (Google lists a request at once). */
     val SETTLE_AFTER: Duration = Duration.ofMinutes(10)
     /** Ruling 1066: a transfer Google lists as requested up to this long before the claim started is still this action's (clock skew). */
@@ -61,16 +67,34 @@ object DataTransferRules {
         COMPLETED,
         /** Google says the transfer failed. */
         FAILED,
-        /** Radar did not ask Google: the action failed or was skipped before the request. */
+        /** Radar did not ask Google: no `transfers.insert` was made (the action failed or was skipped before it, or never ran). */
         NOT_SENT,
+        /** Ruling 1086: Google answered the request with a refusal (a 4xx); nothing was transferred. */
+        REFUSED,
+        /** Ruling 1086: the request may have reached Google, and Google's list of transfers, read afterwards, does not show it. */
+        NOT_LISTED,
         /** The request may have reached Google and no answer came back; the transfer list settles it (ruling 1066). */
         UNCONFIRMED,
         /** Google answered with a status Radar does not know, or no longer knows the transfer. Never read as done. */
         UNRECOGNISED;
 
         /** Nothing more will change: no further status read. */
-        val final: Boolean get() = this == COMPLETED || this == FAILED || this == NOT_SENT
+        val final: Boolean get() = this in FINAL
     }
+
+    /** The statuses no read moves: Google's own end, or Radar's record that nothing (more) was asked. */
+    val FINAL: Set<TransferStatus> = setOf(TransferStatus.COMPLETED, TransferStatus.FAILED, TransferStatus.NOT_SENT, TransferStatus.REFUSED, TransferStatus.NOT_LISTED)
+
+    /**
+     * Ruling 1088: whether a transfer still stands in the way of another for the same leaver. A final one does not; nor does one whose
+     * status Radar does not know once its reads have ended ([nextCheck] said never, or Google no longer lists it), or it would block
+     * that leaver for ever. A second request is still refused while Google lists one under way (the run's transfer-list check).
+     */
+    fun blocksAnother(status: TransferStatus, nextCheckAt: Instant?): Boolean =
+        !status.final && !(status == TransferStatus.UNRECOGNISED && nextCheckAt == null)
+
+    /** The application ids a request asked for. */
+    fun applicationIds(includeCalendar: Boolean): Set<String> = applications(includeCalendar).map { it.applicationId }.toSet()
 
     /**
      * Ruling 1062: Google's `overallTransferStatusCode` (or an application's `applicationTransferStatus`), compared without case
@@ -96,6 +120,18 @@ object DataTransferRules {
         val requestTime: Instant?,
     ) {
         val status: TransferStatus get() = statusOf(overall)
+
+        /**
+         * Ruling 1090: Radar's status for a transfer that asked for [requested] applications. Google's overall `completed` is
+         * completed only when every requested application's own status is `completed` or absent; an application that says otherwise
+         * makes it unknown (both codes are kept and shown). Every other overall code reads as [statusOf] reads it.
+         */
+        fun statusFor(requested: Set<String>): TransferStatus {
+            val overallStatus = status
+            if (overallStatus != TransferStatus.COMPLETED) return overallStatus
+            val disagrees = requested.any { id -> apps[id]?.let { statusOf(it) != TransferStatus.COMPLETED } == true }
+            return if (disagrees) TransferStatus.UNRECOGNISED else TransferStatus.COMPLETED
+        }
     }
 
     /** A `DataTransfer` body, or null when it is not one (not JSON, not an object). */
@@ -158,7 +194,7 @@ object DataTransferRules {
     enum class Party { SOURCE, RECIPIENT }
 
     /** What the fresh Directory read says about one side (ruling 1054). */
-    enum class FreshParty { FINE, GONE, ADDRESS_CHANGED, SOURCE_NOT_SUSPENDED, RECIPIENT_NOT_ACTIVE, UNREADABLE }
+    enum class FreshParty { FINE, GONE, ADDRESS_CHANGED, SOURCE_NOT_SUSPENDED, SOURCE_ARCHIVED, RECIPIENT_NOT_ACTIVE, UNREADABLE }
 
     /**
      * Ruling 1054: the leaver must still be suspended; the recipient must be neither suspended nor archived (Google's own rule for
@@ -172,13 +208,16 @@ object DataTransferRules {
         val email = user.text("primaryEmail") ?: return FreshParty.UNREADABLE
         if (!email.trim().equals(expectedEmail.trim(), ignoreCase = true)) return FreshParty.ADDRESS_CHANGED
         val suspended = user.get("suspended")?.takeIf { it.isBoolean }?.booleanValue() ?: return FreshParty.UNREADABLE
+        // Google leaves `archived` out for an account that is not archived; only an explicit true counts.
+        val archived = user.get("archived")?.takeIf { it.isBoolean }?.booleanValue() ?: false
         return when (party) {
-            Party.SOURCE -> if (suspended) FreshParty.FINE else FreshParty.SOURCE_NOT_SUSPENDED
-            Party.RECIPIENT -> {
-                // Google leaves `archived` out for an account that is not archived; only an explicit true refuses.
-                val archived = user.get("archived")?.takeIf { it.isBoolean }?.booleanValue() ?: false
-                if (suspended || archived) FreshParty.RECIPIENT_NOT_ACTIVE else FreshParty.FINE
+            // Ruling 1080 (N-6): an archived leaver is not offered, so one archived since the approval is not transferred either.
+            Party.SOURCE -> when {
+                archived -> FreshParty.SOURCE_ARCHIVED
+                suspended -> FreshParty.FINE
+                else -> FreshParty.SOURCE_NOT_SUSPENDED
             }
+            Party.RECIPIENT -> if (suspended || archived) FreshParty.RECIPIENT_NOT_ACTIVE else FreshParty.FINE
         }
     }
 
@@ -209,6 +248,9 @@ object DataTransferRules {
 
     const val SOURCE_NOT_SUSPENDED = "SOURCE_NOT_SUSPENDED"
     const val RECIPIENT_NOT_ACTIVE = "RECIPIENT_NOT_ACTIVE"
+    const val SOURCE_ARCHIVED = "SOURCE_ARCHIVED"
+    /** Ruling 1089 (M-7): the claim was reaped while this run was still alive, so the request is not sent. */
+    const val CLAIM_LOST = "CLAIM_LOST"
     /** The action's reason when the transfer list settled an unknown outcome as requested (ruling 1066). */
     const val SETTLED_BY_TRANSFER_LIST = "SETTLED_BY_TRANSFER_LIST"
 
@@ -227,13 +269,34 @@ object DataTransferRules {
         }
     }
 
+    /** What a transfer list read after an unknown outcome says about it (ruling 1066). */
+    sealed interface Settlement {
+        /** It is in the list: the request landed. */
+        data class Found(val transfer: ParsedTransfer) : Settlement
+        /** The whole list was read and it is not there. */
+        data object NotListed : Settlement
+        /** The list cannot tell (more pages, or a transfer to that recipient Radar cannot date): read again later. */
+        data object Undecided : Settlement
+    }
+
     /**
-     * Ruling 1066: the transfer this action asked for, in a list read after an unknown outcome: the same recipient, requested
-     * no earlier than [claimedAt] less [SETTLE_SKEW]. A row without a request time cannot be dated and is not taken as ours.
+     * Ruling 1066, 1091: the transfer this action asked for, in a list read after an unknown outcome: the same recipient, requested
+     * no earlier than [claimedAt] less [SETTLE_SKEW], and not a transfer Radar already holds under another approval ([knownIds],
+     * N-7). Not found only when the list is all there is and no transfer to that recipient is undated: an undated one might be ours.
      */
-    fun settledBy(page: TransferPage, newOwnerUserId: String, claimedAt: Instant): ParsedTransfer? =
-        page.transfers.filter { it.newOwnerUserId == newOwnerUserId && it.requestTime?.let { t -> !t.isBefore(claimedAt.minus(SETTLE_SKEW)) } == true }
-            .maxByOrNull { it.requestTime!! }
+    fun settle(page: TransferPage, newOwnerUserId: String, claimedAt: Instant, knownIds: Set<String> = emptySet()): Settlement {
+        val toRecipient = page.transfers.filter { it.newOwnerUserId == newOwnerUserId && (it.id == null || it.id !in knownIds) }
+        val found = toRecipient.filter { it.requestTime?.let { t -> !t.isBefore(claimedAt.minus(SETTLE_SKEW)) } == true }.maxByOrNull { it.requestTime!! }
+        return when {
+            found != null -> Settlement.Found(found)
+            page.more || toRecipient.any { it.requestTime == null } -> Settlement.Undecided
+            else -> Settlement.NotListed
+        }
+    }
+
+    /** The transfer [settle] found, or null; kept for the status read's list fallback. */
+    fun settledBy(page: TransferPage, newOwnerUserId: String, claimedAt: Instant, knownIds: Set<String> = emptySet()): ParsedTransfer? =
+        (settle(page, newOwnerUserId, claimedAt, knownIds) as? Settlement.Found)?.transfer
 
     private fun read(body: String?): JsonNode? = try { body?.let { json.readTree(it) } } catch (e: Exception) { null }
 

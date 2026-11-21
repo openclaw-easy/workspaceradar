@@ -3,12 +3,16 @@
  * Google's terms (only Google's own "completed" reads as done), and the one button that opens the transfer dialog while a
  * transfer can be approved. A transfer that is only waiting can be withdrawn; once it has started there is no undo.
  * Rendered only when the server sent `dataTransfer` (the feature is on for the tenant and the leaver is suspended).
+ *
+ * Review M-10: the run is asynchronous, so after an approval, and on coming back from Google's permission screen to this leaver,
+ * the row is read again every few seconds for a short while, until it leaves "Waiting to start". A new answer from the page
+ * (a reload) replaces what this row learnt.
  */
 import { Alert, Box, Button, Chip, Typography } from "@mui/material";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { leaverTransfer } from "../api/client";
 import type { LeaverTransferDto, TransferDto } from "../api/types";
-import { withdrawApproval } from "../lib/actions";
-import { featureGrantUrl } from "../lib/actions";
+import { featureGrantUrl, withdrawApproval } from "../lib/actions";
 import { TRANSFER_BUTTON, transferStatusLabel, transferStatusText, transferStatusTone } from "../lib/transferCopy";
 import TransferDialog from "./TransferDialog";
 
@@ -16,22 +20,56 @@ export interface LeaverTransferProps {
   seatId: string;
   email: string;
   transfer: LeaverTransferDto;
+  /** How often to read the row again while it waits, in ms. */
+  pollMs?: number;
+  /** How many reads at most, after an approval or a return from Google. */
+  pollTimes?: number;
 }
 
-export default function LeaverTransfer({ seatId, email, transfer }: LeaverTransferProps) {
-  // What this page learnt since it loaded: an approval or a withdrawal here, before the next reload says so itself.
+/** The page came back from Google's permission screen to this leaver (`/people?granted=1#leaver-{seat}`). */
+function returnedFromGrant(seatId: string): boolean {
+  if (typeof window === "undefined") return false;
+  return window.location.hash === `#leaver-${seatId}` && /[?&](granted|grant_error)=/.test(window.location.search);
+}
+
+export default function LeaverTransfer({ seatId, email, transfer, pollMs = 3000, pollTimes = 20 }: LeaverTransferProps) {
   const [latest, setLatest] = useState<TransferDto | undefined>(transfer.latest);
   const [offer, setOffer] = useState(transfer.offer);
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [polls, setPolls] = useState(() => (returnedFromGrant(seatId) ? pollTimes : 0));
+
+  // A newer answer from the page wins over what this row learnt (M-10).
+  const serverKey = `${transfer.offer}|${transfer.latest?.proposalId ?? ""}|${transfer.latest?.status ?? ""}|${transfer.latest?.holdReason ?? ""}`;
+  useEffect(() => {
+    setLatest(transfer.latest);
+    setOffer(transfer.offer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverKey]);
+
+  useEffect(() => {
+    if (polls <= 0) return;
+    const timer = setTimeout(() => {
+      void leaverTransfer(seatId).then((r) => {
+        if (r.kind === "ok" && r.value) {
+          setLatest(r.value.latest);
+          setOffer(r.value.offer);
+          // Done waiting once it is no longer waiting to start, or is waiting for something only the admin gives.
+          const waiting = r.value.latest?.status === "WAITING";
+          setPolls((n) => (waiting ? n - 1 : 0));
+        } else setPolls(0);
+      });
+    }, pollMs);
+    return () => clearTimeout(timer);
+  }, [polls, pollMs, seatId]);
 
   async function withdraw(t: TransferDto) {
     setBusy(true);
     const r = await withdrawApproval(t.proposalId);
     setBusy(false);
     if (r.kind === "withdrawn") {
-      setLatest({ ...t, status: "NOT_SENT", withdrawable: false });
+      setLatest({ ...t, status: "NOT_SENT", withdrawable: false, holdReason: null, expiresAt: null });
       setOffer(true);
       setNote("Withdrawn. Nothing was asked of Google.");
     } else if (r.kind === "failed") setNote(r.text);
@@ -46,7 +84,7 @@ export default function LeaverTransfer({ seatId, email, transfer }: LeaverTransf
           {transferStatusText(latest)}
         </Typography>
       )}
-      {latest?.status === "WAITING" && latest.holdReason === "SCOPE_REQUIRED" && (
+      {latest?.status === "WAITING" && latest.holdReason === "SCOPE_REQUIRED" && polls === 0 && (
         <Button size="small" href={featureGrantUrl("DATA_TRANSFER", `/people#leaver-${seatId}`)} sx={{ mr: 1 }}>
           Allow in Google
         </Button>
@@ -76,6 +114,7 @@ export default function LeaverTransfer({ seatId, email, transfer }: LeaverTransf
             setOffer(false);
             setOpen(false);
             setNote(null);
+            setPolls(pollTimes);
           }}
         />
       )}

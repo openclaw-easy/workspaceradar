@@ -25,7 +25,7 @@ data class TransferApprovalDto(val transfer: TransferDto, val grantUrl: String?)
 
 /**
  * One transfer as the app shows it (spec §7.2). [status] is Radar's ([TransferStatus]); [googleStatus], [driveStatus] and
- * [calendarStatus] are Google's own codes, verbatim. [reason] is the action's reason when it did not reach Google.
+ * [calendarStatus] are Google's own codes, verbatim, or null when Google gave none.
  */
 data class TransferDto(
     val proposalId: UUID,
@@ -46,6 +46,10 @@ data class TransferDto(
     val holdReason: HoldReason?,
     /** Approved and only waiting (held for the scope, the rate or a scan): the admin may still withdraw it. */
     val withdrawable: Boolean,
+    /** The action's reason when it did not go through (`HTTP_400`, `SOURCE_NOT_SUSPENDED`, ...); null otherwise. */
+    val reason: String? = null,
+    /** When an approval that has not reached Google lapses (ruling 1095); null once it ran. */
+    val expiresAt: Instant? = null,
 )
 
 fun TransferView.toDto(withdrawable: Boolean = false) = TransferDto(
@@ -53,7 +57,8 @@ fun TransferView.toDto(withdrawable: Boolean = false) = TransferDto(
     includeCalendar = record.includeCalendar, status = shown, googleStatus = record.googleStatus, driveStatus = record.driveStatus,
     calendarStatus = record.calendarStatus, approvedBy = proposal?.decidedBy, approvedAt = proposal?.decidedAt, requestedAt = record.requestedAt,
     checkedAt = record.checkedAt, finishedAt = record.finishedAt, actionId = record.actionId, holdReason = proposal?.holdReason,
-    withdrawable = withdrawable,
+    withdrawable = withdrawable, reason = reason.takeIf { record.actionId != null },
+    expiresAt = proposal?.expiresAt?.takeIf { shown == TransferStatus.WAITING },
 )
 
 /**

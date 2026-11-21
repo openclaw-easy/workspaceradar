@@ -176,7 +176,11 @@ class HttpGoogleWorkspaceWriterTest {
         // Data transfer spec §4.3: the two Directory reads, the applications list, the transfer list, the request (ruling 1068).
         val transfer = perCall.multipliedBy(5)
         assertThat(transfer).isEqualTo(Duration.ofSeconds(1350))
-        assertThat(ActionRules.CLAIM_TIMEOUT).isGreaterThanOrEqualTo(transfer.multipliedBy(2))
+        assertThat(ActionRules.TRANSFER_CLAIM_TIMEOUT).isGreaterThanOrEqualTo(transfer.multipliedBy(2))
+        // Ruling 1087: every other kind keeps the 30 minutes its three calls need.
+        assertThat(ActionRules.CLAIM_TIMEOUT).isEqualTo(Duration.ofMinutes(30))
+        assertThat(ActionRules.claimTimeout(com.licencereclaim.agent.ProposalKind.RELEASE_LICENCE)).isEqualTo(ActionRules.CLAIM_TIMEOUT)
+        assertThat(ActionRules.claimTimeout(com.licencereclaim.agent.ProposalKind.TRANSFER_DATA)).isEqualTo(ActionRules.TRANSFER_CLAIM_TIMEOUT)
         // Not the client's timeouts alone: those stop once the headers arrive.
         assertThat(HttpGoogleWorkspaceWriter.CALL_DEADLINE).isEqualTo(RestClientConfig.CONNECT_TIMEOUT.plus(RestClientConfig.READ_TIMEOUT))
         assertThat(ActionRules.CLAIM_TIMEOUT).isGreaterThanOrEqualTo(execution.multipliedBy(2))

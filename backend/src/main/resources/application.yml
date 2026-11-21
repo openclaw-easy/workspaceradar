@@ -218,3 +218,6 @@ agent:
   sweep-interval-ms: ${AGENT_SWEEP_INTERVAL_MS:900000}
   # How often the action runner looks for approved proposals to execute (step 2).
   action-sweep-interval-ms: ${AGENT_ACTION_SWEEP_INTERVAL_MS:60000}
+  # How often the data transfer poll reads where requested transfers stand (data transfer spec §4.4); nothing while the
+  # feature is off for every tenant.
+  transfer-poll-interval-ms: ${AGENT_TRANSFER_POLL_INTERVAL_MS:120000}

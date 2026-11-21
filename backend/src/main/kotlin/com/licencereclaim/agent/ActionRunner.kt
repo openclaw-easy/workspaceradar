@@ -56,7 +56,7 @@ class ActionRunner(
     }
 
     /**
-     * Marks every claim older than [ActionRules.CLAIM_TIMEOUT] at [now] UNKNOWN_OUTCOME and holds its proposal, both in the
+     * Marks every claim older than its kind's timeout ([ActionRules.claimTimeout]) at [now] UNKNOWN_OUTCOME and holds its proposal, both in the
      * one statement of [ActionRepository.reapStaleClaims], so a reaper that dies midway leaves nothing to run again. Returns how many.
      *
      * Under the tenant lock, as the claim is: a claim reads that nothing is unknown, then inserts, and a reap landing between the
@@ -64,8 +64,9 @@ class ActionRunner(
      */
     fun reap(now: Instant): Int {
         val olderThan = now.minus(ActionRules.CLAIM_TIMEOUT)
+        val transferOlderThan = now.minus(ActionRules.TRANSFER_CLAIM_TIMEOUT)
         return actions.tenantsWithStaleClaims(olderThan).sumOf { tenant ->
-            val reaped = jobs.inTenantLock(tenant) { actions.reapStaleClaims(tenant, olderThan, now) }
+            val reaped = jobs.inTenantLock(tenant) { actions.reapStaleClaims(tenant, olderThan, now, transferOlderThan) }
             reaped.forEach { (tenantId, proposalId, held) ->
                 if (held) log.warn("tenant {}: action on proposal {} timed out mid-call; marked unknown and held", tenantId, proposalId)
                 else log.warn("tenant {}: action on proposal {} timed out mid-call; marked unknown (the proposal had left APPROVED, nothing to hold)", tenantId, proposalId)

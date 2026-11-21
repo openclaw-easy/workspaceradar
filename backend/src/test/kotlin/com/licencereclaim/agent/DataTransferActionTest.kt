@@ -143,7 +143,106 @@ class DataTransferActionTest : ActionsTestBase() {
         transfers.find(t, id)!!.let { assertThat(it.status).isEqualTo(TransferStatus.REQUESTED); assertThat(it.checkedAt).isNotNull() }
         writer.answer("GET", "datatransfer.transfers.get", Scripted(404, """{"error":{"code":404}}"""))
         executorAt(Clock.offset(Clock.systemUTC(), Duration.ofMinutes(20))).refreshTransfers(tenant)
-        transfers.find(t, id)!!.let { assertThat(it.status).isEqualTo(TransferStatus.UNRECOGNISED); assertThat(it.googleStatus).isEqualTo("NOT_FOUND") }
+        transfers.find(t, id)!!.let {
+            assertThat(it.status).isEqualTo(TransferStatus.UNRECOGNISED)
+            assertThat(it.googleStatus).describedAs("N-1: no code Google never sent").isNull()
+            assertThat(it.nextCheckAt).describedAs("no longer read").isNull()
+        }
+        assertThat(service.options(tenant, leaver(t)).unavailable).describedAs("M-1: it no longer blocks the leaver").isNull()
+    }
+
+    @Test
+    fun `a later read without a status code moves nothing, and a refused read only defers (M-5, M-12)`() {
+        val t = scanned("poll-empty")
+        val id = approve(t)
+        val tenant = tenants.find(t)!!
+        writer.answer("GET", "datatransfer.transfers.get", Scripted(200, """{"id":"x","overallTransferStatusCode":"inProgress"}"""))
+        executorAt(Clock.offset(Clock.systemUTC(), Duration.ofMinutes(6))).refreshTransfers(tenant)
+        writer.answer("GET", "datatransfer.transfers.get", Scripted(200, "{}"), Scripted(403, """{"error":{"code":403}}"""))
+        executorAt(Clock.offset(Clock.systemUTC(), Duration.ofMinutes(40))).refreshTransfers(tenant)
+        transfers.find(t, id)!!.let { assertThat(it.status).isEqualTo(TransferStatus.IN_PROGRESS); assertThat(it.googleStatus).isEqualTo("inProgress") }
+        executorAt(Clock.offset(Clock.systemUTC(), Duration.ofMinutes(80))).refreshTransfers(tenant)
+        transfers.find(t, id)!!.let { assertThat(it.status).isEqualTo(TransferStatus.IN_PROGRESS); assertThat(it.nextCheckAt).isNotNull() }
+    }
+
+    @Test
+    fun `overall completed with an application that failed is not done (M-4)`() {
+        val t = scanned("poll-parts")
+        val id = approve(t, calendar = true)
+        writer.answer("GET", "datatransfer.transfers.get", Scripted(200, """{"id":"x","overallTransferStatusCode":"completed","applicationDataTransfers":[
+            {"applicationId":"55656082996","applicationTransferStatus":"completed"},{"applicationId":"435070579839","applicationTransferStatus":"failed"}]}"""))
+        executorAt(Clock.offset(Clock.systemUTC(), Duration.ofMinutes(6))).refreshTransfers(tenants.find(t)!!)
+        transfers.find(t, id)!!.let { assertThat(it.status).isEqualTo(TransferStatus.UNRECOGNISED); assertThat(it.calendarStatus).isEqualTo("failed") }
+    }
+
+    @Test
+    fun `Google's first answer without an id is followed through the leaver's transfer list (M-12)`() {
+        val t = scanned("noid")
+        writer.answer("POST", "datatransfer.transfers.insert", Scripted(200, """{"overallTransferStatusCode":"new"}"""))
+        val id = approve(t)
+        assertThat(transfers.find(t, id)!!.googleTransferId).isNull()
+        val target = googleIdOf(t, colleague(t))
+        writer.answer("GET", "datatransfer.transfers.list", Scripted(200, """{"dataTransfers":[{"id":"T5","newOwnerUserId":"$target","requestTime":"${Instant.now()}","overallTransferStatusCode":"inProgress"}]}"""))
+        executorAt(Clock.offset(Clock.systemUTC(), Duration.ofMinutes(6))).refreshTransfers(tenants.find(t)!!)
+        transfers.find(t, id)!!.let { assertThat(it.status).isEqualTo(TransferStatus.IN_PROGRESS); assertThat(it.googleTransferId).isEqualTo("T5") }
+    }
+
+    @Test
+    fun `a refusal from Google is said as refused, with its reason, never as nothing asked (I-2)`() {
+        val t = scanned("refused")
+        writer.answer("POST", "datatransfer.transfers.insert", Scripted(400, """{"error":{"code":400,"message":"Destination user does not have enough storage"}}"""))
+        val id = approve(t)
+        val v = service.views(tenants.find(t)!!, listOf(id))[id]!!
+        assertThat(v.shown).isEqualTo(TransferStatus.REFUSED)
+        assertThat(v.reason).isEqualTo("HTTP_400")
+        assertThat(service.leaverTransfer(tenants.find(t)!!, leaver(t))!!.offer).describedAs("final: it can be approved again").isTrue()
+    }
+
+    @Test
+    fun `a row whose own update was lost is rebuilt from the evidence on the next read (M-2)`() {
+        val t = scanned("lost")
+        val id = approve(t)
+        jdbc.sql("update data_transfer set status = 'WAITING', action_id = null, google_transfer_id = null, next_check_at = null where tenant_id = ?").param(t).update()
+        assertThat(service.options(tenants.find(t)!!, leaver(t)).unavailable).isEqualTo(DataTransferService.IN_PROGRESS)
+        executorAt(Clock.offset(Clock.systemUTC(), Duration.ofMinutes(1))).refreshTransfers(tenants.find(t)!!)
+        transfers.find(t, id)!!.let {
+            assertThat(it.actionId).isEqualTo(actions.latestForProposal(t, id)!!.id)
+            assertThat(it.googleTransferId).isEqualTo("T-${googleIdOf(t, leaver(t))}")
+            assertThat(it.status).describedAs("rebuilt, then read on the same round").isEqualTo(TransferStatus.COMPLETED)
+        }
+    }
+
+    @Test
+    fun `a claim the reaper took while the run was alive sends nothing (M-7)`() {
+        val t = scanned("lostclaim")
+        writer.onCall = { call ->
+            if (call.endpoint == "datatransfer.transfers.list") {
+                jdbc.sql("update action_evidence set outcome = 'UNKNOWN_OUTCOME', reason = 'CLAIM_TIMED_OUT', finished_at = now() where tenant_id = ? and outcome = 'RUNNING'").param(t).update()
+            }
+        }
+        val id = approve(t)
+        assertThat(writer.writes).describedAs("the insert is never sent on a lost claim").isEmpty()
+        assertThat(actions.latestForProposal(t, id)!!.reason).isEqualTo("CLAIM_TIMED_OUT")
+    }
+
+    @Test
+    fun `a reaped claim is settled from the transfer list like any unknown request (M-12)`() {
+        val t = scanned("reaped")
+        val tenant = tenants.find(t)!!
+        writer.answer("POST", "datatransfer.transfers.insert", Scripted(502, "{}"))
+        val id = approve(t)
+        jdbc.sql("update action_evidence set reason = 'CLAIM_TIMED_OUT' where tenant_id = ? and proposal_id = ?").params(t, id).update()
+        assertThat(executorAt(Clock.offset(Clock.systemUTC(), Duration.ofMinutes(11))).settleUnknownTransfers(tenant)).isOne()
+        assertThat(transfers.find(t, id)!!.status).isEqualTo(TransferStatus.NOT_LISTED)
+    }
+
+    @Test
+    fun `an approval lives two days, not fourteen (M-11)`() {
+        val t = scanned("life", OAuthScopes.SENSITIVE)
+        val id = approve(t)
+        val p = proposals.find(t, id)!!
+        assertThat(Duration.between(p.decidedAt, p.expiresAt)).isEqualTo(DataTransferRules.APPROVAL_LIFETIME)
+        assertThat(service.views(tenants.find(t)!!, listOf(id))[id]!!.proposal!!.expiresAt).isEqualTo(p.expiresAt)
     }
 
     @Test
@@ -225,7 +324,7 @@ class DataTransferActionTest : ActionsTestBase() {
     }
 
     @Test
-    fun `an unknown request the list does not show is settled as not sent, so it can be approved again`() {
+    fun `an unknown request the list does not show is settled as not listed, so it can be approved again`() {
         val t = scanned("unknown-none")
         val tenant = tenants.find(t)!!
         writer.answer("POST", "datatransfer.transfers.insert", Scripted(null, null, com.licencereclaim.agent.Transport.MAY_HAVE_BEEN_SENT))
@@ -235,7 +334,7 @@ class DataTransferActionTest : ActionsTestBase() {
         assertThat(executorAt(Clock.offset(Clock.systemUTC(), Duration.ofMinutes(11))).settleUnknownTransfers(tenant)).describedAs("the fake's empty list").isOne()
         assertThat(actions.latestForProposal(t, id)!!.let { it.outcome to it.reason }).isEqualTo(ActionOutcome.FAILED to "UNKNOWN_OUTCOME_UNSETTLED")
         assertThat(proposals.find(t, id)!!.state).isEqualTo(ProposalState.FAILED)
-        assertThat(transfers.find(t, id)!!.status).isEqualTo(TransferStatus.NOT_SENT)
+        assertThat(transfers.find(t, id)!!.status).isEqualTo(TransferStatus.NOT_LISTED)
         assertThat(service.request(tenant, leaver(t), colleague(t), false, by(t))).isInstanceOf(ApproveOutcome.Approved::class.java)
     }
 
@@ -288,22 +387,50 @@ class DataTransferActionTest : ActionsTestBase() {
     }
 
     @Test
-    fun `the poller reads due statuses and settles unknown requests for each tenant, and nothing else`() {
+    fun `the poller reads a due status and settles an unknown request through its round, and hands its round to its own thread (I-1, M-12)`() {
         val t = scanned("poller")
-        approve(t)
+        val id = approve(t)
+        writer.answer("POST", "datatransfer.transfers.insert", Scripted(502, "{}"))
+        val t2 = scanned("poller-2")
+        val unknown = (service.request(tenants.find(t2)!!, leaver(t2), colleague(t2), false, by(t2)) as ApproveOutcome.Approved).proposalId
+        val clock = Clock.offset(Clock.systemUTC(), Duration.ofMinutes(15))
+        val later = DataTransferPoller(agentProps, gates, transfers, actions, tenants, executorAt(clock), clock)
         writer.reset()
-        assertThat(poller.runDue()).describedAs("nothing due yet for this tenant").isGreaterThanOrEqualTo(0)
+        assertThat(later.runDue()).isGreaterThanOrEqualTo(2)
+        assertThat(transfers.find(t, id)!!.status).describedAs("the fake's default answer").isEqualTo(TransferStatus.COMPLETED)
+        assertThat(transfers.find(t2, unknown)!!.status).describedAs("the fake's empty list").isEqualTo(TransferStatus.NOT_LISTED)
         assertThat(writer.writes).isEmpty()
+        assertThat(later.runDue(budget = Duration.ZERO)).describedAs("a spent budget starts no read").isZero()
+
+        // The scheduled entry point returns at once and never doubles a round.
+        val gate = java.util.concurrent.CountDownLatch(1)
+        writer.onCall = { gate.await(5, java.util.concurrent.TimeUnit.SECONDS) }
+        jdbc.sql("update data_transfer set status = 'IN_PROGRESS', next_check_at = now() - interval '1 minute', finished_at = null where tenant_id = ?").param(t).update()
+        assertThat(later.submitRound()).isTrue()
+        assertThat(later.submitRound()).describedAs("a round is still running").isFalse()
+        gate.countDown()
+        val until = System.nanoTime() + 5_000_000_000
+        while (later.polling && System.nanoTime() < until) Thread.sleep(20)
+        assertThat(later.polling).isFalse()
+        later.stop()
     }
 
     @Test
-    fun `a transfer approved before the licence release does not block undoing a suspension, and makes the release say so`() {
+    fun `a release of a leaver whose transfer is not over waits for it, and a transfer never blocks undoing a suspension (M-8)`() {
         val t = scanned("order")
+        writer.answer("POST", "datatransfer.transfers.insert", Scripted(200, """{"id":"T8","overallTransferStatusCode":"inProgress"}"""))
         approve(t)
         val seat = leaver(t)
         val tenant = tenants.find(t)!!
-        writer.answer("GET", "datatransfer.transfers.get", Scripted(200, """{"id":"x","overallTransferStatusCode":"inProgress"}"""))
         assertThat(service.unfinishedSeats(tenant, setOf(seat))).containsExactly(seat)
         assertThat(actions.laterActionOnSeat(t, seat, Instant.EPOCH, UUID.randomUUID())).describedAs("a transfer is not an action on the account").isFalse()
+        val release = proposals.open(t, Instant.now(), FixtureDomain.TODAY).first { it.subjectId == seat && it.kind == ProposalKind.RELEASE_LICENCE }
+        writer.reset()
+        assertThat(decisions.approve(tenant, release.id, by(t))).isInstanceOf(ApproveOutcome.Approved::class.java)
+        assertThat(proposals.find(t, release.id)!!.holdReason).isEqualTo(HoldReason.TRANSFER_UNFINISHED)
+        assertThat(writer.writes).describedAs("the licence stays while the transfer runs").isEmpty()
+        jdbc.sql("update data_transfer set status = 'COMPLETED', next_check_at = null where tenant_id = ?").param(t).update()
+        executor.runPending(t)
+        assertThat(writer.writes.map { it.endpoint }).containsExactly("licensing.licenseAssignments.delete")
     }
 }

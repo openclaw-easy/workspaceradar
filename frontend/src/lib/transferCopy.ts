@@ -49,7 +49,11 @@ export const RELEASE_WAIT_FOR_TRANSFER =
 
 /** Ruling 1093: an approved release held for its seat's transfer. */
 export const RELEASE_HELD_FOR_TRANSFER =
-  "Waiting for the transfer of this person's files to finish. The licence is released as soon as Google says the transfer is over.";
+  "Waiting for the transfer of this person's files to finish. The licence is released as soon as Google says the transfer is over, and at the latest 14 days after the transfer was requested, even without word from Google.";
+
+/** Ruling 1100: on a release of a seat whose transfer closed with no word from Google. */
+export const RELEASE_AFTER_UNRESOLVED =
+  "Google never said whether the transfer of this person's files finished. Check Data transfers in the Admin console before you release the licence.";
 
 /** Review I-3: an unconfirmed transfer action. No scan settles it; the transfer list does. */
 export const TRANSFER_DIDNT_CONFIRM =
@@ -97,6 +101,7 @@ const LABEL: Record<TransferStatus, string> = {
   NOT_LISTED: "Not listed",
   UNCONFIRMED: "Not confirmed",
   UNRECOGNISED: "Unknown",
+  UNRESOLVED: "No answer",
 };
 
 /** The status chip's words. */
@@ -108,7 +113,7 @@ export function transferStatusLabel(s: TransferStatus): string {
 export function transferStatusTone(s: TransferStatus): "success" | "error" | "warning" | "default" {
   if (s === "COMPLETED") return "success";
   if (s === "FAILED" || s === "REFUSED" || s === "NOT_LISTED") return "error";
-  if (s === "UNCONFIRMED" || s === "UNRECOGNISED") return "warning";
+  if (s === "UNCONFIRMED" || s === "UNRECOGNISED" || s === "UNRESOLVED") return "warning";
   return "default";
 }
 
@@ -142,6 +147,9 @@ export function transferStatusText(t: TransferDto): string {
     }
     case "NOT_LISTED":
       return `${what}${to}: Google didn't confirm the request, and its list of transfers does not show it.`;
+    case "UNRESOLVED":
+      // Ruling 1100: no word from Google in 14 days. It no longer holds the licence; the admin checks and may transfer again.
+      return `${what}${to}: Google did not say within 14 days whether the transfer finished. Check Data transfers in the Admin console; you can transfer again.`;
     case "UNCONFIRMED":
       return `${what}${to}: Google didn't confirm the request. Radar is not sending it again; it checks Google's list of transfers shortly.`;
     case "UNRECOGNISED":
@@ -173,6 +181,8 @@ function notSentWhy(reason: string | null | undefined): string {
       return " Google already had a transfer of these files under way.";
     case "DATA_TRANSFER_OFF":
       return " Transfers were switched off.";
+    case "LAPSED":
+      return " The approval lapsed before it could run.";
     default:
       return "";
   }

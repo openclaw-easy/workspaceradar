@@ -85,7 +85,8 @@ class DataTransferPoller(
         val start = clock.instant()
         val withinBudget = { !stopped && !Thread.currentThread().isInterrupted && Duration.between(start, clock.instant()) < budget }
         val due = (transfers.tenantsDue(start) + transfers.tenantsWithLostUpdates() +
-            actions.tenantsWithUnknownTransfers(start.minus(DataTransferRules.SETTLE_AFTER))).distinct()
+            actions.tenantsWithUnknownTransfers(start.minus(DataTransferRules.SETTLE_AFTER)) +
+            transfers.tenantsWithStale(start.minus(DataTransferRules.UNRESOLVED_AFTER))).distinct()
         var read = 0
         for (id in due) {
             if (!withinBudget()) {
@@ -96,6 +97,8 @@ class DataTransferPoller(
             try {
                 executor.settleUnknownTransfers(tenant, withinBudget)
                 executor.refreshTransfers(tenant, withinBudget = withinBudget)
+                // Ruling 1100: last, so a final answer read this round wins over closing it unresolved.
+                executor.closeStaleTransfers(tenant)
                 read++
             } catch (e: Exception) {
                 log.warn("tenant {}: transfer poll failed: {}", id, e.javaClass.simpleName)

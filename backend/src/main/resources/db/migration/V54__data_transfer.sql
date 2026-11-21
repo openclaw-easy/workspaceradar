@@ -30,7 +30,7 @@ create table data_transfer (
     foreign key (tenant_id, proposal_id) references agent_proposal (tenant_id, id) on delete cascade,
     foreign key (tenant_id, source_seat_id) references seat (tenant_id, id) on delete cascade,
     foreign key (tenant_id, recipient_seat_id) references seat (tenant_id, id) on delete cascade,
-    constraint data_transfer_status_ck check (status in ('WAITING', 'REQUESTED', 'IN_PROGRESS', 'COMPLETED', 'FAILED', 'NOT_SENT', 'REFUSED', 'NOT_LISTED', 'UNCONFIRMED', 'UNRECOGNISED')),
+    constraint data_transfer_status_ck check (status in ('WAITING', 'REQUESTED', 'IN_PROGRESS', 'COMPLETED', 'FAILED', 'NOT_SENT', 'REFUSED', 'NOT_LISTED', 'UNCONFIRMED', 'UNRECOGNISED', 'UNRESOLVED')),
     constraint data_transfer_parties_ck check (source_seat_id <> recipient_seat_id),
     constraint data_transfer_codes_ck check (
         (google_transfer_id is null or char_length(google_transfer_id) <= 200)

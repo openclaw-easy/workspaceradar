@@ -75,8 +75,7 @@ class DataTransferRepository(private val jdbc: JdbcClient) {
         jdbc.sql(
             """$SELECT d where tenant_id = ? and source_seat_id = ? and $BLOCKING
                  and (?::uuid is null or proposal_id <> ?::uuid)
-                 and exists (select 1 from agent_proposal p where p.tenant_id = d.tenant_id and p.id = d.proposal_id
-                             and (p.state in ('APPROVED', 'EXECUTED')))
+                 and exists (select 1 from agent_proposal p where p.tenant_id = d.tenant_id and p.id = d.proposal_id and $STANDING)
                order by created_at desc limit 1""",
         ).params(tenantId, sourceSeatId, excluding, excluding).query { rs, _ -> map(rs) }.optional().orElse(null)
 
@@ -85,7 +84,7 @@ class DataTransferRepository(private val jdbc: JdbcClient) {
         if (seatIds.isEmpty()) emptySet()
         else jdbc.sql(
             """select distinct d.source_seat_id from data_transfer d
-               join agent_proposal p on p.tenant_id = d.tenant_id and p.id = d.proposal_id and p.state in ('APPROVED', 'EXECUTED')
+               join agent_proposal p on p.tenant_id = d.tenant_id and p.id = d.proposal_id and $STANDING
                where d.tenant_id = ? and d.source_seat_id = any(?) and $BLOCKING""",
         ).params(tenantId, seatIds.toTypedArray()).query(UUID::class.java).list().toSet()
 
@@ -118,12 +117,12 @@ class DataTransferRepository(private val jdbc: JdbcClient) {
             """update data_transfer set status = ?, google_status = ?, drive_status = ?, calendar_status = ?, status_response = ?::jsonb,
                  checked_at = ?, next_check_at = ?, finished_at = case when ?::text in ('COMPLETED', 'FAILED') then coalesce(finished_at, ?::timestamptz) else finished_at end,
                  google_transfer_id = coalesce(google_transfer_id, ?::text)
-               where tenant_id = ? and proposal_id = ? and status not in ('COMPLETED', 'FAILED', 'NOT_SENT', 'REFUSED', 'NOT_LISTED')""",
+               where tenant_id = ? and proposal_id = ? and status not in ('COMPLETED', 'FAILED', 'NOT_SENT', 'REFUSED', 'NOT_LISTED', 'UNRESOLVED')""",
         ).params(*statusParams(update), update.status.name, Timestamp.from(update.checkedAt), update.googleTransferId?.take(200), tenantId, proposalId).update() > 0
 
     /** A read that did not answer: only when to try again changes. */
     fun deferCheck(tenantId: UUID, proposalId: UUID, nextCheckAt: Instant?): Boolean =
-        jdbc.sql("update data_transfer set next_check_at = ? where tenant_id = ? and proposal_id = ? and status not in ('COMPLETED', 'FAILED', 'NOT_SENT', 'REFUSED', 'NOT_LISTED')")
+        jdbc.sql("update data_transfer set next_check_at = ? where tenant_id = ? and proposal_id = ? and status not in ('COMPLETED', 'FAILED', 'NOT_SENT', 'REFUSED', 'NOT_LISTED', 'UNRESOLVED')")
             .params(nextCheckAt?.let(Timestamp::from), tenantId, proposalId).update() > 0
 
     /**
@@ -149,6 +148,28 @@ class DataTransferRepository(private val jdbc: JdbcClient) {
             """select distinct d.tenant_id from data_transfer d join agent_proposal p on p.tenant_id = d.tenant_id and p.id = d.proposal_id
                where d.status = 'WAITING' and d.action_id is null and p.state = 'EXECUTED'""",
         ).query(UUID::class.java).list()
+
+    /**
+     * Ruling 1100 (R-1): the tenant's rows still unfinished whose request (or approval) is older than [cutoff]: what
+     * [com.licencereclaim.agent.ActionExecutor.closeStaleTransfers] closes as UNRESOLVED.
+     */
+    fun stale(tenantId: UUID, cutoff: Instant): List<DataTransferRecord> =
+        jdbc.sql("$SELECT d where tenant_id = ? and status not in $FINAL_SQL and coalesce(requested_at, created_at) <= ? order by created_at")
+            .params(tenantId, Timestamp.from(cutoff)).query { rs, _ -> map(rs) }.list()
+
+    /** The tenants [stale] has something for. */
+    fun tenantsWithStale(cutoff: Instant): List<UUID> =
+        jdbc.sql("select distinct tenant_id from data_transfer where status not in $FINAL_SQL and coalesce(requested_at, created_at) <= ?")
+            .param(Timestamp.from(cutoff)).query(UUID::class.java).list()
+
+    /** Closes one row as UNRESOLVED (ruling 1100); no further read. A final row is never moved. */
+    fun markUnresolved(tenantId: UUID, proposalId: UUID, now: Instant): Boolean =
+        jdbc.sql("update data_transfer set status = 'UNRESOLVED', next_check_at = null, finished_at = coalesce(finished_at, ?) where tenant_id = ? and proposal_id = ? and status not in $FINAL_SQL")
+            .params(Timestamp.from(now), tenantId, proposalId).update() > 0
+
+    /** Seats among [seatIds] whose newest transfer was closed UNRESOLVED: a release of one says so (ruling 1100). */
+    fun seatsUnresolved(tenantId: UUID, seatIds: Collection<UUID>): Set<UUID> =
+        latestBySource(tenantId, seatIds).filterValues { it.status == TransferStatus.UNRESOLVED }.keys
 
     /** N-7: every Google transfer id the tenant's rows hold, but [except]'s. */
     fun knownGoogleIds(tenantId: UUID, except: UUID): Set<String> =
@@ -214,7 +235,12 @@ class DataTransferRepository(private val jdbc: JdbcClient) {
          * Ruling 1088 ([com.licencereclaim.agent.DataTransferRules.blocksAnother]): a row that still stands in the way of another
          * transfer of its leaver. Not final, and not unknown with its reads ended. The proposal check stays with each caller.
          */
-        const val BLOCKING = """status not in ('COMPLETED', 'FAILED', 'NOT_SENT', 'REFUSED', 'NOT_LISTED') and not (status = 'UNRECOGNISED' and next_check_at is null)"""
+        const val BLOCKING = """d.status not in ('COMPLETED', 'FAILED', 'NOT_SENT', 'REFUSED', 'NOT_LISTED', 'UNRESOLVED')
+            and not (d.status = 'UNRECOGNISED' and d.next_check_at is null)
+            and coalesce(d.requested_at, d.created_at) > now() - interval '14 days'"""
+        /** Ruling 1101 (R-2): the proposal `p` still stands: executed, or approved and not lapsed. */
+        const val STANDING = """(p.state = 'EXECUTED' or (p.state = 'APPROVED' and p.expires_at > now()))"""
+        const val FINAL_SQL = """('COMPLETED', 'FAILED', 'NOT_SENT', 'REFUSED', 'NOT_LISTED', 'UNRESOLVED')"""
         const val SELECT = """select tenant_id, proposal_id, source_seat_id, recipient_seat_id, include_calendar, status, action_id, google_transfer_id,
             google_status, drive_status, calendar_status, requested_at, checked_at, next_check_at, finished_at, created_at from data_transfer"""
     }

@@ -76,22 +76,38 @@ object DataTransferRules {
         /** The request may have reached Google and no answer came back; the transfer list settles it (ruling 1066). */
         UNCONFIRMED,
         /** Google answered with a status Radar does not know, or no longer knows the transfer. Never read as done. */
-        UNRECOGNISED;
+        UNRECOGNISED,
+        /**
+         * Ruling 1100 (R-1): [UNRESOLVED_AFTER] went by and Google never said the transfer ended. Final: it no longer holds a release
+         * or blocks a new transfer; the admin checks the Admin console and may transfer again (the run's transfer-list check still
+         * refuses a second request while Google lists one under way).
+         */
+        UNRESOLVED;
 
         /** Nothing more will change: no further status read. */
         val final: Boolean get() = this in FINAL
     }
 
     /** The statuses no read moves: Google's own end, or Radar's record that nothing (more) was asked. */
-    val FINAL: Set<TransferStatus> = setOf(TransferStatus.COMPLETED, TransferStatus.FAILED, TransferStatus.NOT_SENT, TransferStatus.REFUSED, TransferStatus.NOT_LISTED)
+    val FINAL: Set<TransferStatus> = setOf(
+        TransferStatus.COMPLETED, TransferStatus.FAILED, TransferStatus.NOT_SENT, TransferStatus.REFUSED, TransferStatus.NOT_LISTED, TransferStatus.UNRESOLVED,
+    )
 
     /**
-     * Ruling 1088: whether a transfer still stands in the way of another for the same leaver. A final one does not; nor does one whose
-     * status Radar does not know once its reads have ended ([nextCheck] said never, or Google no longer lists it), or it would block
-     * that leaver for ever. A second request is still refused while Google lists one under way (the run's transfer-list check).
+     * Ruling 1100 (R-1): how long a transfer may stay unfinished, from its request (or, never requested, its approval), before it is
+     * closed [TransferStatus.UNRESOLVED]: the 14 days its status is read for ([nextCheck]). Google stops a Drive transfer at 36
+     * hours, so a transfer still open after 14 days is one Radar cannot learn about any more.
      */
-    fun blocksAnother(status: TransferStatus, nextCheckAt: Instant?): Boolean =
-        !status.final && !(status == TransferStatus.UNRECOGNISED && nextCheckAt == null)
+    val UNRESOLVED_AFTER: Duration = Duration.ofDays(14)
+
+    /**
+     * Rulings 1088, 1100: whether a transfer still stands in the way of another for the same leaver (and holds the leaver's release).
+     * A final one does not; nor one whose status Radar does not know once its reads have ended ([nextCheck] said never, or Google no
+     * longer lists it); nor any whose request ([since], or its approval) is [UNRESOLVED_AFTER] old, whatever it says. So none blocks
+     * for ever. A second request is still refused while Google lists one under way (the run's transfer-list check).
+     */
+    fun blocksAnother(status: TransferStatus, nextCheckAt: Instant?, since: Instant, now: Instant): Boolean =
+        !status.final && !(status == TransferStatus.UNRECOGNISED && nextCheckAt == null) && since.plus(UNRESOLVED_AFTER).isAfter(now)
 
     /** The application ids a request asked for. */
     fun applicationIds(includeCalendar: Boolean): Set<String> = applications(includeCalendar).map { it.applicationId }.toSet()

@@ -91,6 +91,8 @@ class ActionExecutor(
     fun runPending(tenantId: UUID): List<ActionRecord> {
         if (!props.actionsEnabled) return emptyList()
         val tenant = tenants.find(tenantId) ?: return emptyList()
+        // Ruling 1101 (R-2): a lapsed transfer approval ends here, in the claim path (the grant's return comes through here too).
+        expireLapsedTransfers(tenant)
         val paid = lazy { entitlement.isPaid(tenant) }
         val out = mutableListOf<ActionRecord>()
         for (p in proposals.pendingApprovals(tenantId, clock.instant())) {
@@ -649,6 +651,42 @@ class ActionExecutor(
             }
         }
         return settled
+    }
+
+    /** Ruling 1101: every lapsed transfer approval of [tenant] expired now, under the tenant lock; failures are logged, never thrown. */
+    fun expireLapsedTransfers(tenant: Tenant): Int = try {
+        jobs.inTenantLock(tenant.id) { proposals.expireLapsedTransfers(tenant.id, clock.instant()) }
+    } catch (e: Exception) {
+        log.warn("tenant {}: expiring lapsed transfers failed: {}", tenant.id, e.javaClass.simpleName)
+        0
+    }
+
+    /**
+     * Ruling 1100 (R-1): every transfer of [tenant] still unfinished [DataTransferRules.UNRESOLVED_AFTER] after its request (or its
+     * approval) is closed UNRESOLVED: it no longer holds a release or blocks a new transfer, and the admin is told to check the Admin
+     * console. An approval still open on it (waiting, or held for an unknown outcome the list never settled) ends FAILED, so its key
+     * is free; its action keeps what it recorded (an unknown outcome stays unknown). No Google call. Returns how many were closed.
+     */
+    fun closeStaleTransfers(tenant: Tenant): Int {
+        val store = transfers ?: return 0
+        val now = clock.instant()
+        val rows = store.stale(tenant.id, now.minus(DataTransferRules.UNRESOLVED_AFTER))
+        var closed = 0
+        for (d in rows) {
+            try {
+                val done = jobs.inTenantLock(tenant.id) {
+                    if (actions.latestForProposal(tenant.id, d.proposalId)?.outcome == ActionOutcome.RUNNING) return@inTenantLock false
+                    if (!store.markUnresolved(tenant.id, d.proposalId, now)) return@inTenantLock false
+                    if (proposals.find(tenant.id, d.proposalId)?.state == ProposalState.APPROVED) proposals.finishExecution(tenant.id, d.proposalId, ProposalState.FAILED, now)
+                    true
+                }
+                if (done) closed++
+            } catch (e: Exception) {
+                log.warn("tenant {}: closing transfer {} failed: {}", tenant.id, d.proposalId, e.javaClass.simpleName)
+            }
+        }
+        if (closed > 0) log.warn("tenant {}: {} transfer(s) closed with no word from Google after {} days", tenant.id, closed, DataTransferRules.UNRESOLVED_AFTER.toDays())
+        return closed
     }
 
     /** Whether [seatId] has a transfer not yet over, while transfers are on for the tenant (ruling 1093). */

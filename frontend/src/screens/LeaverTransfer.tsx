@@ -84,7 +84,8 @@ export default function LeaverTransfer({ seatId, email, transfer, pollMs = 3000,
           {transferStatusText(latest)}
         </Typography>
       )}
-      {latest?.status === "WAITING" && latest.holdReason === "SCOPE_REQUIRED" && polls === 0 && (
+      {/* Ruling 1102 (R-1): a transfer whose status cannot be read for want of the permission offers it too, not only a waiting one. */}
+      {((latest?.status === "WAITING" && latest.holdReason === "SCOPE_REQUIRED") || latest?.needsGrant === true) && polls === 0 && (
         <Button size="small" href={featureGrantUrl("DATA_TRANSFER", `/people#leaver-${seatId}`)} sx={{ mr: 1 }}>
           Allow in Google
         </Button>

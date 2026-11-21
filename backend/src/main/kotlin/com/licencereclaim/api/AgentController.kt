@@ -712,11 +712,12 @@ class AgentController(
             // Ruling 1071: an open or waiting release on a seat whose transfer is not over says so; read once for the page.
             val releaseSeats = rows.filter { it.kind == ProposalKind.RELEASE_LICENCE && it.state in OPEN_STATES }.mapNotNull { it.subjectId }.toSet()
             // Ruling 1096 (M-9): extra, like the leaver's summary; a failure leaves the page without the warning.
-            val unfinished = if (releaseSeats.isEmpty() || dataTransfers == null) emptySet() else try {
-                tenants.find(tenantId)?.let { dataTransfers.unfinishedSeats(it, releaseSeats) }.orEmpty()
+            val (unfinished, unresolved) = if (releaseSeats.isEmpty() || dataTransfers == null) emptySet<UUID>() to emptySet() else try {
+                tenants.find(tenantId)?.let { dataTransfers.unfinishedSeats(it, releaseSeats) to dataTransfers.unresolvedSeats(it, releaseSeats) }
+                    ?: (emptySet<UUID>() to emptySet())
             } catch (e: Exception) {
                 log.warn("tenant {}: the transfer warning could not be read: {}", tenantId, e.javaClass.simpleName)
-                emptySet()
+                emptySet<UUID>() to emptySet()
             }
             val currentFigures = tenantNow?.let { t -> currentFigures(t, planChanged.filter { ScheduleRules.planChanged(it.schedule!!, t) }) }.orEmpty()
             return rows.map { p ->
@@ -741,6 +742,7 @@ class AgentController(
                     suspendedOn = p.subjectId?.takeIf { p.id in onLeaverIds && p.kind == ProposalKind.RELEASE_LICENCE }?.let(leavers::get)?.suspendedOn,
                     currentFigure = currentFigures[p.id],
                     transferUnfinished = true.takeIf { p.kind == ProposalKind.RELEASE_LICENCE && p.state in OPEN_STATES && p.subjectId in unfinished },
+                    transferUnresolved = true.takeIf { p.kind == ProposalKind.RELEASE_LICENCE && p.state in OPEN_STATES && p.subjectId in unresolved },
                 )
             }
         }

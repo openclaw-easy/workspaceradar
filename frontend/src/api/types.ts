@@ -246,7 +246,8 @@ export type TransferStatus =
   | "REFUSED"
   | "NOT_LISTED"
   | "UNCONFIRMED"
-  | "UNRECOGNISED";
+  | "UNRECOGNISED"
+  | "UNRESOLVED";
 
 /** One transfer (`api/dto/DataTransferDto.kt`): Google's own codes beside Radar's status. */
 export interface TransferDto {
@@ -271,6 +272,8 @@ export interface TransferDto {
   reason?: string | null;
   /** When an approval that has not reached Google lapses; absent once it ran. */
   expiresAt?: string | null;
+  /** Not over, and its status cannot be read for want of the Data Transfer permission. */
+  needsGrant?: boolean;
 }
 
 /** A suspended leaver's transfer on the checklist: whether one can be approved now, and the newest one. */
@@ -1672,6 +1675,8 @@ export interface ProposalDto {
   currentFigure?: CurrentFigureDto | null;
   /** Data transfer spec §7.4: a release of a seat whose file transfer is not over; absent otherwise. */
   transferUnfinished?: boolean;
+  /** Data transfer ruling 1100: a release of a seat whose newest transfer closed with no word from Google; absent otherwise. */
+  transferUnresolved?: boolean;
 }
 
 /** A release's figure under the plan declared now (ruling 659). */

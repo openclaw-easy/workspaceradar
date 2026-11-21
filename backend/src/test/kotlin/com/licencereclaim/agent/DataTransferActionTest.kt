@@ -36,6 +36,7 @@ class DataTransferActionTest : ActionsTestBase() {
     @Autowired lateinit var addOnRepository: com.licencereclaim.persistence.AddOnRepository
     @Autowired lateinit var entitlement: com.licencereclaim.billing.Entitlement
     @Autowired lateinit var poller: DataTransferPoller
+    @Autowired lateinit var runner: ActionRunner
 
     private val withScope = OAuthScopes.SENSITIVE + OAuthScopes.DATA_TRANSFER
 
@@ -396,7 +397,7 @@ class DataTransferActionTest : ActionsTestBase() {
         val clock = Clock.offset(Clock.systemUTC(), Duration.ofMinutes(15))
         val later = DataTransferPoller(agentProps, gates, transfers, actions, tenants, executorAt(clock), clock)
         writer.reset()
-        assertThat(later.runDue()).isGreaterThanOrEqualTo(2)
+        assertThat(later.runDue()).isEqualTo(2)
         assertThat(transfers.find(t, id)!!.status).describedAs("the fake's default answer").isEqualTo(TransferStatus.COMPLETED)
         assertThat(transfers.find(t2, unknown)!!.status).describedAs("the fake's empty list").isEqualTo(TransferStatus.NOT_LISTED)
         assertThat(writer.writes).isEmpty()
@@ -432,5 +433,91 @@ class DataTransferActionTest : ActionsTestBase() {
         jdbc.sql("update data_transfer set status = 'COMPLETED', next_check_at = null where tenant_id = ?").param(t).update()
         executor.runPending(t)
         assertThat(writer.writes.map { it.endpoint }).containsExactly("licensing.licenseAssignments.delete")
+    }
+
+    private fun ageTransfers(t: UUID, days: Long) {
+        jdbc.sql("update data_transfer set created_at = created_at - make_interval(days => ?), requested_at = requested_at - make_interval(days => ?) where tenant_id = ?")
+            .params(days.toInt(), days.toInt(), t).update()
+    }
+
+    private fun lapse(t: UUID) {
+        jdbc.sql("update agent_proposal set expires_at = now() - interval '1 minute' where tenant_id = ? and kind = 'TRANSFER_DATA'").param(t).update()
+    }
+
+    @Test
+    fun `a lapsed approval is expired where it is read, so a new transfer is accepted and the release is not held (R-2)`() {
+        val t = scanned("lapse", OAuthScopes.SENSITIVE)
+        val tenant = tenants.find(t)!!
+        val first = approve(t)
+        assertThat(service.options(tenant, leaver(t)).unavailable).isEqualTo(DataTransferService.IN_PROGRESS)
+        lapse(t)
+        assertThat(service.options(tenant, leaver(t)).unavailable).describedAs("expired at the read, no scan").isNull()
+        assertThat(proposals.find(t, first)!!.state).isEqualTo(ProposalState.EXPIRED)
+        val v = service.views(tenant, listOf(first))[first]!!
+        assertThat(v.shown to v.reason).isEqualTo(TransferStatus.NOT_SENT to DataTransferService.LAPSED)
+        assertThat(service.request(tenant, leaver(t), colleague(t), false, by(t))).isInstanceOf(ApproveOutcome.Approved::class.java)
+    }
+
+    @Test
+    fun `the runner's sweep expires a lapsed approval within the minute, and a held release then runs (R-2)`() {
+        val t = scanned("lapse-runner", OAuthScopes.SENSITIVE)
+        val tenant = tenants.find(t)!!
+        val id = approve(t)
+        val release = proposals.open(t, Instant.now(), FixtureDomain.TODAY).first { it.subjectId == leaver(t) && it.kind == ProposalKind.RELEASE_LICENCE }
+        writer.reset()
+        decisions.approve(tenant, release.id, by(t))
+        assertThat(proposals.find(t, release.id)!!.holdReason).isEqualTo(HoldReason.TRANSFER_UNFINISHED)
+        lapse(t)
+        runner.runDue()
+        assertThat(proposals.find(t, id)!!.state).isEqualTo(ProposalState.EXPIRED)
+        assertThat(writer.writes.map { it.endpoint }).describedAs("the held release ran once the lapsed transfer was gone").containsExactly("licensing.licenseAssignments.delete")
+        assertThat(writer.calls.none { it.endpoint.startsWith("datatransfer.") }).describedAs("nothing was sent for the lapsed transfer").isTrue()
+    }
+
+    @Test
+    fun `a transfer with no word from Google for 14 days is closed unresolved, frees the leaver and lifts the hold (R-1)`() {
+        val t = scanned("stale")
+        val tenant = tenants.find(t)!!
+        writer.answer("POST", "datatransfer.transfers.insert", Scripted(200, """{"id":"T3","overallTransferStatusCode":"inProgress"}"""))
+        val id = approve(t)
+        val release = proposals.open(t, Instant.now(), FixtureDomain.TODAY).first { it.subjectId == leaver(t) && it.kind == ProposalKind.RELEASE_LICENCE }
+        decisions.approve(tenant, release.id, by(t))
+        assertThat(proposals.find(t, release.id)!!.holdReason).isEqualTo(HoldReason.TRANSFER_UNFINISHED)
+        ageTransfers(t, 15)
+        assertThat(service.options(tenant, leaver(t)).unavailable).describedAs("bounded by age before it is closed").isNull()
+        assertThat(executor.closeStaleTransfers(tenant)).isOne()
+        transfers.find(t, id)!!.let { assertThat(it.status).isEqualTo(TransferStatus.UNRESOLVED); assertThat(it.nextCheckAt).isNull() }
+        assertThat(proposals.find(t, id)!!.state).describedAs("Google accepted it; that stays").isEqualTo(ProposalState.EXECUTED)
+        assertThat(service.unresolvedSeats(tenant, setOf(leaver(t)))).containsExactly(leaver(t))
+        writer.reset()
+        executor.runPending(t)
+        assertThat(writer.writes.map { it.endpoint }).describedAs("the hold lifted").containsExactly("licensing.licenseAssignments.delete")
+    }
+
+    @Test
+    fun `an unconfirmed request the list never settles is closed unresolved after 14 days and never read for again (R-1)`() {
+        val t = scanned("stale-unknown")
+        val tenant = tenants.find(t)!!
+        writer.answer("POST", "datatransfer.transfers.insert", Scripted(502, "{}"))
+        val id = approve(t)
+        ageTransfers(t, 15)
+        writer.answer("GET", "datatransfer.transfers.list", Scripted(200, """{"dataTransfers":[],"nextPageToken":"more"}"""))
+        executorAt(Clock.offset(Clock.systemUTC(), Duration.ofMinutes(11))).settleUnknownTransfers(tenant)
+        assertThat(executor.closeStaleTransfers(tenant)).isOne()
+        assertThat(transfers.find(t, id)!!.status).isEqualTo(TransferStatus.UNRESOLVED)
+        assertThat(proposals.find(t, id)!!.state).describedAs("its key is free").isEqualTo(ProposalState.FAILED)
+        writer.reset()
+        assertThat(executorAt(Clock.offset(Clock.systemUTC(), Duration.ofMinutes(30))).settleUnknownTransfers(tenant)).isZero()
+        assertThat(writer.calls).describedAs("never read for again").isEmpty()
+        assertThat(service.request(tenant, leaver(t), colleague(t), false, by(t))).isInstanceOf(ApproveOutcome.Approved::class.java)
+    }
+
+    @Test
+    fun `a transfer under way whose permission was withdrawn offers the grant (R-1)`() {
+        val t = scanned("regrant")
+        writer.answer("POST", "datatransfer.transfers.insert", Scripted(200, """{"id":"T4","overallTransferStatusCode":"inProgress"}"""))
+        val id = approve(t)
+        credentials.save(t, "admin@dt-regrant.test", "refresh-regrant", OAuthScopes.SENSITIVE)
+        assertThat(service.views(tenants.find(t)!!, listOf(id))[id]!!.needsGrant).isTrue()
     }
 }

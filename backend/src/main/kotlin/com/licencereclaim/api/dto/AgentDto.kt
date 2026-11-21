@@ -167,6 +167,9 @@ data class ProposalDto(
      */
     @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     val transferUnfinished: Boolean? = null,
+    /** Ruling 1100: on a release of a seat whose newest transfer closed with no word from Google, true; absent otherwise and while off. */
+    @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    val transferUnresolved: Boolean? = null,
 )
 
 /** A release's figure under the plan declared now (ruling 659): the monthly amount, its currency and provenance, and when it lands. */

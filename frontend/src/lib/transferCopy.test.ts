@@ -11,7 +11,7 @@ import {
   transferStatusTone,
 } from "./transferCopy";
 
-const ALL: TransferStatus[] = ["WAITING", "REQUESTED", "IN_PROGRESS", "COMPLETED", "FAILED", "NOT_SENT", "REFUSED", "NOT_LISTED", "UNCONFIRMED", "UNRECOGNISED"];
+const ALL: TransferStatus[] = ["WAITING", "REQUESTED", "IN_PROGRESS", "COMPLETED", "FAILED", "NOT_SENT", "REFUSED", "NOT_LISTED", "UNCONFIRMED", "UNRECOGNISED", "UNRESOLVED"];
 
 function t(status: TransferStatus) {
   return {
@@ -63,6 +63,11 @@ describe("transfer copy", () => {
     expect(transferStatusText({ ...t("UNRECOGNISED"), googleStatus: "completed", calendarStatus: "failed" })).toContain('Calendar "failed"');
     expect(transferStatusText(t("UNRECOGNISED"))).toContain("no longer lists");
     expect(transferStatusText({ ...t("WAITING"), expiresAt: "2026-11-23T10:00:00Z" })).toContain("it lapses and nothing is sent");
+    // Rulings 1100, 1101 (R-1, R-2).
+    expect(transferStatusText(t("UNRESOLVED"))).toBe(
+      "Files and future calendar events to colleague@x.test: Google did not say within 14 days whether the transfer finished. Check Data transfers in the Admin console; you can transfer again.",
+    );
+    expect(transferStatusText({ ...t("NOT_SENT"), reason: "LAPSED" })).toContain("The approval lapsed before it could run.");
   });
 
   it("the transfer grant names its feature", () => {

@@ -176,6 +176,11 @@ describe("LeaverTransfer", () => {
     expect(await screen.findByText("Completed")).toBeVisible();
   });
 
+  it("a transfer under way whose permission was withdrawn offers the grant again (ruling 1102)", () => {
+    render(<LeaverTransfer seatId="s1" email="leaver@x.test" transfer={{ offer: false, latest: transferDto({ status: "IN_PROGRESS", needsGrant: true }) }} />);
+    expect(screen.getByRole("link", { name: "Allow in Google" })).toBeVisible();
+  });
+
   it("a transfer waiting for Google's permission links to it and can be withdrawn", async () => {
     vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 204 }));
     render(<LeaverTransfer seatId="s1" email="leaver@x.test" transfer={{ offer: false, latest: transferDto({ status: "WAITING", holdReason: "SCOPE_REQUIRED", withdrawable: true }) }} />);

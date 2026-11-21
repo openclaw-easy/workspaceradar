@@ -108,12 +108,12 @@ class ActionRepository(private val jdbc: JdbcClient) {
 
     /** Every unknown transfer request finished before [before], oldest first: what the transfer list may settle (ruling 1066). */
     fun unknownTransfers(tenantId: UUID, before: Instant): List<ActionRecord> =
-        jdbc.sql("$SELECT where tenant_id = ? and kind = 'TRANSFER_DATA' and outcome = 'UNKNOWN_OUTCOME' and finished_at < ? order by started_at, id")
+        jdbc.sql("$SELECT where tenant_id = ? and kind = 'TRANSFER_DATA' and outcome = 'UNKNOWN_OUTCOME' and finished_at < ? and $STILL_OPEN order by started_at, id")
             .params(tenantId, Timestamp.from(before)).query { rs, _ -> map(rs) }.list()
 
     /** The tenants [unknownTransfers] has something for. */
     fun tenantsWithUnknownTransfers(before: Instant): List<UUID> =
-        jdbc.sql("select distinct tenant_id from action_evidence where kind = 'TRANSFER_DATA' and outcome = 'UNKNOWN_OUTCOME' and finished_at < ?")
+        jdbc.sql("select distinct tenant_id from action_evidence where kind = 'TRANSFER_DATA' and outcome = 'UNKNOWN_OUTCOME' and finished_at < ? and $STILL_OPEN")
             .param(Timestamp.from(before)).query { rs, _ -> rs.getObject("tenant_id", UUID::class.java) }.list()
 
     private fun moreCallsJson(calls: List<RecordedCall>): String? {
@@ -338,6 +338,8 @@ class ActionRepository(private val jdbc: JdbcClient) {
 
     private companion object {
         val MAPPER = com.fasterxml.jackson.databind.ObjectMapper()
+        /** Ruling 1100: an unknown transfer whose approval is still open; one closed UNRESOLVED is never read for again. */
+        const val STILL_OPEN = """exists (select 1 from agent_proposal p where p.tenant_id = action_evidence.tenant_id and p.id = action_evidence.proposal_id and p.state = 'APPROVED')"""
         const val SELECT = """select id, tenant_id, proposal_id, kind, subject_id, sku_id, product_id, more_calls,
             precheck_endpoint, precheck_verb, precheck_request, precheck_status, precheck_response,
             write_endpoint, write_verb, write_request, write_status, write_response,

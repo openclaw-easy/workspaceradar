@@ -50,6 +50,8 @@ data class TransferDto(
     val reason: String? = null,
     /** When an approval that has not reached Google lapses (ruling 1095); null once it ran. */
     val expiresAt: Instant? = null,
+    /** Ruling 1102: not over, and its status cannot be read for want of the Data Transfer permission; the row offers the grant. */
+    val needsGrant: Boolean = false,
 )
 
 fun TransferView.toDto(withdrawable: Boolean = false) = TransferDto(
@@ -57,8 +59,9 @@ fun TransferView.toDto(withdrawable: Boolean = false) = TransferDto(
     includeCalendar = record.includeCalendar, status = shown, googleStatus = record.googleStatus, driveStatus = record.driveStatus,
     calendarStatus = record.calendarStatus, approvedBy = proposal?.decidedBy, approvedAt = proposal?.decidedAt, requestedAt = record.requestedAt,
     checkedAt = record.checkedAt, finishedAt = record.finishedAt, actionId = record.actionId, holdReason = proposal?.holdReason,
-    withdrawable = withdrawable, reason = reason.takeIf { record.actionId != null },
+    withdrawable = withdrawable, reason = reason,
     expiresAt = proposal?.expiresAt?.takeIf { shown == TransferStatus.WAITING },
+    needsGrant = needsGrant,
 )
 
 /**

@@ -37,7 +37,7 @@ class DataTransferRulesTest {
         assertThat(DataTransferRules.statusOf("done")).isEqualTo(TransferStatus.UNRECOGNISED)
         assertThat(DataTransferRules.statusOf(null)).isEqualTo(TransferStatus.UNRECOGNISED)
         assertThat(TransferStatus.entries.filter { it.final }).containsExactlyInAnyOrder(
-            TransferStatus.COMPLETED, TransferStatus.FAILED, TransferStatus.NOT_SENT, TransferStatus.REFUSED, TransferStatus.NOT_LISTED,
+            TransferStatus.COMPLETED, TransferStatus.FAILED, TransferStatus.NOT_SENT, TransferStatus.REFUSED, TransferStatus.NOT_LISTED, TransferStatus.UNRESOLVED,
         )
     }
 
@@ -150,10 +150,17 @@ class DataTransferRulesTest {
 
     @Test
     fun `a final transfer, or an unknown one whose reads ended, no longer blocks another (ruling 1088)`() {
-        assertThat(DataTransferRules.blocksAnother(TransferStatus.IN_PROGRESS, t0)).isTrue()
-        assertThat(DataTransferRules.blocksAnother(TransferStatus.UNRECOGNISED, t0)).isTrue()
-        assertThat(DataTransferRules.blocksAnother(TransferStatus.UNRECOGNISED, null)).isFalse()
-        assertThat(DataTransferRules.blocksAnother(TransferStatus.REFUSED, null)).isFalse()
-        assertThat(DataTransferRules.blocksAnother(TransferStatus.WAITING, null)).isTrue()
+        val now = t0.plus(Duration.ofDays(1))
+        assertThat(DataTransferRules.blocksAnother(TransferStatus.IN_PROGRESS, t0, t0, now)).isTrue()
+        assertThat(DataTransferRules.blocksAnother(TransferStatus.UNRECOGNISED, t0, t0, now)).isTrue()
+        assertThat(DataTransferRules.blocksAnother(TransferStatus.UNRECOGNISED, null, t0, now)).isFalse()
+        assertThat(DataTransferRules.blocksAnother(TransferStatus.REFUSED, null, t0, now)).isFalse()
+        assertThat(DataTransferRules.blocksAnother(TransferStatus.WAITING, null, t0, now)).isTrue()
+        // Ruling 1100 (R-1): every unfinished status stops blocking at 14 days, whatever it says.
+        for (s in listOf(TransferStatus.WAITING, TransferStatus.REQUESTED, TransferStatus.IN_PROGRESS, TransferStatus.UNCONFIRMED, TransferStatus.UNRECOGNISED)) {
+            assertThat(DataTransferRules.blocksAnother(s, t0, t0, t0.plus(DataTransferRules.UNRESOLVED_AFTER))).describedAs("$s at 14 days").isFalse()
+            assertThat(DataTransferRules.blocksAnother(s, t0, t0, t0.plus(DataTransferRules.UNRESOLVED_AFTER).minusSeconds(1))).describedAs("$s just before").isTrue()
+        }
+        assertThat(TransferStatus.UNRESOLVED.final).isTrue()
     }
 }

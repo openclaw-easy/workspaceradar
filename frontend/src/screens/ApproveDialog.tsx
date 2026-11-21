@@ -7,7 +7,7 @@
  * approval it always was; a date makes the approval one for that date, says what that means, and the button says "Schedule".
  */
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
-import { RELEASE_WAIT_FOR_TRANSFER } from "../lib/transferCopy";
+import { RELEASE_AFTER_UNRESOLVED, RELEASE_WAIT_FOR_TRANSFER } from "../lib/transferCopy";
 import { useId, useState } from "react";
 import type { PlanType, ProposalDto, ProposalKind } from "../api/types";
 import { approveEffectText } from "../lib/actions";
@@ -86,6 +86,11 @@ export default function ApproveDialog({ proposal: p, planType, renewalDate, canS
             {when?.kind === "beforeRenewal" && renewalDate && <Typography component="p">{renewalSuggestionText(renewalDate)}</Typography>}
             {waiting && <Typography component="p">{waiting}</Typography>}
           </Typography>
+        )}
+        {p.transferUnresolved === true && (
+          <Alert severity="warning" variant="outlined" sx={{ mt: 2 }}>
+            {RELEASE_AFTER_UNRESOLVED}
+          </Alert>
         )}
         {p.transferUnfinished === true && (
           <Alert severity="warning" variant="outlined" sx={{ mt: 2 }}>

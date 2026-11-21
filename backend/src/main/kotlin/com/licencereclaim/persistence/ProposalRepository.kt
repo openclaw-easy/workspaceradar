@@ -226,6 +226,20 @@ class ProposalRepository(private val jdbc: JdbcClient) {
                update agent_proposal p set state = 'EXPIRED' where tenant_id = ? and expires_at <= ? and (state = 'PROPOSED' or ($EXPIRABLE_APPROVED))""",
         ).params(tenantId, tenantId, Timestamp.from(now)).update()
 
+    /**
+     * Ruling 1101 (R-2): every TRANSFER_DATA approval of the tenant past its time that is only waiting becomes EXPIRED, at the moment
+     * it is read (the runner's sweep, a run, the transfer dialog, the checklist, a grant's return), not at the next scan: a lapsed
+     * transfer must neither block a new one nor hold a release. The caller holds the tenant lock. Returns how many.
+     */
+    fun expireLapsedTransfers(tenantId: UUID, now: Instant): Int =
+        jdbc.sql("update agent_proposal p set state = 'EXPIRED' where tenant_id = ? and kind = 'TRANSFER_DATA' and expires_at <= ? and ($EXPIRABLE_APPROVED)")
+            .params(tenantId, Timestamp.from(now)).update()
+
+    /** The tenants [expireLapsedTransfers] has something for. */
+    fun tenantsWithLapsedTransfers(now: Instant): List<UUID> =
+        jdbc.sql("select distinct tenant_id from agent_proposal p where kind = 'TRANSFER_DATA' and expires_at <= ? and ($EXPIRABLE_APPROVED)")
+            .param(Timestamp.from(now)).query { rs, _ -> rs.getObject("tenant_id", UUID::class.java) }.list()
+
     /** [expire] for one APPROVED row: an approval met past its time by the executor. */
     fun expireApproved(tenantId: UUID, id: UUID, now: Instant): Boolean =
         jdbc.sql("update agent_proposal p set state = 'EXPIRED' where tenant_id = ? and id = ? and expires_at <= ? and ($EXPIRABLE_APPROVED)")

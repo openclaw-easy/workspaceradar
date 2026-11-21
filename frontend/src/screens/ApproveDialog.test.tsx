@@ -4,7 +4,7 @@ import type { PlanType, ProposalDto, ScheduleOptionsDto } from "../api/types";
 import { proposalDto } from "../test/agent";
 import { jsonResponse } from "../test/billing";
 import { cleanup, fireEvent, render, screen, within } from "../test/render";
-import { RELEASE_WAIT_FOR_TRANSFER } from "../lib/transferCopy";
+import { RELEASE_AFTER_UNRESOLVED, RELEASE_WAIT_FOR_TRANSFER } from "../lib/transferCopy";
 import ApproveDialog from "./ApproveDialog";
 
 const NOTE = "The first time, Google will ask you to allow WorkspaceRadar to suspend users; you come straight back here.";
@@ -108,6 +108,11 @@ describe("ApproveDialog", () => {
     unmount();
     renderDialog();
     expect(screen.queryByText(RELEASE_WAIT_FOR_TRANSFER)).toBeNull();
+  });
+
+  it("a release after a transfer that closed with no word from Google says to check the console (ruling 1100)", () => {
+    renderDialog({ transferUnresolved: true });
+    expect(screen.getByText(RELEASE_AFTER_UNRESOLVED)).toBeVisible();
   });
 });
 

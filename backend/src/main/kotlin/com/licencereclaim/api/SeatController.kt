@@ -187,7 +187,7 @@ class SeatController(
                 else {
                     val last = latest[v.entry.seatId]
                     dto.copy(dataTransfer = com.licencereclaim.api.dto.LeaverTransferDto(
-                        offer = last == null || !com.licencereclaim.agent.DataTransferRules.blocksAnother(last.shown, last.record.nextCheckAt),
+                        offer = last == null || !dataTransfers!!.blocks(last),
                         latest = last?.toDto(DataTransferController.withdrawable(last)),
                     ))
                 }

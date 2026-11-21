@@ -35,6 +35,8 @@ data class TransferView(
     val record: DataTransferRecord, val recipientEmail: String?, val shown: DataTransferRules.TransferStatus, val proposal: Proposal?,
     /** The action's reason (a refusal's `HTTP_400`, a skip's reason), so the checklist can say why (ruling 1086); null before it ran. */
     val reason: String? = null,
+    /** Ruling 1102 (R-1): not over, and its reads cannot run because the Data Transfer permission is not held. */
+    val needsGrant: Boolean = false,
 )
 
 /**
@@ -60,6 +62,18 @@ class DataTransferService(
 ) {
     fun enabled(tenant: Tenant): Boolean = gates.dataTransfer(tenant)
 
+    /** Whether [seatId] is one of the tenant's seats. */
+    fun isSeat(tenant: Tenant, seatId: UUID): Boolean = seats.find(tenant.id, seatId) != null
+
+    /** Ruling 1101 (R-2): lapsed transfer approvals are expired where they are read, under the tenant lock. */
+    private fun expireLapsed(tenant: Tenant) {
+        jobs.inTenantLock(tenant.id) { proposals.expireLapsedTransfers(tenant.id, clock.instant()) }
+    }
+
+    /** Whether [v] still blocks another transfer of its leaver and holds the leaver's release (rulings 1088, 1100). */
+    fun blocks(v: TransferView): Boolean =
+        DataTransferRules.blocksAnother(v.shown, v.record.nextCheckAt, v.record.requestedAt ?: v.record.createdAt, clock.instant())
+
     /**
      * Ruling 1052: the recipients are every account the newest finished scan listed as neither suspended nor archived, but the
      * leaver; Radar suggests none (ruling 1051). Unavailable when the gate is off, no scan has finished, the leaver is not
@@ -71,6 +85,7 @@ class DataTransferService(
         fun none(code: String) = TransferOptions(code, emptyList(), needsGrant, paid)
         if (!gates.dataTransfer(tenant)) return none(UNAVAILABLE)
         val seat = seats.find(tenant.id, sourceSeatId) ?: return none(NOT_FOUND)
+        expireLapsed(tenant)
         val job = jobs.latestFinished(tenant.id) ?: return none(NO_SCAN)
         if (transfers.suspendedOnScan(tenant.id, job.id, setOf(seat.id))[seat.id] != true) return none(NOT_A_LEAVER)
         if (transfers.unfinishedForSource(tenant.id, seat.id) != null) return none(IN_PROGRESS)
@@ -88,6 +103,8 @@ class DataTransferService(
             if (!props.actionsEnabled || !gates.dataTransfer(tenant)) return@inTenantLock ApproveOutcome.Refused(ProposalDecisionService.ACTIONS_UNAVAILABLE)
             if (decisions.isReplaced(tenant, by)) return@inTenantLock ApproveOutcome.Refused(ProposalDecisionService.SIGN_IN_AGAIN)
             if (!entitlement.isPaid(tenant)) return@inTenantLock ApproveOutcome.PaidFeature
+            // Ruling 1101: a lapsed approval of this leaver no longer stands in the way (it is EXPIRED now, not at the next scan).
+            proposals.expireLapsedTransfers(tenant.id, clock.instant())
             val source = seats.find(tenant.id, sourceSeatId) ?: return@inTenantLock ApproveOutcome.NotFound
             val recipient = seats.find(tenant.id, recipientSeatId) ?: return@inTenantLock ApproveOutcome.Refused(RECIPIENT_NOT_ELIGIBLE)
             if (recipient.id == source.id) return@inTenantLock ApproveOutcome.Refused(RECIPIENT_NOT_ELIGIBLE)
@@ -121,6 +138,7 @@ class DataTransferService(
     /** The newest transfer of each leaver among [seatIds]; none while the gate is off. */
     fun latestForSeats(tenant: Tenant, seatIds: Collection<UUID>): Map<UUID, TransferView> {
         if (!gates.dataTransfer(tenant) || seatIds.isEmpty()) return emptyMap()
+        expireLapsed(tenant)
         return viewsOf(tenant, transfers.latestBySource(tenant.id, seatIds).values).values.associateBy { it.record.sourceSeatId }
     }
 
@@ -131,8 +149,12 @@ class DataTransferService(
     fun leaverTransfer(tenant: Tenant, seatId: UUID): LeaverTransferView? {
         if (!gates.dataTransfer(tenant)) return null
         val last = latestForSeats(tenant, listOf(seatId))[seatId]
-        return LeaverTransferView(last == null || !DataTransferRules.blocksAnother(last.shown, last.record.nextCheckAt), last)
+        return LeaverTransferView(last == null || !blocks(last), last)
     }
+
+    /** Ruling 1100: seats among [seatIds] whose newest transfer was closed with no word from Google; none while the gate is off. */
+    fun unresolvedSeats(tenant: Tenant, seatIds: Collection<UUID>): Set<UUID> =
+        if (!gates.dataTransfer(tenant) || seatIds.isEmpty()) emptySet() else transfers.seatsUnresolved(tenant.id, seatIds)
 
     /** Ruling 1071: seats among [seatIds] whose transfer is not over, for the release warning; none while the gate is off. */
     fun unfinishedSeats(tenant: Tenant, seatIds: Collection<UUID>): Set<UUID> =
@@ -143,9 +165,13 @@ class DataTransferService(
         val emails = seats.emails(tenant.id)
         val byId = proposals.byIds(tenant.id, rows.map { it.proposalId }).associateBy { it.id }
         val latest = actions.latestForProposals(tenant.id, rows.map { it.proposalId })
+        val scopeHeld = OAuthScopes.hasDataTransfer(credentials.grantedScopes(tenant.id))
         return rows.associate { r ->
             val p = byId[r.proposalId]
-            r.proposalId to TransferView(r, emails[r.recipientSeatId], DataTransferRules.displayStatus(r.status, p?.state, p?.holdReason), p, latest[r.proposalId]?.reason)
+            val shown = DataTransferRules.displayStatus(r.status, p?.state, p?.holdReason)
+            // Ruling 1101: an approval that lapsed before it ran says so.
+            val reason = latest[r.proposalId]?.reason ?: if (p?.state == ProposalState.EXPIRED && r.actionId == null) LAPSED else null
+            r.proposalId to TransferView(r, emails[r.recipientSeatId], shown, p, reason, needsGrant = !scopeHeld && !shown.final)
         }
     }
 
@@ -159,5 +185,7 @@ class DataTransferService(
         const val IN_PROGRESS = "IN_PROGRESS"
         /** The chosen account is not on the newest scan as an active one, or is the leaver. */
         const val RECIPIENT_NOT_ELIGIBLE = "RECIPIENT_NOT_ELIGIBLE"
+        /** The approval lapsed before it reached Google (ruling 1101). */
+        const val LAPSED = "LAPSED"
     }
 }

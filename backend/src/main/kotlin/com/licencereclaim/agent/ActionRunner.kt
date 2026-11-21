@@ -49,6 +49,12 @@ class ActionRunner(
     fun runDue(): Int {
         val now = clock.instant()
         reap(now)
+        // Ruling 1101 (R-2): a lapsed transfer approval is expired within the minute, never left to the weekly scan: the runner's own
+        // query leaves out a lapsed row, so nothing else would reach it.
+        proposals.tenantsWithLapsedTransfers(now).forEach { t ->
+            runCatching { jobs.inTenantLock(t) { proposals.expireLapsedTransfers(t, now) } }
+                .onFailure { log.warn("tenant {}: expiring lapsed transfers failed: {}", t, it.javaClass.simpleName) }
+        }
         // Every execution goes through the one action thread, so a tenant's approvals stay sequential and the scheduler thread stays free.
         val tenants = proposals.tenantsWithPendingApprovals(now)
         tenants.forEach(::runSoon)

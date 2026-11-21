@@ -49,6 +49,8 @@ class DataTransferController(
     @GetMapping
     fun leaver(@RequestParam seatId: UUID, http: HttpServletRequest): ResponseEntity<com.licencereclaim.api.dto.LeaverTransferDto> {
         val tenant = tenant(http) ?: return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build()
+        // R-4: a seat that is not this tenant's is not found, as `options` says NOT_FOUND.
+        if (!service.isSeat(tenant, seatId)) return ResponseEntity.notFound().build()
         val v = service.leaverTransfer(tenant, seatId) ?: return ResponseEntity.notFound().build()
         return ResponseEntity.ok(com.licencereclaim.api.dto.LeaverTransferDto(v.offer, v.latest?.toDto(withdrawable(v.latest))))
     }

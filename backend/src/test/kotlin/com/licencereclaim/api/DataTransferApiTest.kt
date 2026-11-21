@@ -66,6 +66,10 @@ class DataTransferApiTest : ActionsTestBase() {
         assertThat(body["transfer"]["withdrawable"].asBoolean()).isTrue()
         assertThat(writer.calls).isEmpty()
 
+        // R-4: a seat that is not this tenant's is not found.
+        assertThat(mockMvc.get("/api/v1/agent/transfers?seatId=${UUID.randomUUID()}") { admin(t) }.andReturn().response.status).isEqualTo(404)
+        assertThat(mockMvc.get("/api/v1/agent/transfers?seatId=$leaver") { admin(t) }.andReturn().response.status).isEqualTo(200)
+
         val again = post(t, """{"seatId":"$leaver","recipientSeatId":"$colleague","confirmed":true}""")
         assertThat(again.status to json(again.contentAsString)["reason"].asText()).isEqualTo(409 to "IN_PROGRESS")
 

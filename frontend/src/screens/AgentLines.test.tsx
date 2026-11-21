@@ -58,6 +58,16 @@ describe("AgentLines", () => {
     expect(container.textContent).toBe("");
   });
 
+  it("shows Google's alerts line under What changed, linking to its section, once (alert center spec §5.3)", () => {
+    const alerts = "In Google's alert center since 14 November 2026: 3 new alerts of 2 types, 1 of high severity. Open the alert center in the Admin console for the details.";
+    const first = renderAt("/home", <AgentLines home={homeDto({ alertsLine: alerts })} />);
+    expect(screen.getByText(/3 new alerts of 2 types/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "See Google's alerts" })).toHaveAttribute("href", "/security#google-alerts");
+    first.unmount();
+    renderAt("/home", <AgentLines home={homeDto({ alertsLine: alerts, lead: { headline: "Google's alerts on example.com", text: alerts, writtenBy: "TEMPLATE" } })} />);
+    expect(screen.queryByRole("link", { name: "See Google's alerts" })).toBeNull();
+  });
+
   it("opens Security's Drive section from the finding chip", () => {
     renderAt("/home", <FindingChips counts={{ DRIVE_FILES_PUBLIC: 2 }} />);
     expect(screen.getByRole("link", { name: "2 people with files open to anyone" })).toHaveAttribute("href", "/security#drive-sharing");

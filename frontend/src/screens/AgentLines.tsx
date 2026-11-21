@@ -97,6 +97,11 @@ export function AgentLines({ home }: { home: HomeDto }) {
   if (drive && !home.lead?.text.includes(drive)) {
     changes.push({ key: "DRIVE_SHARING", text: drive, href: null, after: { label: SEE_DRIVE, href: DRIVE_HREF } });
   }
+  // Alert center spec §5.3: the briefing's alert lead (counts only), with the way to the section; once, as above.
+  const alerts = home.alertsLine;
+  if (alerts && !home.lead?.text.includes(alerts)) {
+    changes.push({ key: "ALERT_CENTER", text: alerts, href: null, after: { label: "See Google's alerts", href: "/security#google-alerts" } });
+  }
   const watch = home.watch.map((w) => ({
     key: w.kind,
     text:

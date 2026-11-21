@@ -362,6 +362,9 @@ export interface SessionDto {
   /** Token log spec §5: whether Security shows "App requests and recent access changes" (`TOKEN_LOG_ENABLED`).
    *  Absent from a server older than the feature, which reads as off. */
   tokenLogEnabled?: boolean;
+  /** Alert center spec §5: whether Security shows "Google's alerts" and offers its permission (`ALERT_CENTER_ENABLED`).
+   *  Absent from a server older than the feature, which reads as off. */
+  alertCenterEnabled?: boolean;
   /** The agent's persona name; null while it is switched off. */
   agentName: string | null;
 }
@@ -1524,6 +1527,8 @@ export interface HomeDto {
   flaggedLine?: string | null;
   /** Drive sharing spec §6.4: the briefing's DRIVE_SHARING lead (counts only, no names, no domains); absent or null when it has none. */
   driveLine?: string | null;
+  /** Alert center spec §5.3: the briefing's ALERT_CENTER lead (counts only, no names); absent or null when it has none. */
+  alertsLine?: string | null;
   /** Admin-log poll spec (2026-11-21) §4.2: what the daily read found since the scan (counts only); absent when none. */
   dailyCheckLine?: string | null;
   /** The Security section the daily-check line links to; absent with no line. */
@@ -1856,6 +1861,43 @@ export interface PreferenceRequestDto {
 export interface AgentSettingsUpdateDto {
   timeZone?: string | null;
   namesInEmail?: boolean | null;
+}
+
+/**
+ * alertcenter/AlertCenterView.kt: `enum class AlertCenterState` (alert center spec §3). OFF: the flag is off; OFFER: the permission
+ * is not held; NEXT_SCAN: held, but this scan began without it.
+ */
+export type AlertCenterState = "OFF" | "WAITING" | "OFFER" | "NEXT_SCAN" | "READ" | "PARTIAL" | "REFUSED" | "NOT_READABLE" | "UNREAD";
+
+/** Ruling 910: the alert type is said elsewhere too. */
+export type AlertOverlap = "ACCOUNT_WARNING" | "ADMIN_CHANGE";
+
+/** One alert type (api/dto/AlertCenterDto.kt). No field names a person or carries an alert's data. */
+export interface AlertGroupDto {
+  type: string;
+  source: string;
+  count: number;
+  latestOn: string;
+  severity: "HIGH" | "MEDIUM" | "LOW" | null;
+  open: number;
+  closed: number;
+  statusUnknown: number;
+  overlap: AlertOverlap | null;
+}
+
+/** `GET /api/v1/scans/{jobId}/alert-center` (alert center spec §5.1). */
+export interface AlertCenterDto {
+  state: AlertCenterState;
+  windowStart: string | null;
+  windowEnd: string | null;
+  groups: AlertGroupDto[];
+  total: number;
+  high: number;
+  open: number;
+  partial: boolean;
+  reason: string | null;
+  refusedReason: string | null;
+  consoleUrl: string | null;
 }
 
 /**

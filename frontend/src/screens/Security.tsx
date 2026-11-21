@@ -23,6 +23,7 @@ import AdminRolesList from "./AdminRolesList";
 import AuthorizedAppsList from "./AuthorizedAppsList";
 import DriveSharingSection from "./DriveSharingSection";
 import TokenLogSection from "./TokenLogSection";
+import AlertCenterSection from "./AlertCenterSection";
 import ForwardingSection from "./ForwardingSection";
 import GoogleFlaggedSection from "./GoogleFlaggedSection";
 import MailAuthCard from "./MailAuthCard";
@@ -57,6 +58,8 @@ export interface SecurityProps {
   driveSharingEnabled?: boolean;
   /** Token log spec §5: "App requests and recent access changes". Off (the default), nothing is asked for and nothing is shown. */
   tokenLogEnabled?: boolean;
+  /** Alert center spec §5: "Google's alerts". Off (the default), nothing is asked for and nothing is shown. */
+  alertCenterEnabled?: boolean;
 }
 
 type Load = { kind: "loading" } | { kind: "ok"; value: HygieneDto } | { kind: "unauthenticated" } | { kind: "scanFailed" } | { kind: "error" };
@@ -79,7 +82,7 @@ const PAGE = 50;
 const PROMISE =
   "The app changes nothing in your Workspace without your explicit approval of that specific change, and every change it makes is logged with Google's response. Until you approve something, it only reads.";
 
-function Security({ jobId, scanStatus, securityReadsEnabled = false, driveSharingEnabled = false, tokenLogEnabled = false }: SecurityProps) {
+function Security({ jobId, scanStatus, securityReadsEnabled = false, driveSharingEnabled = false, tokenLogEnabled = false, alertCenterEnabled = false }: SecurityProps) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   // Spec 2026-11-20 §2.4: Ask Radar's links land here. `admin-changes` is AdminLogSection's own: its card waits on its own fetch.
   useHashScroll(["account-hygiene", "forwarding", "mail-authentication", "authorized-apps"], load.kind !== "loading");
@@ -116,6 +119,8 @@ function Security({ jobId, scanStatus, securityReadsEnabled = false, driveSharin
       {/* Keyed by the job: a previous scan's rows, failure note or six-month request never carry over to another scan. */}
       {/* Spec 2026-11-20 §4.3: Google's own warnings sit above the admin's changes. */}
       <GoogleFlaggedSection key={`flagged-${jobId}`} jobId={jobId} scanStatus={scanStatus} />
+      {/* Alert center spec §5.1: Google's alerts right after Google's own warnings, which some of them repeat (ruling 910). */}
+      {alertCenterEnabled && <AlertCenterSection key={`alerts-${jobId}`} jobId={jobId} scanStatus={scanStatus} />}
       <AdminLogSection key={jobId} jobId={jobId} scanStatus={scanStatus} />
       {load.kind === "ok" && load.value.forwarding && <ForwardingSection forwarding={load.value.forwarding} />}
       {/* Drive sharing spec §5: after forwarding, keyed by the job; its own `#drive-sharing` scroll. */}

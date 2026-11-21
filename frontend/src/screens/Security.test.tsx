@@ -449,6 +449,41 @@ describe("Security", () => {
     });
   });
 
+  describe("Google's alerts (alert center spec §5.1)", () => {
+    function serveAlerts() {
+      vi.mocked(fetch).mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === "/api/v1/scans/job-1/alert-center") {
+          return jsonResponse(200, {
+            state: "OFFER", windowStart: null, windowEnd: null, groups: [], total: 0, high: 0, open: 0, partial: false, reason: null,
+            refusedReason: null, consoleUrl: "https://admin.google.com/ac/ac",
+          });
+        }
+        if (url === "/api/v1/scans/job-1/hygiene") return jsonResponse(200, view());
+        return jsonResponse(404, {});
+      });
+    }
+
+    it("off (the default): no request for the alerts, and no section", async () => {
+      serveAlerts();
+      await act(async () => {
+        render(<Security jobId="job-1" />);
+      });
+      expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0])).filter((u) => u.includes("alert-center"))).toEqual([]);
+      expect(document.getElementById("google-alerts")).toBeNull();
+    });
+
+    it("on: the section with its offer", async () => {
+      serveAlerts();
+      await act(async () => {
+        renderAt("/security", <Security jobId="job-1" scanStatus="COMPLETE" alertCenterEnabled />);
+      });
+      expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toContain("/api/v1/scans/job-1/alert-center");
+      expect(document.getElementById("google-alerts")).not.toBeNull();
+      expect(screen.getByRole("link", { name: "Allow Radar to read Google's alerts" })).toBeVisible();
+    });
+  });
+
   it("shows mail DNS and the app list even when Google's account report could not be read", async () => {
     routeFetch([
       jsonResponse(200, view({

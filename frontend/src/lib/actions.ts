@@ -291,13 +291,20 @@ export function grantUrlFor(proposalId: string): string {
  * Settings audit spec §5 (ruling 509): which Google permission `/oauth2/grant` asks for. No `feature` is DIRECTORY_WRITE, so
  * its links keep the shape already sent in emails.
  */
-export type GrantFeature = "DIRECTORY_WRITE" | "SECURITY_READ";
+export type GrantFeature = "DIRECTORY_WRITE" | "SECURITY_READ" | "ALERT_CENTER";
 
 /** `/oauth2/grant` for [feature], back to [returnPath]. Always built here, never taken from a server answer. */
 export function featureGrantUrl(feature: GrantFeature, returnPath: string): string {
   const back = `return=${encodeURIComponent(returnPath)}`;
   return feature === "DIRECTORY_WRITE" ? `/oauth2/grant?${back}` : `/oauth2/grant?feature=${feature}&${back}`;
 }
+
+/** Alert center spec §6: Security's "Google's alerts" offer, back to its own section, marked (its return trip is told apart). */
+export const ALERT_CENTER_GRANT_URL = featureGrantUrl("ALERT_CENTER", "/security?grant=ALERT_CENTER#google-alerts");
+
+/** Alert center spec §6: the permission screen came back without the alerts box ticked. */
+export const ALERT_GRANT_PARTIAL =
+  "Google stored the permission without access to your domain's alerts. Allow it again and leave the box ticked.";
 
 /** Spec §4.1: Security's offer, and every "Allow" / "Grant again" in its settings section. */
 export const SECURITY_READ_GRANT_URL = featureGrantUrl("SECURITY_READ", "/security#settings-audit");
@@ -586,6 +593,7 @@ export function grantNoticeOf(
   fromSettings = false,
 ): { severity: "success" | "error"; text: string } | null {
   // The write grant's partial names the permission to suspend; the read grant's names what it reads.
+  if (error === "partial" && feature === "ALERT_CENTER") return { severity: "error", text: ALERT_GRANT_PARTIAL };
   if (error === "partial" && feature === "SECURITY_READ") {
     return { severity: "error", text: fromSettings ? SECURITY_GRANT_PARTIAL_FROM_SETTINGS : SECURITY_GRANT_PARTIAL };
   }

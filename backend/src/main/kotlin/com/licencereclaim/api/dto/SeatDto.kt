@@ -130,6 +130,18 @@ data class SeatPageDto(
     val leavers: List<LeaverDto> = emptyList(),
     /** Ruling 260: true when the checklist could not be built right now; [leavers] is then empty and must not read as "no leavers". */
     val leaversUnavailable: Boolean = false,
+    /**
+     * Mobile devices spec §1, ruling 1018: phones and tablets per seat on this page, only seats with one or more, only when the
+     * device read is on for the tenant and this scan read them (READ or PARTIAL). Absent is never "none".
+     */
+    @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+    val devices: Map<UUID, Int> = emptyMap(),
+    /**
+     * The device read's state on this scan (`READ`, `PARTIAL`, ...); null with the read off or not run. Both device keys are left out
+     * of the JSON when empty or null, so the page is byte-identical with the flag off (review M-5).
+     */
+    @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    val devicesRead: String? = null,
 )
 
 /** Spec 2026-11-19 (admin log) §3, ruling 221: how many of the four log steps the admin log shows. */

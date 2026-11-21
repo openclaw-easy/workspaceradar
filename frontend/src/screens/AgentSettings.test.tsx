@@ -58,12 +58,15 @@ function serve(
 }
 
 function renderSettings(
-  opts: { locked?: boolean; refresh?: () => Promise<null>; path?: string; planKey?: string; securityReads?: boolean; driveSharing?: boolean } = {},
+  opts: {
+    locked?: boolean; refresh?: () => Promise<null>; path?: string; planKey?: string; securityReads?: boolean; driveSharing?: boolean; mobileDevices?: boolean;
+  } = {},
 ) {
   return renderAt(
     opts.path ?? "/settings",
     <WithBilling billing={opts.locked ? billingDto() : null} refresh={opts.refresh}>
-      <AgentSettings adminEmail="admin@example.com" planKey={opts.planKey} securityReadsEnabled={opts.securityReads} driveSharingEnabled={opts.driveSharing} />
+      <AgentSettings adminEmail="admin@example.com" planKey={opts.planKey} securityReadsEnabled={opts.securityReads} driveSharingEnabled={opts.driveSharing}
+        mobileDevicesEnabled={opts.mobileDevices} />
     </WithBilling>,
   );
 }
@@ -620,6 +623,25 @@ describe("AgentSettings", () => {
       const off = within(within(form).getByLabelText("Kind of finding")).getAllByRole("option").map((o) => o.getAttribute("value"));
       expect(off).toContain("SETTING_DRIVE_PUBLIC_LINKS");
       expect(off).not.toContain("DRIVE_FILES_PUBLIC");
+    });
+
+    it("offers the device kinds to mute only with the device read on (mobile devices spec §5)", async () => {
+      serve({});
+      const { unmount } = renderSettings({ mobileDevices: true });
+      const user = userEvent.setup();
+      let form = await screen.findByRole("form", { name: "Add a rule" });
+      await user.selectOptions(within(form).getByLabelText("Rule"), "IGNORE_KIND");
+      const on = within(within(form).getByLabelText("Kind of finding")).getAllByRole("option").map((o) => o.getAttribute("value"));
+      expect(on).toEqual(expect.arrayContaining(["DEVICE_ON_LEAVER", "DEVICE_COMPROMISED"]));
+      expect(on).not.toContain("DRIVE_FILES_PUBLIC");
+      unmount();
+
+      renderSettings();
+      form = await screen.findByRole("form", { name: "Add a rule" });
+      await user.selectOptions(within(form).getByLabelText("Rule"), "IGNORE_KIND");
+      const off = within(within(form).getByLabelText("Kind of finding")).getAllByRole("option").map((o) => o.getAttribute("value"));
+      expect(off).not.toContain("DEVICE_ON_LEAVER");
+      expect(off).not.toContain("DEVICE_COMPROMISED");
     });
 
     it("says why a rule was not added", async () => {

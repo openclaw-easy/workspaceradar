@@ -125,6 +125,8 @@ class ScanOrchestrator(
     private val tokenLog: TokenLogStage? = null,
     /** Alert center spec §7: after the token log, before the Drive read; off for a tenant, never entered. Null: not wired (a test). */
     private val alertCenter: AlertCenterStage? = null,
+    /** Mobile devices spec §2: after the token log, before the Drive read; off for a tenant, never entered. Null: not wired (a test). */
+    private val mobileDevices: MobileDeviceStage? = null,
 ) {
     private val log = LoggerFactory.getLogger(ScanOrchestrator::class.java)
 
@@ -422,6 +424,9 @@ class ScanOrchestrator(
             val alertScopes = alertCenter?.let { stage ->
                 try { stage.scopesAtStart(tenant) } catch (e: Exception) { log.warn("scan {} tenant {}: granted scopes unreadable for the alert read: {}", job.id, tenant.id, describe(e)); null }
             }
+            // Mobile devices spec §7 (ruling 1020): the device scope on this scan's token, read before its first request (null: off).
+            val deviceStage = mobileDevices
+            val deviceScopes = if (deviceStage == null) null else try { deviceStage.scopesAtStart(tenant) } catch (e: Exception) { log.warn("scan {} tenant {}: granted scopes unreadable for the device read: {}", job.id, tenant.id, describe(e)); null }
             val rosterResult = roster.run(tenant, job, recording, today)
             // DormancyStage.run persists sampledDates/fetchedDates itself, inside
             // ScanResultRepository.saveScanResults's own transaction, alongside the verdicts
@@ -589,6 +594,20 @@ class ScanOrchestrator(
                 }
             }
 
+            // Phones and tablets (mobile devices spec 2026-11-21 §2, ruling 1022): the same isolation; a failure is the whole read
+            // unknown, never "no devices". Only with the gate on: off, the stage is not entered and the scan is exactly what it was.
+            if (deviceStage != null && deviceScopes != null) {
+                if (!stillInFlight("mobile devices")) return
+                try {
+                    deviceStage.run(tenant, job, recording, rosterResult.roster, deviceScopes)
+                } catch (e: JobNoLongerInFlightException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.warn("mobile devices for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
+                    runCatching { deviceStage.recordUnavailable(tenant, job, MobileDeviceStage.STAGE_ERROR) }
+                }
+            }
+
             // Google's Drive log (drive sharing spec 2026-11-21 §7.1, ruling 675): last, because it is the longest read and nothing
             // waits on it; the same isolation, and a failure is the whole read unknown, never "nothing shared". Only with the gate
             // on: off, the stage is not entered, no heartbeat is spent and the scan is exactly what it was (ruling 676).
@@ -634,7 +653,9 @@ class ScanOrchestrator(
             val securityGrantSince = securityScopes != null && runCatching { securityReads.grantedSince(tenant, securityScopes) }.getOrDefault(false)
             // Alert center spec §7, ruling 919: likewise for `apps.alerts`.
             val alertGrantSince = alertScopes != null && runCatching { alertCenter?.grantedSince(tenant, alertScopes) == true }.getOrDefault(false)
-            if (securityGrantSince || alertGrantSince) {
+            // Mobile devices ruling 1020: likewise for the device scope.
+            val deviceGrantSince = deviceStage != null && deviceScopes != null && runCatching { deviceStage.grantedSince(tenant, deviceScopes) }.getOrDefault(false)
+            if (securityGrantSince || alertGrantSince || deviceGrantSince) {
                 log.info("scan {} tenant {}: a read grant arrived during the scan; asking for one more", job.id, tenant.id)
                 runCatching { followUps.startAfterGrant(tenant.id) }
             }

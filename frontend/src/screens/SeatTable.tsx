@@ -97,6 +97,7 @@ import {
   SCAN_STATUS_LABEL,
 } from "../lib/copy";
 import { licenceName } from "../lib/licence";
+import { seatDevicesText } from "../lib/mobileDevices";
 import { toneText } from "../theme";
 
 export interface SeatTableProps {
@@ -216,6 +217,11 @@ const DASH = (
   </Box>
 );
 
+/** Ruling 1018: People shows a count only from a read that was made (READ, or PARTIAL with "at least"). */
+function devicesShown(read: string | null | undefined): boolean {
+  return read === "READ" || read === "PARTIAL";
+}
+
 function SeatRow({
   seat,
   skuNames,
@@ -223,9 +229,14 @@ function SeatRow({
   onSelectSeat,
   onProposed,
   suspensionsEnabled = false,
+  devices,
+  devicesAtLeast = false,
 }: {
   seat: SeatDto;
   addOns?: AddOnChipDto[];
+  /** Mobile devices spec §1: this seat's phones and tablets on this scan, when the read was made and found some. */
+  devices?: number;
+  devicesAtLeast?: boolean;
   skuNames?: Record<string, string>;
   onSelectSeat?: (seatId: string) => void;
   /** Set when the agent is on: the row ends in a Propose menu. */
@@ -281,6 +292,12 @@ function SeatRow({
         sx={{ fontWeight: 500, color: "text.primary", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis" }}
       >
         {seat.primaryEmail}
+        {/* Mobile devices spec §1 (ruling 1018): only a count above zero from a read that was made; never "0". */}
+        {devices !== undefined && devices > 0 && (
+          <Typography component="span" variant="caption" sx={{ display: "block", color: "text.secondary", fontWeight: 400 }}>
+            {seatDevicesText(devices, devicesAtLeast)}
+          </Typography>
+        )}
       </TableCell>
       <TableCell sx={{ color: "text.secondary", ...SECONDARY_COLUMN }}>{seat.orgUnitPath}</TableCell>
       <TableCell data-state={seat.state} title={seat.why} sx={{ whiteSpace: "normal", minWidth: 120 }}>
@@ -472,6 +489,8 @@ function SeatTable({ page, currency, onSelectSeat, agentEnabled = false, suspens
                   seat={seat}
                   skuNames={page.skuNames}
                   addOns={page.addOns?.[seat.seatId] ?? []}
+                  devices={devicesShown(page.devicesRead) ? page.devices?.[seat.seatId] : undefined}
+                  devicesAtLeast={page.devicesRead === "PARTIAL"}
                   onSelectSeat={onSelectSeat}
                   onProposed={agentEnabled ? setProposed : undefined}
                   suspensionsEnabled={suspensionsEnabled}

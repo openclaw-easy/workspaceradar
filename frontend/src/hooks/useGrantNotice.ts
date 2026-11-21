@@ -11,7 +11,8 @@ type Notice = NonNullable<ReturnType<typeof grantNoticeOf>>;
  * does not show it again.
  *
  * [feature] is the permission this screen's grant asks for; a `?grant=SECURITY_READ` marker on the
- * return trip overrides it, for a screen that offers both (Settings, ruling 552).
+ * return trip overrides it, for a screen that offers both (Settings, ruling 552). A `?grant=DEVICES_READ` marker is the device
+ * grant's: only a screen asking for [feature] `DEVICES_READ` takes it, and that screen takes nothing unmarked.
  */
 export function useGrantNotice(feature: GrantFeature = "DIRECTORY_WRITE"): Notice | null {
   const [params, setParams] = useSearchParams();
@@ -19,9 +20,10 @@ export function useGrantNotice(feature: GrantFeature = "DIRECTORY_WRITE"): Notic
   const mark = params.get(GRANT_MARK);
   const fromSettings = mark === "SECURITY_READ";
   const marked: GrantFeature = fromSettings ? "SECURITY_READ" : feature;
-  // Alert center spec §6: Security offers two permissions. The alert grant's return trip carries `?grant=ALERT_CENTER`, so only its
-  // own section answers it, and that section answers nothing else.
-  const mine = feature === "ALERT_CENTER" ? mark === "ALERT_CENTER" : mark !== "ALERT_CENTER";
+  // Alert center spec §6 and mobile devices spec §7: Security offers several permissions. A marked grant's return trip
+  // (`?grant=ALERT_CENTER`, `?grant=DEVICES_READ`) is answered only by its own section, and that section answers nothing else.
+  const MARKED: readonly GrantFeature[] = ["ALERT_CENTER", "DEVICES_READ"];
+  const mine = MARKED.includes(feature) ? mark === feature : !MARKED.includes(mark as GrantFeature);
   const fresh = mine ? grantNoticeOf(params.get("granted"), params.get("grant_error"), marked, fromSettings) : null;
 
   // Keep what the address said once it has been taken out of it (derived while rendering, not in an effect).

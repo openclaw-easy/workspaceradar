@@ -577,6 +577,22 @@ finding, no Ask chip. Migration V51; rollback past it needs `infra/lightsail/rol
 as `docs/E2E.md` step 18. **Google's guide says the API needs a service account with domain-wide delegation; live check 1 (spec §9)
 decides whether the admin's own grant works at all.**
 
+### 28. Phones and tablets — built 2026-11-21 on `mobile-devices-2026-11`, not merged, off
+
+Behind `MOBILE_DEVICES_ENABLED` (default off) and `MOBILE_DEVICES_PREVIEW_CUSTOMER_IDS` ([spec](superpowers/specs/2026-11-21-mobile-devices-design.md),
+rulings 1000 to 1040 in `docs/decisions/2026-11-21-mobile-devices-rulings.md`; research item #22). **One new optional read-only scope,**
+`admin.directory.device.mobile.readonly`, asked from Security ("Allow Radar to read phones and tablets", `GrantFeature.DEVICES_READ`),
+never at connect; not yet on the consent screen nor verified (the owner's step). Each scan reads Directory `mobiledevices.list` once
+(`projection=FULL` with a nine-field mask, 100 a page, 30 pages, 60 s): no IMEI, serial, MAC, operator, other accounts or apps are
+asked for, and Google's resource id is used in memory only. Stored per device (V53): the seat, its state, type, model, OS, status,
+last sync, compromised and encryption status. Security's "Phones and tablets" opens on what needs a look (leavers' phones not wiped,
+compromised, waiting for approval), with filters for 90 days without a sync; People shows "N phones or tablets" beside a seat. Two
+findings, each with one REVIEW linking the console: `DEVICE_ON_LEAVER` (a suspended or archived account still on a device that was
+not wiped) and `DEVICE_COMPROMISED`. **No Google write:** Radar never approves, blocks, wipes or deletes a device (`ArchitectureTest`).
+An empty list is never "no phones" (Google lists devices only while mobile management is on). Walked on the local harness as
+`docs/E2E.md` step 20; the owner's live checks (spec §10) come before the flag goes on. Rolling back past V53 once the read was on:
+`infra/lightsail/rollback-mobile-devices.sql` first.
+
 ---
 
 ## Around the product (not numbered features)

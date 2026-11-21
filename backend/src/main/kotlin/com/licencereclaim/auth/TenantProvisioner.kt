@@ -138,8 +138,9 @@ class TenantProvisioner(
         val complete = feature.scopes.all { OAuthScopes.holds(token.grantedScopes, it) }
         when (feature) {
             GrantFeature.DIRECTORY_WRITE -> if (complete) runner.runSoon(tenantId)
-            // Alert center spec §6, ruling 918: a read grant like the security reads' one, so the same rule starts a scan.
-            GrantFeature.SECURITY_READ, GrantFeature.ALERT_CENTER -> {
+            // Alert center spec §6, ruling 918, and mobile devices spec §7, ruling 1020: read grants like the security reads' one,
+            // so the same rule starts a scan.
+            GrantFeature.SECURITY_READ, GrantFeature.ALERT_CENTER, GrantFeature.DEVICES_READ -> {
                 val added = feature.scopes.any { OAuthScopes.holds(token.grantedScopes, it) && !OAuthScopes.holds(heldBefore, it) }
                 // Ruling 933 (re-review R-1): "Allow it again" after Google refused the alert read adds no scope, but the admin asked
                 // for a new try: a complete grant then starts a scan too, under the same rules as any grant's scan (ruling 390).

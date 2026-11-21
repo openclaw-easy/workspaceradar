@@ -384,6 +384,23 @@ class TenantProvisionerTest(
     }
 
     @Test
+    fun `a device read grant is extended and starts a scan, one that adds nothing starts none (ruling 1020)`() {
+        val tenant = provisioner.provision(token(googleCustomerId = "C-dev-1", refreshToken = "1//first"))
+        val all = GoogleOAuthService.SCOPES + OAuthScopes.DEVICES_READ
+
+        assertThat(provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-dev-1").copy(grantedScopes = all), GrantFeature.DEVICES_READ)).isEqualTo(GrantResult.EXTENDED)
+        assertThat(credentials.grantedScopes(tenant.id)).contains(OAuthScopes.DEVICES_READ)
+        assertThat(scansStarted).containsExactly(tenant.id)
+        verify(runner, never()).runSoon(any())
+
+        scansStarted.clear()
+        assertThat(provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-dev-1").copy(grantedScopes = all), GrantFeature.DEVICES_READ)).isEqualTo(GrantResult.EXTENDED)
+        assertThat(scansStarted).isEmpty()
+        assertThat(provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-dev-1").copy(grantedScopes = GoogleOAuthService.SCOPES), GrantFeature.DEVICES_READ)).isEqualTo(GrantResult.PARTIAL)
+        assertThat(scansStarted).isEmpty()
+    }
+
+    @Test
     fun `a partial security read grant stores what was granted, is partial and still starts a scan`() {
         val tenant = provisioner.provision(token(googleCustomerId = "C-sec-2", refreshToken = "1//first"))
         val unticked = GoogleOAuthService.SCOPES + OAuthScopes.POLICIES_READ + OAuthScopes.ORG_UNITS_READ

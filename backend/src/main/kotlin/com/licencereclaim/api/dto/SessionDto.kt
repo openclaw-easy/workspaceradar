@@ -30,6 +30,8 @@ data class SessionDto(
      */
     @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     val alertCenterEnabled: Boolean? = null,
+    /** Mobile devices spec §6: whether Security shows "Phones and tablets", and People its count, for this tenant. */
+    val mobileDevicesEnabled: Boolean = false,
     /** The agent's persona name; null while it is switched off. */
     val agentName: String?,
 )

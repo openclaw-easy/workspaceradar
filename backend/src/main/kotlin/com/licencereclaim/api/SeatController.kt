@@ -52,6 +52,9 @@ class SeatController(
     private val calendar: BusinessCalendar,
     private val addOns: AddOnRepository,
     private val leaverChecklists: LeaverChecklistService,
+    /** Mobile devices spec §1 (ruling 1018): People's count; null (a test), none. */
+    private val gates: com.licencereclaim.config.FeatureGates? = null,
+    private val mobileDevices: com.licencereclaim.persistence.MobileDeviceRepository? = null,
 ) {
 
     /**
@@ -121,6 +124,7 @@ class SeatController(
             .mapNotNull { l -> emails[l.seatId]?.takeIf { it.isNotBlank() }?.let { InventoryAccountDto(l.seatId, it, l.skuName) } }.sortedBy { it.email }
 
         val leaversOutcome = leaversOf(tenant, job)
+        val (deviceCounts, devicesRead) = devicesOf(tenant, job, pageSeats)
         return ResponseEntity.ok(
             SeatPageDto(
                 jobId = job.id,
@@ -156,8 +160,24 @@ class SeatController(
                 // Ruling 219: the leavers ride on every page; only a scan that finished has the findings they come from.
                 leavers = leaversOutcome.first,
                 leaversUnavailable = leaversOutcome.second,
+                devices = deviceCounts,
+                devicesRead = devicesRead,
             ),
         )
+    }
+
+    /** Ruling 1018: optional to People like the leavers; a failure answers nothing, never a page error and never "none". */
+    private fun devicesOf(tenant: com.licencereclaim.persistence.Tenant, job: com.licencereclaim.persistence.ScanJob, pageSeats: Set<UUID>): Pair<Map<UUID, Int>, String?> {
+        val repo = mobileDevices ?: return emptyMap<UUID, Int>() to null
+        if (gates?.mobileDevices(tenant) != true) return emptyMap<UUID, Int>() to null
+        return try {
+            val scan = repo.scan(tenant.id, job.id) ?: return emptyMap<UUID, Int>() to null
+            (if (scan.shown) repo.countsBySeat(tenant.id, job.id, pageSeats) else emptyMap()) to scan.status.name
+        } catch (e: Exception) {
+            org.slf4j.LoggerFactory.getLogger(SeatController::class.java)
+                .warn("Device counts could not be read for tenant {} scan {}: {}", tenant.id, job.id, e.javaClass.name)
+            emptyMap<UUID, Int>() to null
+        }
     }
 
     /**

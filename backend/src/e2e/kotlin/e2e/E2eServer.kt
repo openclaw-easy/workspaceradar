@@ -38,6 +38,7 @@ fun main() {
     val driveSharing = driveSharingFlag()
     val tokenLog = tokenLogFlag()
     val alertCenter = alertCenterFlag()
+    val mobileDevices = mobileDevicesFlag()
     val adminLogPoll = adminLogPollFlag()
 
     requireRealBundle()
@@ -81,6 +82,9 @@ fun main() {
         // Google's alerts (spec 2026-11-21 alert center §8): on here unless E2E_ALERT_CENTER=false (the flag-off walk, docs/E2E.md
         // step 18); the grant of apps.alerts goes to the consent stand-in. Off in production until the owner's live checks.
         "licencereclaim.alert-center.enabled=$alertCenter",
+        // Phones and tablets (mobile devices spec 2026-11-21 §8): on here unless E2E_MOBILE_DEVICES=false (the flag-off walk, docs/E2E.md
+        // step 20). Off in production until Google verifies the scope and the owner's live checks pass.
+        "licencereclaim.mobile-devices.enabled=$mobileDevices",
         // The daily admin-log read (spec 2026-11-21 admin-log poll): on here unless E2E_ADMIN_LOG_POLL=false (the flag-off walk,
         // docs/E2E.md step 17). Off in production until the owner's live checks. Its sweep waits a day: the walk runs it by hand.
         "licencereclaim.admin-log-poll.enabled=$adminLogPoll",
@@ -134,7 +138,7 @@ fun main() {
         postgres.stop()
     })
     writePid()
-    printBanner(baseUrl, stubUrl, securityReads, driveSharing, tokenLog, adminLogPoll, alertCenter)
+    printBanner(baseUrl, stubUrl, securityReads, driveSharing, tokenLog, adminLogPoll, alertCenter, mobileDevices)
     check(context.isRunning) { "the application did not start" }
 }
 
@@ -224,6 +228,13 @@ private fun alertCenterFlag(): Boolean = when (val raw = System.getenv("E2E_ALER
     else -> error("E2E_ALERT_CENTER must be true or false, not '$raw'")
 }
 
+/** `E2E_MOBILE_DEVICES`: unset or `true` turns the mobile device read on, `false` off; anything else refuses to start. */
+private fun mobileDevicesFlag(): Boolean = when (val raw = System.getenv("E2E_MOBILE_DEVICES")?.trim()?.lowercase()) {
+    null, "", "true" -> true
+    "false" -> false
+    else -> error("E2E_MOBILE_DEVICES must be true or false, not '$raw'")
+}
+
 private fun printBanner(
     baseUrl: String,
     stubUrl: String,
@@ -232,6 +243,7 @@ private fun printBanner(
     tokenLog: Boolean,
     adminLogPoll: Boolean,
     alertCenter: Boolean,
+    mobileDevices: Boolean,
 ) {
     println(
         """
@@ -251,6 +263,7 @@ private fun printBanner(
           Drive sharing: ${if (driveSharing) "on" else "off (E2E_DRIVE_SHARING=false)"}
           Token log:     ${if (tokenLog) "on" else "off (E2E_TOKEN_LOG=false)"}
           Google's alerts: ${if (alertCenter) "on (grant apps.alerts from Security first)" else "off (E2E_ALERT_CENTER=false)"}
+          Mobile devices: ${if (mobileDevices) "on" else "off (E2E_MOBILE_DEVICES=false)"}
           Daily admin-log read: ${if (adminLogPoll) "on (run it: curl -X POST $baseUrl/__e2e/admin-log-poll/run)" else "off (E2E_ADMIN_LOG_POLL=false)"}
           HTTP client:   ${ClientHttpRequestFactories.get(ClientHttpRequestFactorySettings.DEFAULTS).javaClass.name}
           Stop:          Ctrl-C, or scripts/e2e-server.sh stop

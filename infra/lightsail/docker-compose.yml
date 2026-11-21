@@ -103,6 +103,10 @@ services:
       # comma-separated) is set only in the instance's .env, never in this file.
       ALERT_CENTER_ENABLED: ${ALERT_CENTER_ENABLED:-false}
       ALERT_CENTER_PREVIEW_CUSTOMER_IDS: ${ALERT_CENTER_PREVIEW_CUSTOMER_IDS:-}
+      # Phones and tablets, under a new read-only scope asked from Security: off until Google verifies the scope and the owner's
+      # live checks pass (docs/superpowers/specs/2026-11-21-mobile-devices-design.md §10). The preview list: the owner's own domain.
+      MOBILE_DEVICES_ENABLED: ${MOBILE_DEVICES_ENABLED:-false}
+      MOBILE_DEVICES_PREVIEW_CUSTOMER_IDS: ${MOBILE_DEVICES_PREVIEW_CUSTOMER_IDS:-}
       # The daily read of the admin and login logs between weekly scans, and the opt-in same-day alert: off until the owner's
       # live checks (docs/superpowers/specs/2026-11-21-admin-log-poll-design.md §6).
       ADMIN_LOG_POLL_ENABLED: ${ADMIN_LOG_POLL_ENABLED:-false}

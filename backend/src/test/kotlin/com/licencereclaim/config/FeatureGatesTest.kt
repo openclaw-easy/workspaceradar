@@ -40,6 +40,27 @@ class FeatureGatesTest {
     }
 
     @Test
+    fun `the device read follows its own flag, or its own preview list for a listed customer only (ruling 1001)`() {
+        val owner = tenant("C-owner")
+        val other = tenant("C-other")
+        data class Row(val flag: Boolean, val preview: String, val owner: Boolean, val other: Boolean)
+        val table = listOf(
+            Row(false, "", owner = false, other = false),
+            Row(false, "C-owner", owner = true, other = false),
+            Row(false, " C-x , C-owner ,", owner = true, other = false),
+            Row(true, "", owner = true, other = true),
+        )
+        for (reads in listOf(false, true)) for (r in table) {
+            // The security reads' list never turns the device read on, nor the other way round.
+            val gates = FeatureGates(agent(true, false), reads, "C-other", mobileDevicesEnabled = r.flag, mobileDevicesPreviewCustomerIds = r.preview)
+            assertThat(gates.mobileDevices(owner)).describedAs("$r reads=$reads owner").isEqualTo(r.owner)
+            assertThat(gates.mobileDevices(other)).describedAs("$r reads=$reads other").isEqualTo(r.other)
+            assertThat(gates.grantEnabled(owner, GrantFeature.DEVICES_READ)).describedAs("$r grant owner").isEqualTo(r.owner)
+            assertThat(gates.hiddenKinds(owner).containsAll(com.licencereclaim.agent.FindingKind.DEVICE_KINDS)).isEqualTo(!r.owner)
+        }
+    }
+
+    @Test
     fun `suspensions follow their flag, and the write grant needs actions as well`() {
         val t = tenant("C-any")
         for (actions in listOf(false, true)) for (suspensions in listOf(false, true)) for (reads in listOf(false, true)) {
@@ -58,6 +79,10 @@ class FeatureGatesTest {
         assertThat(gates.grantEnabled(tenant("C-1"), GrantFeature.SECURITY_READ)).isFalse()
         assertThat(gates.driveSharing(tenant("C-1"))).isFalse()
         assertThat(gates.tokenLog(tenant("C-1"))).describedAs("TOKEN_LOG_ENABLED unset").isFalse()
+        assertThat(gates.mobileDevices(tenant("C-1"))).describedAs("MOBILE_DEVICES_ENABLED unset").isFalse()
+        assertThat(gates.mobileDevicesPreview).isEmpty()
+        assertThat(gates.grantEnabled(tenant("C-1"), GrantFeature.DEVICES_READ)).isFalse()
+        assertThat(gates.hiddenKinds(tenant("C-1"))).containsAll(com.licencereclaim.agent.FindingKind.DEVICE_KINDS)
     }
 
     @Test

@@ -205,6 +205,13 @@ export interface SeatPageDto {
   leavers?: LeaverDto[];
   /** Ruling 260: the leaver checklist could not be built right now; `leavers` is then empty and is not "no leavers". */
   leaversUnavailable?: boolean;
+  /**
+   * Mobile devices spec §1 (ruling 1018): phones and tablets per seat on this page, only seats with one or more, only when the
+   * read is on and this scan read them. Absent is never "none".
+   */
+  devices?: Record<string, number>;
+  /** The device read's state on this scan (`READ`, `PARTIAL`, ...); null or absent with the read off or not run. */
+  devicesRead?: string | null;
 }
 
 export type LeaverStepStatus = "SEEN" | "NOT_SEEN" | "UNKNOWN" | "INFO";
@@ -365,6 +372,9 @@ export interface SessionDto {
   /** Alert center spec §5: whether Security shows "Google's alerts" and offers its permission (`ALERT_CENTER_ENABLED`).
    *  Absent from a server older than the feature, which reads as off. */
   alertCenterEnabled?: boolean;
+  /** Mobile devices spec §6: whether Security shows "Phones and tablets" and People its count (`MOBILE_DEVICES_ENABLED`).
+   *  Absent from a server older than the feature, which reads as off. */
+  mobileDevicesEnabled?: boolean;
   /** The agent's persona name; null while it is switched off. */
   agentName: string | null;
 }
@@ -1259,7 +1269,10 @@ export type FindingKind =
   | "SETTING_MARKETPLACE_ANY_APP"
   | "ADMIN_ROLE_VIA_GROUP"
   // Drive sharing (spec 2026-11-21 §6.1): only with `DRIVE_SHARING_ENABLED` on for the tenant.
-  | "DRIVE_FILES_PUBLIC";
+  | "DRIVE_FILES_PUBLIC"
+  // Phones and tablets (mobile devices spec 2026-11-21 §5): only with `MOBILE_DEVICES_ENABLED` on for the tenant.
+  | "DEVICE_ON_LEAVER"
+  | "DEVICE_COMPROMISED";
 
 /**
  * agent/BriefingFacts.kt: `enum class BriefingPart`, in the email's order. No DTO carries one today; Home's lead is chosen
@@ -1951,4 +1964,55 @@ export interface TokenLogDto {
   unattributedRequests: number;
   unattributedChanges: number;
   refusedReason: string | null;
+}
+
+// ---- Phones and tablets (mobile devices spec 2026-11-21 §6) ----
+
+export type MobileDevicesState = "OFF" | "OFFER" | "WAITING" | "PENDING" | "READ" | "PARTIAL" | "REFUSED" | "FAILED";
+export type DeviceType = "ANDROID" | "IOS" | "GOOGLE_SYNC" | "WINDOWS" | "OTHER";
+export type DeviceStatus = "APPROVED" | "PENDING" | "BLOCKED" | "WIPING" | "WIPED" | "UNPROVISIONED" | "UNKNOWN";
+export type DeviceCompromised = "COMPROMISED" | "NOT_COMPROMISED" | "UNKNOWN";
+export type DeviceEncryption = "ENCRYPTED" | "NOT_ENCRYPTED" | "UNSUPPORTED" | "UNKNOWN";
+export type DeviceAccountState = "ACTIVE" | "SUSPENDED" | "ARCHIVED";
+
+/** `api/dto/MobileDevicesDto.kt`: over every row of the scan. `atLeast`: the read stopped early. */
+export interface MobileDeviceCountsDto {
+  devices: number;
+  /** The devices Google listed on this read, matched or not (review I-1). Absent from an older server: read as `devices`. */
+  devicesSeen?: number;
+  people: number;
+  onLeavers: number;
+  compromised: number;
+  pending: number;
+  stale: number;
+  notEncrypted: number;
+  unmatched: number;
+  atLeast: boolean;
+}
+
+/** One device. `email`: the seat's address from the directory. `reviewId`: the seat's open device review, if any. */
+export interface MobileDeviceDto {
+  seatId: string;
+  email: string | null;
+  accountState: DeviceAccountState;
+  type: DeviceType;
+  model: string | null;
+  os: string | null;
+  status: DeviceStatus;
+  lastSyncOn: string | null;
+  compromised: DeviceCompromised;
+  encryption: DeviceEncryption;
+  stale: boolean;
+  onLeaver: boolean;
+  reviewId: string | null;
+}
+
+/** `GET /api/v1/scans/{jobId}/mobile-devices`. Rows only for READ and PARTIAL. `reason`: a code, never Google's message. */
+export interface MobileDevicesDto {
+  state: MobileDevicesState;
+  grantUrl: string | null;
+  readOn: string | null;
+  reason: string | null;
+  counts: MobileDeviceCountsDto | null;
+  devices: MobileDeviceDto[];
 }

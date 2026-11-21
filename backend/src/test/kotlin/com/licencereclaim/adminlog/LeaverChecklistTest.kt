@@ -35,6 +35,21 @@ class LeaverChecklistTest {
     private fun LeaverEntry.step(s: LeaverStep) = steps.single { it.step == s }
 
     @Test
+    fun `mobile devices ruling 1032 - with the device read made, devices leave the not-visible line and only a positive count is said`() {
+        fun lines(d: LeaverDevices?) = build(input(LeaverKind.SUSPENDED, e("SUSPEND_USER", "2026-10-10T09:30:00Z")).copy(devices = d)).step(LeaverStep.NOT_VISIBLE).lines
+        assertThat(lines(null)).containsExactly(LeaverChecklist.NOT_VISIBLE_LINE)
+        assertThat(lines(LeaverDevices(0, atLeast = false))).describedAs("none is never said").containsExactly(LeaverChecklist.NOT_VISIBLE_DEVICES_READ_LINE)
+        assertThat(lines(LeaverDevices(1, atLeast = false))).containsExactly(
+            "Google lists 1 phone or tablet for this account that was not wiped.", LeaverChecklist.NOT_VISIBLE_DEVICES_READ_LINE,
+        )
+        assertThat(lines(LeaverDevices(2, atLeast = true)).first()).isEqualTo("Google lists at least 2 phones or tablets for this account that were not wiped.")
+        assertThat(LeaverChecklist.NOT_VISIBLE_DEVICES_READ_LINE).doesNotContain("devices,")
+        // Re-review R-2 (ruling 1039): a deleted account's devices match no seat, so they are not on Security: the line as before.
+        val gone = build(input(LeaverKind.GONE, e("DELETE_USER", "2026-10-10T09:30:00Z")).copy(devices = LeaverDevices(0, atLeast = false)))
+        assertThat(gone.step(LeaverStep.NOT_VISIBLE).lines).containsExactly(LeaverChecklist.NOT_VISIBLE_LINE)
+    }
+
+    @Test
     fun `a suspended leaver with every step in the log`() {
         val entry = build(input(LeaverKind.SUSPENDED,
             e("SUSPEND_USER", "2026-10-10T09:30:00Z"),

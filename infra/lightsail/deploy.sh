@@ -126,6 +126,7 @@ if [[ -n "$PREVIOUS" && "$PREVIOUS" != "$IMAGE" ]]; then
   echo "If $PREVIOUS is older than V48 (Drive sharing) and Drive sharing was ever on, also run infra/lightsail/rollback-drive-sharing.sql." >&2
   echo "If $PREVIOUS is older than V50 (daily admin-log read) and a same-day alert was ever switched on, also run infra/lightsail/rollback-admin-log-poll.sql." >&2
   echo "If $PREVIOUS is older than V51 (Google's alerts) and the alert read was ever on, also run infra/lightsail/rollback-alert-center.sql." >&2
+  echo "If $PREVIOUS is older than V53 (phones and tablets) and the device read was ever on, also run infra/lightsail/rollback-mobile-devices.sql." >&2
   if ! start "$PREVIOUS"; then
     echo "The rollback failed: docker compose up failed for $PREVIOUS." >&2
   elif healthy; then

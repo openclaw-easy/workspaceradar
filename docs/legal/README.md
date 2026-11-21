@@ -62,6 +62,12 @@ their employees' data on their behalf (Art. 28 GDPR), and the Impressum.
   names Amazon SES as a service of the existing AWS sub-processor, so no new sub-processor is
   announced under DPA §5. Terms §4 lists approved actions among the paid features (the code gated
   them as paid from the start, so this states existing behaviour rather than a new charge).
+- **2026-11-21: phones and tablets (branch `mobile-devices-2026-11`, not merged, off).** Privacy §3 gains a row for the one
+  optional read-only permission (`admin.directory.device.mobile.readonly`, asked only from Security), §4 a stored row and the
+  raw-response sentence; DPA Annex 1 the same rows, Annex 2's data minimisation names the read and that no device is ever acted on.
+  One new data category (a user's phones and tablets: type, model, system, status, last sync, compromised and encryption status;
+  never a device identifier). Facts from DATA-INVENTORY V53; dated 2026-11-21 (re-date if it ships later). Written within the
+  owner's delegation; no lawyer review (owner's decision).
 - **2026-11-21: the daily admin-log read (branch `admin-poll-2026-11`, not deployed, off).** Privacy §3 (the audit permission's
   purpose), §4 (the access-token, admin-log and raw-response rows, the agent's emails and the weekly-rescans paragraph), DPA Annex 1
   (the admin-log and raw-response rows) and the support page's "stop the weekly scan" answer name the daily read of the same admin

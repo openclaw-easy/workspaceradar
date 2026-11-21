@@ -133,7 +133,44 @@ data class FindingInputs(
     val driveOwners: List<com.licencereclaim.persistence.DriveOwnerRow> = emptyList(),
     /** Seats whose `DRIVE_FILES_PUBLIC` this scan cannot resolve: not covered by the log (a SILENT or UNREAD SKU, or none known). */
     val driveUnknownSeats: Set<UUID> = emptySet(),
+    /**
+     * Mobile devices spec (2026-11-21) §5: this scan's device read. Null when the gate is off for the tenant or the scan stored no
+     * row: no device finding is made, and [unavailableKinds] keeps the open ones.
+     */
+    val devices: com.licencereclaim.persistence.MobileDeviceScanRecord? = null,
+    /** The scan's device rows, read only when [devices] was READ or PARTIAL. */
+    val deviceRows: List<com.licencereclaim.persistence.MobileDeviceRow> = emptyList(),
+    /** Ruling 1030: per device kind, seats whose finding this scan cannot resolve ([FindingProducers.deviceUnknownSeats]). */
+    val deviceUnknownSeats: Map<FindingKind, Set<UUID>> = emptyMap(),
 )
+
+/**
+ * Mobile devices spec §5: what a device finding records. [devices]: the devices the finding counts; [models]: up to three of
+ * their models; [lastSyncOn]: the latest sync among them in the tenant's zone, null when none has one; [state]: the seat's
+ * account state (SUSPENDED, ARCHIVED, ACTIVE); [atLeast]: the read stopped early, so "at least".
+ */
+data class DeviceFindingDetails(val devices: Int, val models: List<String>, val lastSyncOn: LocalDate?, val state: String, val atLeast: Boolean) {
+    fun toMap(): Map<String, Any?> = buildMap {
+        put("devices", devices)
+        put("models", models)
+        lastSyncOn?.let { put("lastSyncOn", it.toString()) }
+        put("state", state)
+        put("atLeast", atLeast)
+    }
+
+    companion object {
+        fun of(f: Finding): DeviceFindingDetails? {
+            val d = f.details
+            return DeviceFindingDetails(
+                devices = (d["devices"] as? Number)?.toInt()?.takeIf { it > 0 } ?: return null,
+                models = (d["models"] as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
+                lastSyncOn = (d["lastSyncOn"] as? String)?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+                state = d["state"] as? String ?: return null,
+                atLeast = d["atLeast"] == true,
+            )
+        }
+    }
+}
 
 /**
  * Drive sharing spec §6.1: what a `DRIVE_FILES_PUBLIC` finding records, counts and dates only (no file, no domain, no address).
@@ -283,6 +320,7 @@ object FindingProducers {
         }
         i.security?.let { addAll(settings(it, i)) }
         addAll(drivePublic(i))
+        addAll(devices(i))
         i.previousSeatIds?.let { previous ->
             for (seat in (i.currentSeatIds - previous - i.seenBeforePreviousScan).sorted()) {
                 add(FindingCandidate(FindingKind.NEW_USER, SubjectType.SEAT, seat, null, null, null, null, Confidence.HIGH))
@@ -371,6 +409,81 @@ object FindingProducers {
             FindingCandidate(FindingKind.DRIVE_FILES_PUBLIC, SubjectType.SEAT, seat, null, null, null, null, Confidence.HIGH, d.toMap())
         }
     }
+
+    /**
+     * Mobile devices spec §5 (rulings 1012, 1013): per seat, from a READ or PARTIAL read. `DEVICE_ON_LEAVER` for a SUSPENDED or
+     * ARCHIVED seat with a device of known status not wiped or being wiped; `DEVICE_COMPROMISED` for an ACTIVE seat with a device
+     * Google calls compromised and not wiped. An UNKNOWN status or flag never raises (ruling 1009).
+     */
+    fun devices(i: FindingInputs): List<FindingCandidate> {
+        val scan = i.devices?.takeIf { it.shown } ?: return emptyList()
+        val atLeast = scan.status == com.licencereclaim.persistence.MobileDeviceScanStatus.PARTIAL
+        val gone = setOf(com.licencereclaim.google.DeviceStatus.WIPING, com.licencereclaim.google.DeviceStatus.WIPED, com.licencereclaim.google.DeviceStatus.UNKNOWN)
+        fun details(rows: List<com.licencereclaim.persistence.MobileDeviceRow>, state: String) = DeviceFindingDetails(
+            devices = rows.size,
+            models = rows.mapNotNull { it.model }.distinct().take(MAX_DEVICE_MODELS),
+            lastSyncOn = rows.mapNotNull { it.lastSyncAt }.maxOrNull()?.atZone(i.zone)?.toLocalDate(),
+            state = state, atLeast = atLeast,
+        ).toMap()
+        return i.deviceRows.groupBy { it.seatId }.toSortedMap().flatMap { (seat, rows) ->
+            val live = rows.filter { it.status !in gone }
+            val state = rows.first().accountState
+            buildList {
+                if (state != com.licencereclaim.persistence.DeviceAccountState.ACTIVE && live.isNotEmpty()) {
+                    add(FindingCandidate(FindingKind.DEVICE_ON_LEAVER, SubjectType.SEAT, seat, null, null, null, null, Confidence.HIGH, details(live, state.name)))
+                }
+                val compromised = live.filter { it.compromised == com.licencereclaim.google.DeviceCompromised.COMPROMISED }
+                if (state == com.licencereclaim.persistence.DeviceAccountState.ACTIVE && compromised.isNotEmpty()) {
+                    add(FindingCandidate(FindingKind.DEVICE_COMPROMISED, SubjectType.SEAT, seat, null, null, null, null, Confidence.HIGH, details(compromised, state.name)))
+                }
+            }
+        }
+    }
+
+    /**
+     * Ruling 1016: a scan whose device read is not READ (none, not granted, partial, refused, failed) cannot resolve a device kind.
+     * Nor can a READ that listed no device at all (ruling 1008): Google lists nothing while mobile management is off, so an empty
+     * list is not proof that a leaver's phone was wiped.
+     */
+    fun devicesUnavailable(scan: com.licencereclaim.persistence.MobileDeviceScanRecord?): Boolean =
+        scan?.status != com.licencereclaim.persistence.MobileDeviceScanStatus.READ || scan.devicesSeen == 0 ||
+            // Review I-1 (ruling 1029): Google listed devices but none matched a seat (no `email`, or only outside addresses).
+            // Radar saw nobody's devices, so it cannot say any were wiped.
+            scan.unmatchedDevices >= scan.devicesSeen
+
+    /**
+     * Review M-1 (ruling 1030): the seats whose `DEVICE_ON_LEAVER` this scan cannot resolve though the read was full, because one of
+     * their devices has an UNKNOWN status: a spelling Radar stops recognising is never "wiped" (ruling 1009). The compromised kind is
+     * judged per finding ([compromisedMayStillBe], ruling 1038).
+     */
+    fun deviceUnknownSeats(rows: List<com.licencereclaim.persistence.MobileDeviceRow>): Map<FindingKind, Set<UUID>> {
+        val active = com.licencereclaim.persistence.DeviceAccountState.ACTIVE
+        return mapOf(
+            FindingKind.DEVICE_ON_LEAVER to rows.filter { it.accountState != active && it.status == com.licencereclaim.google.DeviceStatus.UNKNOWN }
+                .map { it.seatId }.toSet(),
+        )
+    }
+
+    /**
+     * Re-review R-1 (ruling 1038): whether open `DEVICE_COMPROMISED` [f] cannot be resolved on this full read because one of its
+     * seat's devices is not known either way (compromised flag or status UNKNOWN) and could be a device the finding counted. Radar
+     * keeps no device id (ruling 1004), so the key is the model: an unknown device could be it when its model is among the models
+     * the finding stored, when it reports no model, or when the finding stored no models or as many as it keeps (so it may have
+     * counted more). A second phone of another model that merely reads "Undetected" no longer holds the finding open.
+     */
+    fun compromisedMayStillBe(f: Finding, rows: List<com.licencereclaim.persistence.MobileDeviceRow>): Boolean {
+        val seat = f.subjectId ?: return false
+        val unknown = rows.filter {
+            it.seatId == seat && it.accountState == com.licencereclaim.persistence.DeviceAccountState.ACTIVE &&
+                (it.status == com.licencereclaim.google.DeviceStatus.UNKNOWN || it.compromised == com.licencereclaim.google.DeviceCompromised.UNKNOWN)
+        }
+        if (unknown.isEmpty()) return false
+        val models = DeviceFindingDetails.of(f)?.models.orEmpty()
+        if (models.isEmpty() || models.size >= MAX_DEVICE_MODELS) return true
+        return unknown.any { it.model == null || it.model in models }
+    }
+
+    const val MAX_DEVICE_MODELS = 3
 
     /** Spec §3.2: the finding's kinds are complete only when names 1, 3, 4, 6 and 7 were all read in full. */
     fun driveFindingNamesRead(scan: com.licencereclaim.persistence.DriveSharingScanRecord): Boolean =

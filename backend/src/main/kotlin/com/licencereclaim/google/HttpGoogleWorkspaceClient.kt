@@ -1546,6 +1546,77 @@ class HttpGoogleWorkspaceClient(
             }
         }
 
+    // ---- phones and tablets (mobile devices spec 2026-11-21 §2) ----
+
+    /**
+     * Spec §2, rulings 1002-1007: `mobiledevices.list` with the mask, page by page, at most [MobileDeviceRead.MAX_PAGES] pages and
+     * no request started once [budget] is spent. A 401, or a 403 naming the scope, is `PERMISSION_DENIED`; any other 403 is
+     * `REFUSED:HTTP_403:{reason}`; a 400 or 404 `NOT_READABLE`; retries spent `TRANSIENT_ERROR`; a body Radar cannot read
+     * `UNREADABLE_RESPONSE`. On the first page each is the read UNREAD; on a later page it is PARTIAL with what was read. A device
+     * seen twice (by `resourceId`) is counted once. Every recorded body is rebuilt first ([MobileDeviceParsing.forRecord]); an
+     * error body keeps codes only. Never throws for Google's answers. GET only: no device is ever approved, blocked, wiped or
+     * deleted (ruling 1017).
+     */
+    override fun getMobileDevices(budget: Duration, ownAddresses: Set<String>): MobileDeviceListing {
+        val deadline = now().plus(budget)
+        val devices = LinkedHashMap<String, MobileDevice>()
+        val unkeyed = mutableListOf<MobileDevice>()
+        val tokens = HashSet<String>()
+        var pageToken: String? = null
+        var pages = 0
+        fun stop(reason: String) =
+            if (pages == 0) MobileDeviceListing.unavailable(reason)
+            else MobileDeviceListing(MobileDeviceReadState.PARTIAL, devices.values + unkeyed, reason, pages)
+        while (true) {
+            if (pages >= MobileDeviceRead.MAX_PAGES) return stop(MobileDeviceRead.PAGE_CAP)
+            if (spent(deadline)) return stop(MobileDeviceRead.TIME_BUDGET)
+            val url = buildString {
+                append("$adminBaseUrl/admin/directory/v1/customer/$MY_CUSTOMER/devices/mobile?projection=${MobileDeviceRead.PROJECTION}")
+                append("&maxResults=${MobileDeviceRead.PAGE_SIZE}&fields=${queryValue(MobileDeviceRead.FIELDS)}")
+                if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
+            }
+            val requestParams = requestParamsOf(
+                "customerId" to MY_CUSTOMER, "projection" to MobileDeviceRead.PROJECTION, "maxResults" to MobileDeviceRead.PAGE_SIZE,
+                "fields" to MobileDeviceRead.FIELDS, "pageToken" to pageToken,
+            )
+            val page = try {
+                fetchLogPage("mobiledevices.list", requestParams, url, deadline, api = "directory") { MobileDeviceParsing.forRecord(json, it, ownAddresses) }
+            } catch (e: LogBudgetSpent) {
+                return stop(MobileDeviceRead.TIME_BUDGET)
+            } catch (e: RetryableGoogleException) {
+                return stop(if (spent(deadline)) MobileDeviceRead.TIME_BUDGET else MobileDeviceRead.TRANSIENT_ERROR)
+            }
+            val body = when (page) {
+                is LogPage.Failed -> {
+                    val scope = page.reasons.any { it == "ACCESS_TOKEN_SCOPE_INSUFFICIENT" || it == "insufficientPermissions" }
+                    return stop(
+                        when {
+                            page.status == 401 || (page.status == 403 && scope) -> MobileDeviceRead.PERMISSION_DENIED
+                            page.status == 403 -> "${MobileDeviceRead.REFUSED}:HTTP_403:${page.reasons.firstOrNull() ?: "none"}".take(120)
+                            page.status == 400 || page.status == 404 -> MobileDeviceRead.NOT_READABLE
+                            else -> "HTTP_${page.status}"
+                        },
+                    )
+                }
+                is LogPage.Body -> page.body
+            }
+            val root = runCatching { json.readTree(body) }.getOrNull()?.takeIf { it.isObject } ?: return stop(MobileDeviceRead.UNREADABLE_RESPONSE)
+            val items = root["mobiledevices"]
+            if (items != null && !items.isArray) return stop(MobileDeviceRead.UNREADABLE_RESPONSE)
+            val parsed = runCatching { items?.filter { it.isObject }?.map(MobileDeviceParsing::device).orEmpty() }.getOrNull()
+                ?: return stop(MobileDeviceRead.UNREADABLE_RESPONSE)
+            pages++
+            for (d in parsed) {
+                val id = d.resourceId
+                if (id == null) unkeyed += d else devices.putIfAbsent(id, d)
+            }
+            val next = root["nextPageToken"]?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotEmpty() }
+                ?: return MobileDeviceListing(MobileDeviceReadState.READ, devices.values + unkeyed, null, pages)
+            if (!tokens.add(next)) return stop(MobileDeviceRead.REPEATED_TOKEN)
+            pageToken = next
+        }
+    }
+
     // ---- HTTP + retry plumbing ----
 
     private fun fetch(api: String, endpoint: String, requestParams: Map<String, Any?>, url: String): String =

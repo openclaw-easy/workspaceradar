@@ -134,4 +134,13 @@ interface GoogleWorkspaceClient {
      * alert anywhere in Radar (ruling 902).
      */
     fun getAlerts(start: Instant, budget: Duration): AlertListing = AlertListing.unavailable(AlertCenterRead.NOT_SUPPORTED)
+
+    /**
+     * Mobile devices spec (2026-11-21) §2: the domain's phones and tablets from Directory `mobiledevices.list`, read-only, masked to
+     * [MobileDeviceRead.FIELDS], inside [budget]. Optional: never throws for Google's answers; the default answers UNREAD
+     * `NOT_SUPPORTED`. [ownAddresses]: the scan's users (lower-cased); any other owner address reaches the evidence only as
+     * `***@domain` (ruling 1028).
+     */
+    fun getMobileDevices(budget: Duration, ownAddresses: Set<String> = emptySet()): MobileDeviceListing =
+        MobileDeviceListing.unavailable(MobileDeviceRead.NOT_SUPPORTED)
 }

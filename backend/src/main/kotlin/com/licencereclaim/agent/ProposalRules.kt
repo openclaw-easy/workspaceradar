@@ -69,6 +69,8 @@ data class ProposalContext(
     val securityReads: Boolean = false,
     /** [com.licencereclaim.config.FeatureGates.driveSharing] for the tenant: off, no Drive review is raised or rewritten (ruling 676). */
     val driveSharing: Boolean = false,
+    /** [com.licencereclaim.config.FeatureGates.mobileDevices] for the tenant: off, no device review is raised or rewritten (ruling 1001). */
+    val mobileDevices: Boolean = false,
     /** Seat addresses, for the one review that names its owner's address so the admin can filter the Drive log by it (spec §6.2). */
     val seatEmails: Map<UUID, String> = emptyMap(),
     /**
@@ -92,6 +94,8 @@ object ProposalRules {
     const val CONSOLE_2SV = "https://admin.google.com/ac/security/2sv"
     const val CONSOLE_ROLES = "https://admin.google.com/ac/roles"
     const val CONSOLE_USERS = "https://admin.google.com/ac/users"
+    /** Mobile devices spec §5 (ruling 1024): the console's mobile device list; live check 4 confirms the path. */
+    const val CONSOLE_DEVICES = "https://admin.google.com/ac/devices/list?category=mobile"
     /** Drive sharing spec §6.2 (ruling 674): the console home, until live check 10 confirms the Drive log's own path. */
     const val CONSOLE_HOME = "https://admin.google.com/"
     /** Spec 2026-11-20 §3.3 (ruling 422): the fix is at the DNS host, so a mail DNS review links Google's guide for its first gap. */
@@ -258,7 +262,31 @@ object ProposalRules {
         for (cand in settingsReviews(c)) if (!raised(cand, c) && fresh(cand)) out += cand
         // Drive sharing spec §6.2 (ruling 672): once per finding; a later public file while it is open updates the text only.
         for (cand in driveReviews(c)) if (!raised(cand, c) && fresh(cand)) out += cand
+        // Mobile devices spec §5 (ruling 1015): once per finding; a later scan rewrites the text only.
+        for (cand in deviceReviews(c)) if (!raised(cand, c) && fresh(cand)) out += cand
         return out
+    }
+
+    /**
+     * Mobile devices spec §5 (rulings 1012, 1013, 1015): a SEAT REVIEW for each open, OPEN device finding, no figure, no action
+     * (Radar never wipes, blocks or approves a device), linking [CONSOLE_DEVICES]. Only with the device read on for the tenant and
+     * for a seat whose address is known (the text names it so the admin can find the device). Ignores
+     * [ProposalContext.raisedReviews]: the scan hook also rewrites the open ones' text from this list.
+     */
+    fun deviceReviews(c: ProposalContext): List<ProposalCandidate> {
+        if (!c.mobileDevices) return emptyList()
+        return c.findings.filter { it.open && it.adminState == AdminState.OPEN && it.kind in FindingKind.DEVICE_KINDS && it.kind !in c.ignoredKinds }
+            .sortedWith(compareBy({ it.kind }, { it.subjectId }))
+            .mapNotNull { f ->
+                val seat = f.subjectId ?: return@mapNotNull null
+                val d = DeviceFindingDetails.of(f) ?: return@mapNotNull null
+                val address = c.seatEmails[seat] ?: return@mapNotNull null
+                val text = if (f.kind == FindingKind.DEVICE_ON_LEAVER) ProposalText.deviceOnLeaver(d, address) else ProposalText.deviceCompromised(d, address)
+                ProposalCandidate(
+                    ProposalKind.REVIEW, SubjectType.SEAT, seat, null, listOf(f.id), null, null, null, Realisable.NONE,
+                    text, CONSOLE_DEVICES, f.kind,
+                )
+            }
     }
 
     /**
@@ -785,6 +813,36 @@ object ProposalText {
             "open Reporting, then Audit and investigation, then Drive log events in the Admin console, and $filter from " +
             "$first to $last. If a file should not be open to anyone, " +
             "ask its owner to set its sharing to Restricted, or change it yourself from the log's results.$settings"
+    }
+
+    /**
+     * Mobile devices spec §5 (ruling 1012). [address]: the seat's, so the admin can find its devices. Never offers a wipe from Radar:
+     * the console does it.
+     */
+    fun deviceOnLeaver(d: DeviceFindingDetails, address: String): String {
+        val least = if (d.atLeast) "at least " else ""
+        val one = d.devices == 1 && !d.atLeast
+        val what = "$least${d.devices} " + if (d.devices == 1) "phone or tablet" else "phones or tablets"
+        val state = if (d.state == "ARCHIVED") "an archived account" else "a suspended account"
+        val models = d.models.takeIf { it.isNotEmpty() }?.let { " (${it.joinToString(", ")})" } ?: ""
+        val sync = d.lastSyncOn?.let { " ${if (one) "It" else "The latest"} last synced on ${it.format(SavingsLabels.longDate)}." } ?: ""
+        val it = if (one) "it" else "them"
+        return "Google still lists $what$models for $address, $state, and the account was not wiped from $it.$sync " +
+            "The account no longer syncs, but what the device already holds, such as mail and files, stays on it until the account is wiped. " +
+            "In the Admin console, open Devices, then Mobile devices, find the device and choose Wipe account if it should not keep work data. " +
+            "Radar never wipes or blocks a device."
+    }
+
+    /** Mobile devices spec §5 (ruling 1013). */
+    fun deviceCompromised(d: DeviceFindingDetails, address: String): String {
+        val least = if (d.atLeast) "at least " else ""
+        val one = d.devices == 1 && !d.atLeast
+        val what = "$least${d.devices} " + if (d.devices == 1) "device" else "devices"
+        val models = d.models.takeIf { it.isNotEmpty() }?.let { " (${it.joinToString(", ")})" } ?: ""
+        val sync = d.lastSyncOn?.let { " ${if (one) "It" else "The latest"} last synced on ${it.format(SavingsLabels.longDate)}." } ?: ""
+        return "Google reports $what$models of $address as compromised: rooted or jailbroken, so the phone's own protections may be off.$sync " +
+            "In the Admin console, open Devices, then Mobile devices, and check the device with its owner; you can block it or wipe the account there. " +
+            "Radar never wipes or blocks a device."
     }
 
     fun reassign(skuName: String) = "Undo of a release you approved: the $skuName licence goes back on this account."

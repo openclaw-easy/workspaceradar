@@ -42,6 +42,7 @@ class SessionController(
             driveSharingEnabled = gates.driveSharing(tenant),
             tokenLogEnabled = gates.tokenLog(tenant),
             alertCenterEnabled = gates.alertCenter(tenant).takeIf { it },
+            mobileDevicesEnabled = gates.mobileDevices(tenant),
             agentName = agent.agentName.takeIf { agent.enabled },
         )
         return ResponseEntity.ok(dto)

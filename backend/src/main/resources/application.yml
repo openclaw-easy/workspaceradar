@@ -157,6 +157,11 @@ licencereclaim:
   alert-center:
     enabled: ${ALERT_CENTER_ENABLED:false}
     preview-customer-ids: ${ALERT_CENTER_PREVIEW_CUSTOMER_IDS:}
+  # Phones and tablets (docs/superpowers/specs/2026-11-21-mobile-devices-design.md §7). Off by default: no grant, no request to
+  # mobiledevices.list, no row, no section, no finding. The preview list turns it on for the listed Google customer ids only.
+  mobile-devices:
+    enabled: ${MOBILE_DEVICES_ENABLED:false}
+    preview-customer-ids: ${MOBILE_DEVICES_PREVIEW_CUSTOMER_IDS:}
   # Daily admin-log read between weekly scans (docs/superpowers/specs/2026-11-21-admin-log-poll-design.md). Off by default: no
   # daily request to Google, no "since this scan" rows, no same-day alert offered or sent. Turned on by the owner after the
   # spec §6 live checks.

@@ -93,11 +93,17 @@ class AgentScanHook(
                         (f.kind == FindingKind.SUPER_ADMIN_NO_RECOVERY && f.subjectId in inputs.recoveryUnknownSeats) ||
                         // Drive sharing spec §3.4, §6.1: an owner the log does not cover is never "no longer shared".
                         (f.kind == FindingKind.DRIVE_FILES_PUBLIC && f.subjectId in inputs.driveUnknownSeats) ||
+                        // Mobile devices ruling 1030: a seat with a device not known either way is never "wiped" or "fine".
+                        (f.kind == FindingKind.DEVICE_ON_LEAVER && f.subjectId in inputs.deviceUnknownSeats[f.kind].orEmpty()) ||
+                        // Ruling 1038: a compromised finding only when the unknown device could be one it counted (by model).
+                        (f.kind == FindingKind.DEVICE_COMPROMISED && FindingProducers.compromisedMayStillBe(f, inputs.deviceRows)) ||
                         (f.kind == FindingKind.ADDON_ON_IDLE_SEAT && f.details["productId"] in inputs.addOnUnreadProducts)
                 }
                 // Batch B review 5 (ruling 724): for the Drive kind, keeping open only stops a resolution. A seat this scan found
                 // open files for is updated from what it read, even on a read that cannot resolve.
                 .filterNot { it.kind == FindingKind.DRIVE_FILES_PUBLIC && it.key in candidates.map { c -> c.key } }
+                // Mobile devices spec §5 (ruling 1016): the same for the device kinds; a partial read updates what it saw again.
+                .filterNot { it.kind in FindingKind.DEVICE_KINDS && it.key in candidates.map { c -> c.key } }
                 .map { it.key }.toSet()
 
             findings.wakeSnoozed(tenantId, today)
@@ -128,7 +134,7 @@ class AgentScanHook(
             // Ruling 226: an open Archived User review states the admin's current price, not the one it was raised with.
             // Settings audit: an open settings review names this scan's units.
             // Drive sharing spec §6.1: an open Drive review states the finding's counts and dates as this scan has them.
-            proposals.rewriteOpenExplanations(tenantId, (ProposalRules.archiveReviews(ctx) + ProposalRules.settingsReviews(ctx) + ProposalRules.driveReviews(ctx)).associate { it.key to it.explanation })
+            proposals.rewriteOpenExplanations(tenantId, (ProposalRules.archiveReviews(ctx) + ProposalRules.settingsReviews(ctx) + ProposalRules.driveReviews(ctx) + ProposalRules.deviceReviews(ctx)).associate { it.key to it.explanation })
             // Ruling 482: an open mail DNS review says what this scan's look saw: a fixed gap goes, an unknown one says so.
             proposals.rewriteOpenReviews(tenantId, ProposalRules.mailDnsReviews(ctx).associate { it.key to (it.explanation to it.reviewUrl) })
             // What is still open says this scan's figures, in today's plan and currency: its key stops the rules making it again.

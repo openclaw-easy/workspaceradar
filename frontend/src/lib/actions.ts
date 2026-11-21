@@ -291,7 +291,7 @@ export function grantUrlFor(proposalId: string): string {
  * Settings audit spec §5 (ruling 509): which Google permission `/oauth2/grant` asks for. No `feature` is DIRECTORY_WRITE, so
  * its links keep the shape already sent in emails.
  */
-export type GrantFeature = "DIRECTORY_WRITE" | "SECURITY_READ" | "ALERT_CENTER";
+export type GrantFeature = "DIRECTORY_WRITE" | "SECURITY_READ" | "ALERT_CENTER" | "DEVICES_READ";
 
 /** `/oauth2/grant` for [feature], back to [returnPath]. Always built here, never taken from a server answer. */
 export function featureGrantUrl(feature: GrantFeature, returnPath: string): string {
@@ -317,6 +317,16 @@ export const GRANT_MARK = "grant";
 
 /** Settings' permission line: back to Settings, marked, so a partial grant is told in the read permission's words. */
 export const SECURITY_READ_GRANT_URL_FROM_SETTINGS = featureGrantUrl("SECURITY_READ", `/settings?${GRANT_MARK}=SECURITY_READ`);
+
+/**
+ * Mobile devices spec §7: Security's "Phones and tablets" offer. Marked (`?grant=DEVICES_READ`), so only that section takes the
+ * return trip's notice, never the settings section on the same screen.
+ */
+export const DEVICES_READ_GRANT_URL = featureGrantUrl("DEVICES_READ", `/security?${GRANT_MARK}=DEVICES_READ#phones`);
+
+/** The device grant came back without its one scope: nothing about phones is read. */
+export const DEVICES_GRANT_PARTIAL =
+  "Radar was not allowed to read phones and tablets, so nothing about them is shown. You can allow it again from this section.";
 
 /** Trying the permission again, from a return trip that says it failed: back to the same proposal, or to Home. */
 export function grantRetryUrl(proposalId: string | null): string {
@@ -594,6 +604,7 @@ export function grantNoticeOf(
 ): { severity: "success" | "error"; text: string } | null {
   // The write grant's partial names the permission to suspend; the read grant's names what it reads.
   if (error === "partial" && feature === "ALERT_CENTER") return { severity: "error", text: ALERT_GRANT_PARTIAL };
+  if (error === "partial" && feature === "DEVICES_READ") return { severity: "error", text: DEVICES_GRANT_PARTIAL };
   if (error === "partial" && feature === "SECURITY_READ") {
     return { severity: "error", text: fromSettings ? SECURITY_GRANT_PARTIAL_FROM_SETTINGS : SECURITY_GRANT_PARTIAL };
   }

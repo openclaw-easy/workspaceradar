@@ -540,6 +540,7 @@ function App() {
                       driveSharingEnabled={state.session.driveSharingEnabled === true}
                       tokenLogEnabled={state.session.tokenLogEnabled === true}
                       alertCenterEnabled={state.session.alertCenterEnabled === true}
+                      mobileDevicesEnabled={state.session.mobileDevicesEnabled === true}
                     />
                   }
                 />

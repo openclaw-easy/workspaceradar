@@ -5,6 +5,19 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 /** One Directory user of the fixture domain, and what the usage reports say about them. */
+/** One phone or tablet as the stub lists it (mobile devices spec §8); [compromised] and [encryption] null are left out of the item. */
+data class StubDevice(
+    val id: String,
+    val emails: List<String>,
+    val type: String,
+    val model: String,
+    val os: String,
+    val status: String,
+    val lastSync: Instant?,
+    val compromised: String?,
+    val encryption: String?,
+)
+
 data class StubUser(
     val local: String,
     /** Google's numeric id. The usage reports' `entity.profileId` and the Directory's `id`. */
@@ -315,6 +328,43 @@ object StubDomain {
         )
     }
 
+    // ---- phones and tablets (mobile devices spec 2026-11-21 §8) ----
+
+    /** On every device as Google's IMEI, serial number and device id: never in a table, an evidence row, a log line or an answer. */
+    const val DEVICE_CANARY_IMEI = "CANARY-IMEI-3569380356"
+    const val DEVICE_CANARY_SERIAL = "CANARY-SERIAL-7f3a"
+    const val DEVICE_CANARY_DEVICE_ID = "CANARY-DEVICEID-7f3a"
+    /** Every resource id starts with this: Radar uses it in memory only (ruling 1004). */
+    const val DEVICE_CANARY_RESOURCE = "CANARY-RES-"
+    /** The carrier and the other account on each device, never kept. */
+    const val DEVICE_CANARY_CARRIER = "CANARY-Carrier"
+    const val DEVICE_CANARY_ACCOUNT = "canary.personal@gmail.example"
+    /** A device whose address is in no seat: counted, never kept. */
+    const val DEVICE_OUTSIDE = "contractor@devices-outside.example"
+    /** `scenario/devices-flood`: 31 pages at the app's 100 a page, one more than it reads. */
+    const val DEVICE_FLOOD = 3_050
+
+    /**
+     * Spec §8's fixture, synced days counted back from the day the state was made. leaver@: a Pixel 7 not wiped (DEVICE_ON_LEAVER) and
+     * an iPad whose account was wiped; small@: a phone wiped; bob@: a phone Google marks compromised (DEVICE_COMPROMISED); alice@: an
+     * iPhone; dave@: a phone not synced for 120 days; carol@: a phone waiting for approval, encryption not reported; one device for an
+     * address in no seat. Google's own spellings where its guide shows them, otherwise its search operators' words.
+     */
+    fun devices(day: LocalDate): List<StubDevice> = listOf(
+        StubDevice("01", listOf(e("leaver")), "ANDROID", "Pixel 7", "Android 14", "APPROVED", at(day, 2), "No compromise detected", "Encrypted"),
+        StubDevice("02", listOf(e("leaver")), "IOS_SYNC", "iPad Air", "iOS 17.5", "ACCOUNT_WIPED", at(day, 30), "Undetected", "Encrypted"),
+        StubDevice("03", listOf(e("small")), "ANDROID", "Galaxy A54", "Android 14", "WIPED", at(day, 45), "No compromise detected", "Encrypted"),
+        StubDevice("04", listOf(e("bob")), "ANDROID", "Galaxy S9", "Android 10", "APPROVED", at(day, 1), "Compromise detected", "Not Encrypted"),
+        StubDevice("05", listOf(e("alice")), "IOS_SYNC", "iPhone 15", "iOS 18.1", "APPROVED", at(day, 0), "Undetected", "Encrypted"),
+        StubDevice("06", listOf(e("dave")), "ANDROID", "Moto G", "Android 12", "APPROVED", at(day, 120), "No compromise detected", "Encrypted"),
+        StubDevice("07", listOf(e("carol")), "ANDROID", "Pixel 8", "Android 15", "PENDING", at(day, 1), "No compromise detected", null),
+        StubDevice("08", listOf(DEVICE_OUTSIDE), "GOOGLE_SYNC", "Outlook", "Windows 11", "APPROVED", at(day, 3), null, null),
+    )
+
+    fun devicesFlood(day: LocalDate): List<StubDevice> = (0 until DEVICE_FLOOD).map { i ->
+        StubDevice("flood-$i", listOf(e("info")), "ANDROID", "Flood $i", "Android 14", "APPROVED", at(day, 4), "No compromise detected", "Encrypted")
+    }
+
     /** `scenario/next`: alice@ gives Miro access now, once, for the second scan. */
     fun tokenNext(now: Instant) = StubTokenEvent("t-next-alice", "authorize", e("alice"), now, "Miro", "444-miro.apps.googleusercontent.com")
 
@@ -555,6 +605,17 @@ object StubDomain {
         val tokenFloodEvents: List<StubTokenEvent> by lazy { tokenFlood(adminLogDay) }
         /** `scenario/token-unknown-event`: Google answers 400 for [TOKEN_UNKNOWN_NAME]. */
         @Volatile var tokenUnknown: Boolean = false
+        /** Phones and tablets (mobile devices spec §8), synced days anchored as the admin log. */
+        @Volatile var devices: List<StubDevice> = devices(adminLogDay)
+        val devicesFloodList: List<StubDevice> by lazy { devicesFlood(adminLogDay) }
+        /** `scenario/devices-refused`: `mobiledevices.list` answers 403 `forbidden`. */
+        @Volatile var devicesRefused: Boolean = false
+        /** `scenario/devices-empty`: Google lists no device, as with mobile management off. */
+        @Volatile var devicesEmpty: Boolean = false
+        /** `scenario/devices-flood`: 31 pages, one more than the app reads. */
+        @Volatile var devicesFlood: Boolean = false
+        /** `scenario/devices-ignore-mask`: Google sends every field, the IMEI and serial number too, whatever the mask. */
+        @Volatile var devicesIgnoreMask: Boolean = false
         /** `POST /__stub/scenario/admin-log-refused`: every admin log request answers 403. */
         @Volatile var adminLogRefused: Boolean = false
         /** `POST /__stub/scenario/admin-log-flood`: `CHANGE_APPLICATION_SETTING` has six pages. */
@@ -618,7 +679,9 @@ object StubDomain {
             if (tokenEvents.none { it.qualifier == "t-next-alice" }) tokenEvents += tokenNext(now.truncatedTo(java.time.temporal.ChronoUnit.SECONDS))
             // Alert center spec §8: a domain data export alert, once.
             if (alerts.none { it.id == "al-next" }) alerts += alertNext(now.truncatedTo(java.time.temporal.ChronoUnit.SECONDS))
-            label = "second-scan: $GONE_ON_NEXT@$DOMAIN removed, a government-backed attack warning on alice@$DOMAIN, a file made public by bob@$DOMAIN, Miro given access by alice@$DOMAIN, a data export alert"
+            // Mobile devices spec §8: the admin wiped the account from leaver@'s Pixel, so the second scan resolves its finding.
+            devices = devices.map { if (it.id == "01") it.copy(status = "ACCOUNT_WIPED") else it }
+            label = "second-scan: $GONE_ON_NEXT@$DOMAIN removed, a government-backed attack warning on alice@$DOMAIN, a file made public by bob@$DOMAIN, Miro given access by alice@$DOMAIN, a data export alert, leaver@$DOMAIN's Pixel wiped"
         }
 
         /** The pool Business Standard gives these seats, or Google's negative total. */

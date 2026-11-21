@@ -10,7 +10,12 @@
  * scan). Approve stays disabled while `actionsEnabled` is off; Not this one, Snooze and I did this
  * only record the admin's answer. A review is done by the admin in Google's Admin console, which
  * opens in a new tab.
+ *
+ * Scheduled actions (spec 2026-11-21 §5.1, §5.2): the Approve dialog can give a date; an approval with one shows its chip, the
+ * day and time it runs in the zone it was scheduled in, its figure "as priced when you scheduled it", and Change date, Run now and
+ * Withdraw approval. Nothing reaches Google before that day, and each of the two new answers is confirmed in a dialog first.
  */
+import EventRoundedIcon from "@mui/icons-material/EventRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import {
   Alert,
@@ -18,6 +23,7 @@ import {
   Button,
   Card,
   Checkbox,
+  Chip,
   FormControlLabel,
   LinearProgress,
   Link,
@@ -27,8 +33,8 @@ import {
   Typography,
 } from "@mui/material";
 import { useEffect, useId, useRef, useState } from "react";
-import { fetchJson, type FetchResult } from "../api/client";
-import type { ApprovalDto, DecisionRequestDto, PlanType, ProposalDecision, ProposalDto } from "../api/types";
+import { approve as postApprove, fetchJson, type FetchResult, reschedule } from "../api/client";
+import type { DecisionRequestDto, PlanType, ProposalDecision, ProposalDto } from "../api/types";
 import { useBilling } from "../hooks/useBilling";
 import {
   APPROVAL_UNCONFIRMED,
@@ -55,7 +61,20 @@ import {
 import { ACTIONS_OFF, decisionErrorText, figureParts, leadSentence, leaverSummaryText, planRealisable, proposalTitle, realisableOn } from "../lib/agent";
 import { ESTIMATE_SOURCE } from "../lib/copy";
 import { PASSKEY_REVIEW_NOTE, reviewLinkLabel } from "../lib/hygieneCopy";
+import {
+  AS_PRICED,
+  CHANGE_DATE,
+  DATE_CHANGED,
+  dateChangedUnread,
+  RESCHEDULE_NOT_DONE,
+  RESCHEDULE_UNCONFIRMED,
+  RUN_NOW,
+  scheduledChip,
+  scheduledLine,
+  suspendedOnText,
+} from "../lib/scheduleCopy";
 import ApproveDialog from "./ApproveDialog";
+import { ChangeDateDialog, RunNowDialog } from "./ScheduleDialogs";
 import EvidenceDrawer from "./EvidenceDrawer";
 import { PaidButton } from "./PaidFeature";
 import { SignInAgainLink } from "./SignInAgain";
@@ -101,6 +120,14 @@ const MAX_REASON = 200;
 const CLOSED = new Set(["ALREADY_DECIDED", "EXPIRED", "NOT_FOUND"]);
 
 type Failure = { code: string; text: string; severity?: "warning" | "error" | "info" } | null;
+
+/** Change date or Run now: which dialog is open, and whether its answer is on its way. */
+type Rescheduling = { kind: "idle" } | { kind: "changeDate" | "runNow"; sending: boolean };
+
+/** Spec §1.1 (ruling 601): what a date can be given to; never an undo or a review. */
+function schedulable(p: Pick<ProposalDto, "kind" | "undoOfActionId">): boolean {
+  return p.undoOfActionId === null && (p.kind === "RELEASE_LICENCE" || p.kind === "SUSPEND_USER");
+}
 
 type Approving =
   | "idle"
@@ -150,6 +177,10 @@ export default function ProposalCard({
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [approving, setApproving] = useState<Approving>(() => approvingFrom(p, canSuspend, resume));
+  // The proposal as last read: an approval's answer, a poll, or a read after a date change. Its schedule is what the card shows.
+  const [current, setCurrent] = useState<ProposalDto>(p);
+  const [rescheduling, setRescheduling] = useState<Rescheduling>({ kind: "idle" });
+  const [dateNote, setDateNote] = useState<string | null>(null);
   const [withdrawing, setWithdrawing] = useState(false);
   // A withdrawal found the row no longer approved: what the card said about its hold is over.
   const [gone, setGone] = useState(false);
@@ -182,7 +213,18 @@ export default function ProposalCard({
     wasSending.current = approving === "sending";
   }, [approving]);
 
+  // A date dialog held focus and closed on its answer: focus goes to the card, not to <body>.
+  const wasRescheduling = useRef(false);
+  useEffect(() => {
+    const sending = rescheduling.kind !== "idle" && rescheduling.sending;
+    if (wasRescheduling.current && !sending) card.current?.focus({ preventScroll: true });
+    wasRescheduling.current = sending;
+  }, [rescheduling]);
+
   const title = proposalTitle(p.kind, p.skuName);
+  // Only an approval waits for a date; a withdrawn, run or skipped one has none to show.
+  const schedule = !gone && current.state === "APPROVED" ? (current.schedule ?? null) : null;
+  const reschedulingBusy = rescheduling.kind !== "idle" && rescheduling.sending;
   const explanationId = `${titleId}-why`;
   const figure = figureParts({ ...p, realisable: realisableOn(p, planType) });
   const { lead, rest } = leadSentence(p.explanation);
@@ -193,6 +235,7 @@ export default function ProposalCard({
   // The buttons a card answers with are for an open proposal; an approved one only ever offers Withdraw.
   const pending = done || p.state === "APPROVED";
   const disabled = busy || closed || waiting;
+  const scheduleDisabled = waiting || withdrawing || reschedulingBusy;
   const canWithdraw = !gone && !withdrawing && (typeof approving === "object" ? approving.withdrawable : approving === "polling" && p.withdrawable === true);
   // An approved row keeps the sentence it was approved on, and the plan may have changed since. The chip reads the plan declared
   // now, so a sentence promising another plan's timing goes (CLAUDE.md §6 risk 1). An open row is rewritten by the server.
@@ -226,19 +269,17 @@ export default function ProposalCard({
       if (polled) ended = polled;
     }
     const outcome = isDone(ended) ? proposalResult(ended) : STILL_RUNNING;
+    setCurrent(ended);
     setApproving({ kind: "settled", result: outcome, grantUrl, withdrawable: ended.withdrawable === true });
     onDecided(p.id, "APPROVE", outcome);
   }
 
-  async function sendApproval() {
+  /** No date: the approval as it always was. A date: approved for that day; nothing to wait for, since nothing runs before it. */
+  async function sendApproval(scheduledFor?: string) {
     setApproving("sending");
     setFailure(null);
     onApproving?.(p.id, true);
-    const result = await fetchJson<ApprovalDto>(`/api/v1/agent/proposals/${encodeURIComponent(p.id)}/decision`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ decision: "APPROVE" } satisfies DecisionRequestDto),
-    });
+    const result = await postApprove(p.id, scheduledFor);
     if (!mounted.current) return;
     if (result.kind === "ok" && result.value) {
       await waitForOutcome(result.value.proposal, result.value.grantUrl, settled);
@@ -300,6 +341,80 @@ export default function ProposalCard({
     setApproving((a) => (a === "polling" ? approvingFrom(p, canSuspend, false) : a));
     if (outcome.gone) setGone(true);
     setFailure({ code: outcome.signIn ? "SIGN_IN_AGAIN" : "WITHDRAW_FAILED", text: outcome.text, severity: outcome.severity });
+  }
+
+  /** The proposal read back after a date change or Run now (ruling 70's reading): the PUT's 204 carries none. */
+  async function readBack(): Promise<ProposalDto | null> {
+    const fresh = await fetchJson<ProposalDto>(`/api/v1/agent/proposals/${encodeURIComponent(p.id)}`);
+    return fresh.kind === "ok" && fresh.value ? fresh.value : null;
+  }
+
+  /** Shows [fresh] as the card's state after a date change took. */
+  function showRescheduled(fresh: ProposalDto) {
+    setCurrent(fresh);
+    setApproving({ kind: "settled", result: proposalResult(fresh), grantUrl: grantUrlFor(p.id), withdrawable: fresh.withdrawable === true });
+    setDateNote(DATE_CHANGED);
+  }
+
+  /** Spec §4.1: a new date for this approval. The answer carries no proposal, so the card reads it back to show the new date. */
+  async function changeDate(date: string) {
+    const before = current.schedule ?? null;
+    setRescheduling({ kind: "changeDate", sending: true });
+    setFailure(null);
+    setDateNote(null);
+    const result = await reschedule(p.id, date);
+    if (!mounted.current) return;
+    if (result.kind === "ok") {
+      setRescheduling({ kind: "idle" });
+      const fresh = await readBack();
+      if (!mounted.current) return;
+      if (fresh) showRescheduled(fresh);
+      else setDateNote(dateChangedUnread(date));
+      return;
+    }
+    if (outcomeUnknown(result)) {
+      // It may have landed: a new date decision moves `scheduledAt`, so the read tells whether this one did.
+      const fresh = await readBack();
+      if (!mounted.current) return;
+      setRescheduling({ kind: "idle" });
+      if (!fresh) setFailure({ code: "UNCONFIRMED", text: RESCHEDULE_UNCONFIRMED, severity: "warning" });
+      else if (fresh.state === "APPROVED" && fresh.schedule && fresh.schedule.scheduledFor === date && fresh.schedule.scheduledAt !== before?.scheduledAt) showRescheduled(fresh);
+      else if (fresh.state === "APPROVED" && fresh.schedule) setFailure({ code: "NOT_RESCHEDULED", text: RESCHEDULE_NOT_DONE });
+      else await waitForOutcome(fresh, grantUrlFor(p.id), settled);
+      return;
+    }
+    setRescheduling({ kind: "idle" });
+    if (result.kind === "error" && result.status === 402) void refresh();
+    setFailure(failureOf(result, SIGNED_OUT_NOT_SAVED));
+  }
+
+  /** Spec §4.1: clears the date and runs it within a minute, then waits for Google's answer as an approval does. */
+  async function runNow() {
+    setRescheduling({ kind: "runNow", sending: true });
+    setFailure(null);
+    setDateNote(null);
+    const result = await reschedule(p.id, null);
+    if (!mounted.current) return;
+    if (result.kind === "ok") {
+      setRescheduling({ kind: "idle" });
+      // Now an immediate approval (ruling 617): no date, no hold, and the runner wakes for it.
+      const immediate: ProposalDto = { ...current, schedule: null, holdReason: null };
+      setCurrent(immediate);
+      await waitForOutcome(immediate, grantUrlFor(p.id), settled);
+      return;
+    }
+    if (outcomeUnknown(result)) {
+      const fresh = await readBack();
+      if (!mounted.current) return;
+      setRescheduling({ kind: "idle" });
+      if (!fresh) setFailure({ code: "UNCONFIRMED", text: RESCHEDULE_UNCONFIRMED, severity: "warning" });
+      else if (fresh.state === "APPROVED" && fresh.schedule) setFailure({ code: "NOT_RESCHEDULED", text: RESCHEDULE_NOT_DONE });
+      else await waitForOutcome(fresh, grantUrlFor(p.id), settled);
+      return;
+    }
+    setRescheduling({ kind: "idle" });
+    if (result.kind === "error" && result.status === 402) void refresh();
+    setFailure(failureOf(result, SIGNED_OUT_NOT_SAVED));
   }
 
   function submitDecline() {
@@ -364,7 +479,7 @@ export default function ProposalCard({
               {figure.amount}
             </Typography>{" "}
             <Typography component="span" variant="caption" sx={{ display: "block", color: "text.secondary", lineHeight: 1.4, mt: 0.25 }}>
-              {figure.qualifier}
+              {schedule ? `${figure.qualifier}, ${AS_PRICED}` : figure.qualifier}
             </Typography>
           </Box>
         )}
@@ -508,7 +623,21 @@ export default function ProposalCard({
         </Box>
       )}
 
-      {typeof approving === "object" && !gone && (
+      {schedule && (
+        <Box sx={{ mt: 1.5 }}>
+          <Chip size="small" color="primary" variant="outlined" icon={<EventRoundedIcon aria-hidden />} label={scheduledChip(schedule.scheduledFor)} />
+          <Typography component="p" variant="body2" role="status" sx={{ mt: 0.75 }}>
+            {scheduledLine(p.kind, schedule)}
+          </Typography>
+          {p.suspendedOn && (
+            <Typography component="p" variant="body2" sx={{ mt: 0.5, color: "text.secondary" }}>
+              {suspendedOnText(p.suspendedOn)}
+            </Typography>
+          )}
+        </Box>
+      )}
+
+      {typeof approving === "object" && !gone && (!schedule || approving.result.holdReason !== null) && (
         <Alert
           severity={approveSeverity(approving.result)}
           variant="outlined"
@@ -527,7 +656,57 @@ export default function ProposalCard({
         </Alert>
       )}
 
-      {canWithdraw && (
+      {schedule && (
+        <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 1, flexWrap: "wrap", alignItems: "center" }}>
+          {actionsEnabled &&
+            (locked ? (
+              <>
+                <PaidButton label={CHANGE_DATE} variant="outlined" size="small" disabled={scheduleDisabled} />
+                <PaidButton label={RUN_NOW} variant="outlined" size="small" disabled={scheduleDisabled} />
+              </>
+            ) : (
+              <>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  disabled={scheduleDisabled}
+                  aria-label={`${CHANGE_DATE}${p.primaryEmail ? `, ${p.primaryEmail}` : ""}`}
+                  onClick={() => setRescheduling({ kind: "changeDate", sending: false })}
+                >
+                  {CHANGE_DATE}
+                </Button>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  disabled={scheduleDisabled}
+                  aria-label={`${RUN_NOW}${p.primaryEmail ? `, ${p.primaryEmail}` : ""}`}
+                  onClick={() => setRescheduling({ kind: "runNow", sending: false })}
+                >
+                  {RUN_NOW}
+                </Button>
+              </>
+            ))}
+          {canWithdraw && (
+            <Button
+              variant="outlined"
+              size="small"
+              disabled={reschedulingBusy}
+              aria-label={`Withdraw approval${p.primaryEmail ? `, ${p.primaryEmail}` : ""}`}
+              onClick={() => void withdraw()}
+            >
+              Withdraw approval
+            </Button>
+          )}
+        </Stack>
+      )}
+
+      {dateNote && schedule && (
+        <Alert severity="info" variant="outlined" role="status" sx={{ mt: 1.5 }}>
+          {dateNote}
+        </Alert>
+      )}
+
+      {canWithdraw && !schedule && (
         <Button
           variant="outlined"
           size="small"
@@ -566,8 +745,32 @@ export default function ProposalCard({
           renewalDate={renewalDate}
           canSuspend={canSuspend}
           busy={approving === "sending"}
-          onConfirm={() => void sendApproval()}
+          scheduling={actionsEnabled && schedulable(p)}
+          onConfirm={(scheduledFor) => void sendApproval(scheduledFor)}
           onCancel={() => setApproving("idle")}
+        />
+      )}
+
+      {schedule && rescheduling.kind === "changeDate" && (
+        <ChangeDateDialog
+          proposal={current}
+          schedule={schedule}
+          planType={planType}
+          renewalDate={renewalDate}
+          busy={rescheduling.sending}
+          onConfirm={(date) => void changeDate(date)}
+          onCancel={() => setRescheduling({ kind: "idle" })}
+        />
+      )}
+      {schedule && rescheduling.kind === "runNow" && (
+        <RunNowDialog
+          proposal={current}
+          schedule={schedule}
+          planType={planType}
+          renewalDate={renewalDate}
+          busy={rescheduling.sending}
+          onConfirm={() => void runNow()}
+          onCancel={() => setRescheduling({ kind: "idle" })}
         />
       )}
 

@@ -1,7 +1,9 @@
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ScheduleOptionsDto } from "../api/types";
 import { proposalDto } from "../test/agent";
-import { render, screen, within } from "../test/render";
+import { jsonResponse } from "../test/billing";
+import { fireEvent, render, screen, within } from "../test/render";
 import ApproveAllDialog from "./ApproveAllDialog";
 
 const releases = [
@@ -130,5 +132,80 @@ describe("ApproveAllDialog", () => {
   it("says when nothing is priced instead of a zero total", () => {
     renderDialog({ releases: [releases[2]] });
     expect(screen.queryByText(/Together/)).toBeNull();
+  });
+});
+
+// Scheduled actions spec §6: one date for the whole list; the week before renewal only when every listed release meets §2.
+describe("ApproveAllDialog with a date", () => {
+  const OPTIONS: ScheduleOptionsDto = {
+    today: "2026-11-21",
+    earliest: "2026-11-22",
+    latest: "2027-05-31",
+    latestReason: "RENEWAL",
+    beforeRenewal: "2027-05-25",
+    zone: "Europe/Berlin",
+    dueTime: "06:00",
+  };
+  const annual = [proposalDto({ id: "a", realisable: "AT_RENEWAL" }), proposalDto({ id: "b", primaryEmail: "sam@example.com", realisable: "AT_RENEWAL", monthlyMinor: 720 })];
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => (String(input) === "/api/v1/agent/schedule-options" ? jsonResponse(200, OPTIONS) : new Response(null, { status: 404 }))),
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("defaults to Now and sends exactly the ids, with no date", async () => {
+    const { onConfirm } = renderDialog({ scheduling: true });
+    await screen.findByRole("radio", { name: "On a date" });
+    expect(screen.getByRole("radio", { name: "Now" })).toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "Release 3 licences" }));
+    expect(onConfirm).toHaveBeenCalledWith(["a", "b", "c"]);
+  });
+
+  it("offers the week before renewal when every listed release is realisable at renewal, and says what that means", async () => {
+    const { onConfirm } = renderDialog({ scheduling: true, releases: annual, planType: "ANNUAL_COMMITMENT", renewalDate: "2027-06-01" });
+    await userEvent.click(await screen.findByRole("radio", { name: "The week before renewal (Tuesday 25 May 2027)" }));
+    expect(screen.getByText(/^Radar releases these 2 licences on Tuesday 25 May 2027 at 06:00 \(Europe\/Berlin\)\./)).toBeVisible();
+    expect(screen.getByText("The seats are paid until 1 June 2027 either way. Lower your licence count for the renewal in the Admin console.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Schedule 2 releases" }));
+    expect(onConfirm).toHaveBeenCalledWith(["a", "b"], "2027-05-25");
+  });
+
+  it("does not offer it when one listed release is not realisable at renewal", async () => {
+    const mixed = [...annual, proposalDto({ id: "x", addOn: true, realisable: "UNKNOWN_PLAN" })];
+    renderDialog({ scheduling: true, releases: mixed, planType: "ANNUAL_COMMITMENT", renewalDate: "2027-06-01" });
+    await screen.findByRole("radio", { name: "On a date" });
+    expect(screen.queryByRole("radio", { name: /The week before renewal/ })).toBeNull();
+  });
+
+  it("opens on the week before renewal when asked (the renewal planner), and sends nothing until it is offered", async () => {
+    let answer: (r: Response) => void = () => {};
+    vi.mocked(fetch).mockReturnValue(new Promise<Response>((resolve) => (answer = resolve)));
+    renderDialog({ scheduling: true, releases: annual, planType: "ANNUAL_COMMITMENT", renewalDate: "2027-06-01", initialWhen: "beforeRenewal" });
+    // While the dates load, the date it opens on is unknown: nothing can be confirmed.
+    expect(screen.getByRole("button", { name: "Release 2 licences" })).toBeDisabled();
+    answer(jsonResponse(200, OPTIONS));
+    expect(await screen.findByRole("radio", { name: "The week before renewal (Tuesday 25 May 2027)" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Schedule 2 releases" })).toBeEnabled();
+  });
+
+  it("opened on the week before renewal when it is not offered, chooses nothing rather than Now", async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(200, { ...OPTIONS, beforeRenewal: null }));
+    const { onConfirm } = renderDialog({ scheduling: true, releases: annual, planType: "ANNUAL_COMMITMENT", initialWhen: "beforeRenewal" });
+    await screen.findByRole("radio", { name: "On a date" });
+    expect(screen.getByRole("radio", { name: "Now" })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Release 2 licences" })).toBeDisabled();
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("schedules all of them for a date of the admin's, saying what waiting costs on Flexible", async () => {
+    const { onConfirm } = renderDialog({ scheduling: true });
+    await userEvent.click(await screen.findByRole("radio", { name: "On a date" }));
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-15" } });
+    expect(screen.getByText("Until then the licences stay assigned and are billed as now (about 21.60 EUR a month).")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Schedule 3 releases" }));
+    expect(onConfirm).toHaveBeenCalledWith(["a", "b", "c"], "2026-12-15");
   });
 });

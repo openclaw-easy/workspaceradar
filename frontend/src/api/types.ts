@@ -636,6 +636,8 @@ export interface RenewalSeatDto {
   confidence: Confidence;
   daysInactive: number | null;
   suspended: boolean;
+  /** Scheduled actions spec §5.5 (ruling 635): the soonest waiting scheduled release of this seat's licences; null or absent when none. */
+  scheduledFor?: string | null;
 }
 
 /** `GET /api/v1/scans/{id}/renewal-plan`. */
@@ -1200,7 +1202,17 @@ export type WrittenBy = "AI" | "TEMPLATE";
 export type ProposalDecision = "DECLINE" | "SNOOZE" | "DONE" | "APPROVE";
 
 /** agent/ActionModel.kt: `enum class HoldReason` */
-export type HoldReason = "SCOPE_REQUIRED" | "RATE_LIMITED" | "SCAN_STALE" | "UNKNOWN_OUTCOME";
+export type HoldReason =
+  | "SCOPE_REQUIRED"
+  | "RATE_LIMITED"
+  | "SCAN_STALE"
+  | "UNKNOWN_OUTCOME"
+  /** Scheduled actions spec §3.2: the plan lapsed; re-judged every sweep, never on an undo. */
+  | "NOT_PAID"
+  /** Spec §3.2 step 7, §3.4: the plan type or annual renewal date is not the one it was scheduled under; waits for the admin. */
+  | "PLAN_CHANGED"
+  /** Spec §1.4: it could not run by `runBy`; waits for the admin, never runs late by itself. */
+  | "SCHEDULE_MISSED";
 /** agent/ActionModel.kt: `enum class ActionOutcome` */
 export type ActionOutcome = "RUNNING" | "DONE" | "FAILED" | "UNKNOWN_OUTCOME" | "SKIPPED_CHANGED";
 
@@ -1245,6 +1257,14 @@ export interface ActionDto {
   write: ActionCallDto | null;
   /** The Directory read before a licence write: the user, by Google's id. Absent on an action with none. */
   identity?: ActionCallDto | null;
+  /** Scheduled actions spec §8: the schedule it ran (or was skipped) under, from the evidence row; null or absent for an immediate one. */
+  scheduledFor?: string | null;
+  /** The IANA zone the date was set in. */
+  scheduledZone?: string | null;
+  /** The instant it was due: 06:00 on `scheduledFor` in `scheduledZone`. */
+  dueAt?: string | null;
+  /** When the date was set (the latest date decision). */
+  scheduledAt?: string | null;
 }
 
 /** `POST /proposals/{id}/decision` with APPROVE: the proposal as it now stands, and where to grant a missing scope. */
@@ -1255,6 +1275,8 @@ export interface ApprovalDto {
 
 export interface ApproveAllRequestDto {
   ids: string[];
+  /** Scheduled actions spec §6: one date for the whole list; absent approves them to run now. */
+  scheduledFor?: string;
 }
 
 export interface ApproveAllResponseDto {
@@ -1463,6 +1485,40 @@ export interface ProposalDto {
   addOn?: boolean;
   /** For a REVIEW: the finding kind it is about, so the card can word its link; null otherwise, absent from an older server. */
   reviewOf?: FindingKind | null;
+  /** Scheduled actions spec §8: the date an approval runs on; sent only while `state` is APPROVED (ruling 639), else null or absent. */
+  schedule?: ScheduleDto | null;
+  /** Spec §2: for a release of a suspended seat, the day Google's admin log shows it suspended; null or absent when not known. */
+  suspendedOn?: string | null;
+}
+
+/**
+ * Scheduled actions spec §8 (`ScheduleDto`): the date as approved and the zone it was set in, when it is due (06:00 local), the
+ * last moment it may still run, and when the date was set. Fixed once stored: a later time-zone change does not move it.
+ */
+export interface ScheduleDto {
+  scheduledFor: string;
+  zone: string;
+  dueAt: string;
+  runBy: string;
+  scheduledAt: string;
+}
+
+/** agent/ScheduleRules.kt: `enum class LatestReason`. */
+export type LatestReason = "RENEWAL" | "NINETY_DAYS" | "YEAR";
+
+/**
+ * `GET /api/v1/agent/schedule-options` (spec §1.3, §2): the dates the dialogs may offer, both ends included, in the tenant's
+ * zone now. `beforeRenewal` is judged for a figure realisable at renewal; a dialog offers it only on such proposals (ruling 633).
+ * 404 while actions are off; 409 `RENEWAL_DATE_PASSED` when no date is left (ruling 643).
+ */
+export interface ScheduleOptionsDto {
+  today: string;
+  earliest: string;
+  latest: string;
+  latestReason: LatestReason;
+  beforeRenewal: string | null;
+  zone: string;
+  dueTime: string;
 }
 
 /** One line of "what changed": `ChangeLineDto.KINDS`. */
@@ -1615,6 +1671,13 @@ export interface DecisionRequestDto {
   snoozeDays?: number | null;
   /** With DECLINE: for a release or suspension, never propose on this seat again (an `IGNORE_SEAT` preference); for a review, its findings are ignored. */
   never?: boolean | null;
+  /** With APPROVE (scheduled actions spec §8): the date to run it on; absent runs it now. */
+  scheduledFor?: string;
+}
+
+/** `PUT /api/v1/agent/proposals/{id}/schedule` (spec §4.1): the key must be there; `null` means Run now (ruling 632). */
+export interface RescheduleRequestDto {
+  scheduledFor: string | null;
 }
 
 /**
@@ -1631,7 +1694,17 @@ export type DecisionRefusal =
   | "SNOOZE_DAYS_OUT_OF_RANGE"
   | "PAID_FEATURE"
   | "NOT_UNDOABLE"
-  | "SIGN_IN_AGAIN";
+  | "SIGN_IN_AGAIN"
+  /** Scheduled actions spec §1.3, §8: a date outside the window (400). */
+  | "DATE_OUT_OF_RANGE"
+  /** 50 due on that date, or 200 waiting (409). */
+  | "SCHEDULE_FULL"
+  /** An undo or a review cannot be scheduled (409). */
+  | "NOT_SCHEDULABLE"
+  /** A date change on an approval that has no date (409). */
+  | "NOT_SCHEDULED"
+  /** An annual renewal date that has passed or is tomorrow leaves no date (409, ruling 643). */
+  | "RENEWAL_DATE_PASSED";
 
 /**
  * Why `PUT /routines/{kind}` refused to switch a routine on (409 `{reason}`, `RoutineSwitch`). A

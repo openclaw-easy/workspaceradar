@@ -1,5 +1,26 @@
 {
   "_comment": "The Activity list's action titles (actionTitle in actions.ts), pinned for the server's CSV export (ActionText.title). Both sides' tests read this file; change the words on both sides together.",
+  "_csvColumnsComment": "The action log CSV's columns, in order (ActionCsv.COLUMNS). Scheduled actions spec 2026-11-21 §5.4: scheduled_for is always the last one, so a spreadsheet built on the earlier file keeps its columns.",
+  "csvColumns": [
+    "started_at",
+    "finished_at",
+    "action",
+    "account",
+    "licence",
+    "monthly_amount",
+    "currency",
+    "outcome",
+    "reason",
+    "approved_by",
+    "approved_at",
+    "google_precheck_status",
+    "google_write_status",
+    "undo_of_action_id",
+    "undone_by_action_id",
+    "action_id",
+    "proposal_id",
+    "scheduled_for"
+  ],
   "cases": [
     {
       "kind": "RELEASE_LICENCE",

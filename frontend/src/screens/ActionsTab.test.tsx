@@ -265,4 +265,18 @@ describe("ActionsTab", () => {
       expect(await screen.findByText("This can't be undone any more: the window has passed or the seat changed since.")).toBeVisible();
     });
   });
+
+  // Scheduled actions spec §5.4: the schedule beside "Approved by", in the list and in an action's detail.
+  it("shows the date an action was scheduled for, in its zone, and when the date was set", async () => {
+    const scheduled = actionDto({ scheduledFor: "2026-12-15", scheduledZone: "Europe/Berlin", dueAt: "2026-12-15T05:00:00Z", scheduledAt: "2026-11-21T10:00:00Z" });
+    serve({ [LIST]: () => jsonResponse(200, [scheduled, failed]), "/api/v1/agent/actions/a1": () => jsonResponse(200, scheduled) });
+    renderTab();
+    const rows = (await screen.findAllByRole("row")).slice(1);
+    const line = "Scheduled for 15 Dec 2026, 06:00 (Europe/Berlin); date set 21 Nov 2026";
+    // Twice in the DOM, as the account is: beside "Approved by", and in the What cell for a phone.
+    expect(within(rows[0]).getAllByText(line)).toHaveLength(2);
+    expect(within(rows[1]).queryByText(/Scheduled for/)).toBeNull();
+    await userEvent.click(within(rows[0]).getByRole("button", { name: /^Details/ }));
+    expect(await within(await screen.findByRole("dialog")).findByText(`${line}.`)).toBeVisible();
+  });
 });

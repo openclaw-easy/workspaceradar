@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatLongDate, formatRelativeDays, formatShortDate, formatShortDateTime, todayIsoDate } from "./date";
+import { formatDateTimeIn, formatLongDate, formatMediumDate, formatRelativeDays, formatShortDate, formatShortDateTime, formatTimeIn, formatWeekdayDate, isoDateIn, todayIsoDate } from "./date";
 
 describe("formatLongDate", () => {
   it("renders a full day, month name and year", () => {
@@ -59,5 +59,30 @@ describe("formatRelativeDays", () => {
   });
   it("treats a future instant as today", () => {
     expect(formatRelativeDays("2026-10-06T08:00:00Z", now)).toBe("today");
+  });
+});
+
+describe("scheduled dates and times (scheduled actions spec §5)", () => {
+  it("formats a scheduled date with its weekday, and in short with its year", () => {
+    expect(formatWeekdayDate("2026-12-15")).toBe("Tuesday 15 December 2026");
+    expect(formatMediumDate("2026-12-15")).toBe("15 Dec 2026");
+  });
+
+  it("reads a due time in the zone it was scheduled in, never the viewer's", () => {
+    expect(formatTimeIn("2026-12-15T05:00:00Z", "Europe/Berlin")).toBe("06:00 (Europe/Berlin)");
+    // Summer time: 06:00 in Berlin is 04:00 UTC.
+    expect(formatTimeIn("2026-06-15T04:00:00Z", "Europe/Berlin")).toBe("06:00 (Europe/Berlin)");
+    expect(formatTimeIn("2026-12-15T11:00:00Z", "America/New_York")).toBe("06:00 (America/New_York)");
+  });
+
+  it("shows a zone this browser does not know in UTC, and says so", () => {
+    expect(formatTimeIn("2026-12-15T05:00:00Z", "Not/AZone")).toBe("05:00 (UTC)");
+    expect(isoDateIn("2026-12-15T23:30:00Z", "Not/AZone")).toBe("2026-12-15");
+  });
+
+  it("takes the calendar date of an instant in a zone", () => {
+    expect(isoDateIn("2026-11-21T23:30:00Z", "Europe/Berlin")).toBe("2026-11-22");
+    expect(isoDateIn("2026-11-22T03:00:00Z", "America/Los_Angeles")).toBe("2026-11-21");
+    expect(formatDateTimeIn("2026-12-18T05:00:00Z", "Europe/Berlin")).toBe("18 December 2026, 06:00 (Europe/Berlin)");
   });
 });

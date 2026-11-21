@@ -1,7 +1,8 @@
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RenewalPlanDto, RenewalSeatDto } from "../api/types";
-import { act, render, screen, within } from "../test/render";
+import type { ProposalDto, RenewalPlanDto, RenewalSeatDto } from "../api/types";
+import { proposalDto } from "../test/agent";
+import { act, render, screen, waitFor, within } from "../test/render";
 import { ESTIMATE_SOURCE } from "../lib/copy";
 import RenewalPlan from "./RenewalPlan";
 import { billingDto, WithBilling } from "../test/billing";
@@ -432,5 +433,101 @@ describe("RenewalPlan", () => {
       );
     });
     expect(screen.getByRole("link", { name: /download plan/i })).toBeVisible();
+  });
+
+  // Scheduled actions spec §5.5 (ruling 619): the row's scheduled release, and the button that opens the existing dialog.
+  describe("scheduling the releases for the week before renewal", () => {
+    const OPTIONS = { today: "2026-11-21", earliest: "2026-11-22", latest: "2026-12-31", latestReason: "RENEWAL", beforeRenewal: "2026-12-25", zone: "Europe/Berlin", dueTime: "06:00" };
+    const open: ProposalDto[] = [
+      proposalDto({ id: "r1", seatId: "s1", primaryEmail: "person1@example.com", realisable: "AT_RENEWAL" }),
+      proposalDto({ id: "r2", seatId: "s2", primaryEmail: "person2@example.com", realisable: "AT_RENEWAL" }),
+      // Not among the planner's seats, an add-on on its own plan, and a suspension: none is listed.
+      proposalDto({ id: "x1", seatId: "elsewhere", realisable: "AT_RENEWAL" }),
+      proposalDto({ id: "x2", seatId: "s3", addOn: true, realisable: "UNKNOWN_PLAN" }),
+      proposalDto({ id: "x3", seatId: "s4", kind: "SUSPEND_USER", realisable: "NONE" }),
+    ];
+    type Over = Partial<{ options: Response; open: Response; approveAll: (body: unknown) => Response }>;
+    function serveAll(over: Over = {}, planOver: Partial<RenewalPlanDto> = {}) {
+      vi.mocked(fetch).mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url === "/api/v1/scans/job-1/renewal-plan") return jsonResponse(200, plan(planOver));
+        if (url === "/api/v1/agent/schedule-options") return (over.options ?? jsonResponse(200, OPTIONS)).clone();
+        if (url === "/api/v1/agent/proposals?state=PROPOSED&size=200") return (over.open ?? jsonResponse(200, open)).clone();
+        if (url === "/api/v1/agent/proposals/approve-all") return over.approveAll ? over.approveAll(JSON.parse(String(init?.body))) : new Response(null, { status: 404 });
+        const one = /^\/api\/v1\/agent\/proposals\/([^/?]+)$/.exec(url);
+        if (one) return jsonResponse(200, open.find((p) => p.id === one[1]));
+        return new Response(null, { status: 404 });
+      });
+    }
+    async function renderPlan(locked = false) {
+      await act(async () => {
+        render(
+          <WithBilling billing={locked ? billingDto() : null}>
+            <RenewalPlan jobId="job-1" currency="EUR" pollMs={1} />
+          </WithBilling>,
+        );
+      });
+    }
+    const posts = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "POST");
+
+    it("says on a row that its release is scheduled", async () => {
+      serveAll({}, { seats: [seat(1, { scheduledFor: "2026-12-25" }), seat(2)] });
+      await renderPlan();
+      expect(within(rows()[0]).getByText("Release scheduled for 25 Dec 2026")).toBeVisible();
+      expect(within(rows()[1]).queryByText(/Release scheduled/)).toBeNull();
+    });
+
+    it("opens the approve-all dialog over the open releases among these seats, the week before renewal chosen; it approves nothing itself", async () => {
+      let body: unknown = null;
+      serveAll({
+        approveAll: (b) => {
+          body = b;
+          return jsonResponse(200, { approved: ["r1", "r2"], refused: [], grantUrl: null });
+        },
+      });
+      await renderPlan();
+      const button = await screen.findByRole("button", { name: "Schedule these releases for 25 December 2026" });
+      expect(screen.getByText("You see the list and confirm it before anything is scheduled.")).toBeVisible();
+      await userEvent.click(button);
+      const dialog = await screen.findByRole("dialog", { name: "Approve all 2 releases?" });
+      expect(within(dialog).getAllByRole("listitem")).toHaveLength(2);
+      expect(await within(dialog).findByRole("radio", { name: "The week before renewal (Friday 25 December 2026)" })).toBeChecked();
+      // Rule 8: opening it sent nothing.
+      expect(posts()).toHaveLength(0);
+      await userEvent.click(within(dialog).getByRole("button", { name: "Schedule 2 releases" }));
+      expect(await screen.findByText("Scheduled 2 releases for Friday 25 December 2026. Nothing changes until then.")).toBeVisible();
+      expect(body).toEqual({ ids: ["r1", "r2"], scheduledFor: "2026-12-25" });
+    });
+
+    it("cancelling the dialog approves nothing", async () => {
+      serveAll();
+      await renderPlan();
+      await userEvent.click(await screen.findByRole("button", { name: /^Schedule these releases/ }));
+      await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(posts()).toHaveLength(0);
+    });
+
+    it.each<[string, Over]>([
+      ["actions are off (the options answer 404)", { options: new Response(null, { status: 404 }) }],
+      ["the week before renewal is not offered today", { options: jsonResponse(200, { ...OPTIONS, beforeRenewal: null }) }],
+      ["the renewal date has passed or is tomorrow", { options: jsonResponse(409, { reason: "RENEWAL_DATE_PASSED" }) }],
+      ["no open release among these seats is realisable at renewal", { open: jsonResponse(200, open.slice(2)) }],
+      ["the open releases don't load", { open: new Response(null, { status: 500 }) }],
+    ])("is not offered when %s", async (_name, over) => {
+      serveAll(over);
+      await renderPlan();
+      await screen.findByRole("table", { name: "Renewal plan" });
+      // Both reads have answered.
+      await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u) === "/api/v1/agent/proposals?state=PROPOSED&size=200")).toBe(true));
+      await act(async () => {});
+      expect(screen.queryByRole("button", { name: /^Schedule these releases/ })).toBeNull();
+    });
+
+    it("is part of the paid plan on a free domain", async () => {
+      serveAll();
+      await renderPlan(true);
+      expect(await screen.findByRole("button", { name: /^Schedule these releases for 25 December 2026, part of/ })).toBeVisible();
+    });
   });
 });

@@ -6,14 +6,18 @@
  *
  * The hook returns the pieces separately because the button sits beside "See all" in the header
  * while the progress and the result belong below it.
+ *
+ * With a date (scheduled actions spec §6) nothing runs until that day, so there is nothing to wait for: the result says how many
+ * were scheduled and for when, and Home lists them under Scheduled.
  */
 import { Alert, Button, LinearProgress } from "@mui/material";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { type FetchResult, fetchJson } from "../api/client";
+import { approveAll as postApproveAll, type FetchResult, fetchJson } from "../api/client";
 import type { ActionDto, ApproveAllResponseDto, Currency, PlanType, ProposalDto } from "../api/types";
 import { useBilling } from "../hooks/useBilling";
 import { approveAllSummary, CHECKING_APPROVAL, NOT_APPROVED_AFTER_CHECK, outcomeUnknown, SIGNED_OUT_NOT_APPROVED } from "../lib/actions";
 import { ACTIONS_OFF_REFUSED, decisionErrorText, isSignInAgain, SIGN_IN_AGAIN_TEXT } from "../lib/agent";
+import { SCHEDULE_REFUSED, scheduledAllText, scheduleRefusalText } from "../lib/scheduleCopy";
 import ApproveAllDialog from "./ApproveAllDialog";
 import { PaidButton } from "./PaidFeature";
 import { SignInAgainLink } from "./SignInAgain";
@@ -29,7 +33,7 @@ const WAIT_MS = 180_000;
 type Phase =
   | { kind: "idle" }
   | { kind: "loading" }
-  | { kind: "confirm" | "sending"; releases: ProposalDto[]; more: boolean }
+  | { kind: "confirm" | "sending"; releases: ProposalDto[]; more: boolean; when: "now" | "beforeRenewal" }
   /** The answer was unclear; the proposals are being read to find out what happened. */
   | { kind: "checking" }
   | { kind: "working"; count: number };
@@ -51,6 +55,8 @@ export interface ApproveAllOptions {
   pollMs: number;
   /** Something changed: the caller asks for Home again. Called when the server took the approvals, and again when they have ended. */
   onFinished: () => void;
+  /** The renewal date declared now: the week-before-renewal choice says the seats are paid until then. */
+  renewalDate?: string | null;
 }
 
 const REFUSED: Record<string, string> = {
@@ -60,6 +66,7 @@ const REFUSED: Record<string, string> = {
   NOT_APPROVABLE: "not something to approve",
   ACTIONS_UNAVAILABLE: "approved actions are switched off",
   SIGN_IN_AGAIN: "another admin has connected this domain; sign in again",
+  ...SCHEDULE_REFUSED,
 };
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -69,14 +76,15 @@ function refusedText(refused: ApproveAllResponseDto["refused"]): string {
   return `${refused.length} not approved: ${reasons}.`;
 }
 
-export function useApproveAll({ available, currency, planType, locked, pollMs, onFinished }: ApproveAllOptions): {
+export function useApproveAll({ available, currency, planType, locked, pollMs, onFinished, renewalDate = null }: ApproveAllOptions): {
   button: ReactNode;
   notices: ReactNode;
   /**
    * Spec 2026-11-20 §2.3 (ruling 301): the dialog over exactly these ids, read one by one; nothing is approved here.
-   * [opener] gets focus back when the dialog is cancelled (it was disabled while the list loaded).
+   * [opener] gets focus back when the dialog is cancelled (it was disabled while the list loaded). [when] is the choice the
+   * dialog opens on (the renewal planner's "the week before renewal", spec §5.5); the admin still confirms the list and the date.
    */
-  openWith: (ids: string[], opener?: HTMLElement | null) => Promise<void>;
+  openWith: (ids: string[], opener?: HTMLElement | null, when?: "now" | "beforeRenewal") => Promise<void>;
   /** Where the flow is: anything but "idle" means a press of an opener starts nothing, so openers show it. */
   phase: Phase["kind"];
 } {
@@ -127,7 +135,7 @@ export function useApproveAll({ available, currency, planType, locked, pollMs, o
       return;
     }
     // A full page may have more behind it; the dialog says so rather than "all".
-    setPhase({ kind: "confirm", releases, more: result.value.length === PAGE });
+    setPhase({ kind: "confirm", releases, more: result.value.length === PAGE, when: "now" });
   }
 
   /**
@@ -135,7 +143,7 @@ export function useApproveAll({ available, currency, planType, locked, pollMs, o
    * open are offered. The server sends one id past [PAGE] when there are more (ruling 305): the first [PAGE] are read, and the
    * dialog says "these", not "all".
    */
-  async function openWith(ids: string[], from: HTMLElement | null = null) {
+  async function openWith(ids: string[], from: HTMLElement | null = null, when: "now" | "beforeRenewal" = "now") {
     // The opener is disabled until the flow is idle again (`phase`); this guards a press that lands in between.
     if (phase.kind !== "idle") return;
     otherOpener.current = from;
@@ -162,7 +170,7 @@ export function useApproveAll({ available, currency, planType, locked, pollMs, o
       setNotice({ severity: "info", text: "There is nothing to release any more." });
       return;
     }
-    setPhase({ kind: "confirm", releases, more: unique.length > PAGE });
+    setPhase({ kind: "confirm", releases, more: unique.length > PAGE, when });
   }
 
   /** Each proposal read on its own, at most [READ_CONCURRENCY] at once, the results in the ids' order. */
@@ -200,21 +208,20 @@ export function useApproveAll({ available, currency, planType, locked, pollMs, o
     return last;
   }
 
-  async function confirm(ids: string[]) {
+  async function confirm(ids: string[], scheduledFor?: string) {
     setPhase((p) => (p.kind === "confirm" ? { ...p, kind: "sending" } : p));
-    const result = await fetchJson<ApproveAllResponseDto>(`${API}/proposals/approve-all`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids }),
-    });
+    const result: FetchResult<ApproveAllResponseDto> = await postApproveAll(ids, scheduledFor);
     if (!mounted.current) return;
     if (result.kind !== "ok" || !result.value) {
       if (outcomeUnknown(result)) {
-        await settleUnclear(ids);
+        await settleUnclear(ids, scheduledFor);
         return;
       }
       setPhase({ kind: "idle" });
+      // Spec §6: the whole call refused for its date (outside the window, or no date left before the renewal): nothing approved.
+      const dateRefusal = result.kind === "error" ? scheduleRefusalText(result.error ?? result.reason) : null;
       if (result.kind === "unauthenticated") setNotice({ severity: "warning", text: SIGNED_OUT_NOT_APPROVED });
+      else if (dateRefusal) setNotice({ severity: "warning", text: `Nothing was approved. ${dateRefusal}` });
       else if (result.kind === "error" && isSignInAgain(result)) setNotice({ severity: "warning", text: SIGN_IN_AGAIN_TEXT, action: "signIn" });
       else if (result.kind === "error" && result.status === 402) {
         void refresh();
@@ -235,14 +242,14 @@ export function useApproveAll({ available, currency, planType, locked, pollMs, o
       return;
     }
 
-    await follow(approved, refused.length > 0 ? ` ${refusedText(refused)}` : "");
+    await follow(approved, refused.length > 0 ? ` ${refusedText(refused)}` : "", scheduledFor);
   }
 
   /**
    * The request failed in a way that says nothing (a 5xx, or no answer), and it may have landed. What
    * is still open was not approved; what is not, was. Unreadable, it says it doesn't know.
    */
-  async function settleUnclear(ids: string[]) {
+  async function settleUnclear(ids: string[], scheduledFor?: string) {
     setPhase({ kind: "checking" });
     const fresh = await fetchJson<ProposalDto[]>(`${API}/proposals?state=PROPOSED&size=${PAGE}`);
     if (!mounted.current) return;
@@ -261,11 +268,18 @@ export function useApproveAll({ available, currency, planType, locked, pollMs, o
       return;
     }
     const left = ids.length - approved.length;
-    await follow(approved, left > 0 ? ` ${left} not approved.` : "");
+    await follow(approved, left > 0 ? ` ${left} not approved.` : "", scheduledFor);
   }
 
   /** The approvals are in: Home drops their cards now, and hears again when the runner has worked through them. */
-  async function follow(approved: string[], rest: string) {
+  async function follow(approved: string[], rest: string, scheduledFor?: string) {
+    if (scheduledFor !== undefined) {
+      // Nothing is due before the date (spec §3.1): no runner to wait for, and no outcome to count yet.
+      setPhase({ kind: "idle" });
+      setNotice({ severity: "info", text: `${scheduledAllText(approved.length, scheduledFor)}${rest}` });
+      onFinished();
+      return;
+    }
     setPhase({ kind: "working", count: approved.length });
     onFinished();
     const left = await waitForRuns(new Set(approved));
@@ -351,7 +365,10 @@ export function useApproveAll({ available, currency, planType, locked, pollMs, o
           currency={currency}
           planType={planType}
           busy={phase.kind === "sending"}
-          onConfirm={(ids) => void confirm(ids)}
+          scheduling
+          initialWhen={phase.when}
+          renewalDate={renewalDate}
+          onConfirm={(ids, scheduledFor) => void confirm(ids, scheduledFor)}
           onCancel={() => {
             backToOpener.current = true;
             setPhase({ kind: "idle" });

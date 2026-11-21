@@ -294,4 +294,13 @@ describe("RecentActions", () => {
     const text = await screen.findByText("Done. The licence is assigned again; Google confirmed it.");
     await waitFor(() => expect(text.closest('[role="status"]')).toHaveFocus());
   });
+
+  // Scheduled actions spec §5.3: a scheduled run or preflight skip says so after its title; an immediate one does not.
+  it("says a scheduled action was scheduled, after its title", () => {
+    renderRecent([actionDto({ scheduledFor: "2026-12-15", scheduledZone: "Europe/Berlin", dueAt: "2026-12-15T05:00:00Z", scheduledAt: "2026-11-21T10:00:00Z" }), actionDto({ id: "a9", outcome: "SKIPPED_CHANGED", reason: "FINDING_RESOLVED", scheduledFor: "2026-12-15", scheduledZone: "Europe/Berlin", dueAt: "2026-12-15T05:00:00Z", scheduledAt: "2026-11-21T10:00:00Z" }), suspend]);
+    const items = screen.getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Released the Business Standard licence, scheduled for 15 Dec 2026");
+    expect(items[1]).toHaveTextContent("Release of the Business Standard licence, scheduled for 15 Dec 2026");
+    expect(items[2]).not.toHaveTextContent(/scheduled for/);
+  });
 });

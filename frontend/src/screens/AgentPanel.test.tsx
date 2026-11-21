@@ -1302,4 +1302,151 @@ describe("AgentPanel", () => {
       expect(await screen.findByText("That didn't save. Try again in a minute.")).toBeVisible();
     });
   });
+
+  // Scheduled actions spec §5.3, §6: Home's Scheduled section, and approve all with one date.
+  describe("scheduled approvals", () => {
+    const at = (date: string, dueAt: string) => ({ scheduledFor: date, zone: "Europe/Berlin", dueAt, runBy: "2027-01-01T05:00:00Z", scheduledAt: "2026-11-21T10:00:00Z" });
+    const dated = (id: string, email: string, date: string, dueAt: string, over: Partial<ProposalDto> = {}) =>
+      proposalDto({ id, primaryEmail: email, state: "APPROVED", decidedAt: "2026-11-21T10:00:00Z", schedule: at(date, dueAt), ...over });
+    const OPTIONS = { today: "2026-11-21", earliest: "2026-11-22", latest: "2027-02-19", latestReason: "NINETY_DAYS", beforeRenewal: null, zone: "Europe/Berlin", dueTime: "06:00" };
+
+    it("lists approvals with a date apart from those under way: held first, then the soonest", async () => {
+      serve(
+        homeDto({ actionsEnabled: true }),
+        approvedRead([
+          dated("late", "late@example.com", "2026-12-20", "2026-12-20T05:00:00Z"),
+          proposalDto({ id: "now", primaryEmail: "now@example.com", state: "APPROVED", holdReason: "RATE_LIMITED" }),
+          dated("soon", "soon@example.com", "2026-12-01", "2026-12-01T05:00:00Z"),
+          dated("held", "held@example.com", "2026-12-25", "2026-12-25T05:00:00Z", { holdReason: "PLAN_CHANGED" }),
+        ]),
+      );
+      renderPanel();
+      const section = (await screen.findByRole("heading", { level: 2, name: "Scheduled" })).closest("section")!;
+      expect(within(section).getByText("You approved these for a later date. Nothing changes until then; you can change the date, run one now, or withdraw it.")).toBeVisible();
+      const emails = within(section)
+        .getAllByRole("article")
+        .map((a) => within(a).getByText(/@example.com/).textContent);
+      expect(emails).toEqual(["held@example.com", "soon@example.com", "late@example.com"]);
+      const underWay = screen.getByRole("heading", { level: 2, name: "Approved, not finished" }).closest("section")!;
+      expect(within(underWay).getAllByRole("article")).toHaveLength(1);
+      expect(within(underWay).getByText("now@example.com")).toBeVisible();
+      // After the approvals under way, before what is proposed.
+      const proposals = screen.getByRole("heading", { level: 2, name: "What I propose" });
+      expect(underWay.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(section.compareDocumentPosition(proposals) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it("shows ten, then the rest on Show all", async () => {
+      const rows = Array.from({ length: 12 }, (_, i) => {
+        const day = String(i + 1).padStart(2, "0");
+        return dated(`d${i}`, `p${i}@example.com`, `2026-12-${day}`, `2026-12-${day}T05:00:00Z`);
+      });
+      serve(homeDto({ actionsEnabled: true }), approvedRead(rows));
+      renderPanel();
+      const section = (await screen.findByRole("heading", { level: 2, name: "Scheduled" })).closest("section")!;
+      expect(within(section).getAllByRole("article")).toHaveLength(10);
+      await userEvent.click(within(section).getByRole("button", { name: "Show all 12" }));
+      expect(within(section).getAllByRole("article")).toHaveLength(12);
+    });
+
+    it("is there before Home can be read too, with no section when nothing is scheduled", async () => {
+      serve(new Response(null, { status: 500 }), (url) => {
+        if (url === HOME_APPROVED_READ) return jsonResponse(200, [dated("soon", "soon@example.com", "2026-12-01", "2026-12-01T05:00:00Z")]);
+        if (url === "/api/v1/agent/settings") return jsonResponse(200, { timeZone: "Europe/Berlin", namesInEmail: false, agentName: "Radar", actionsEnabled: true, canSuspend: false, suspensionsEnabled: false });
+        return new Response(null, { status: 404 });
+      });
+      renderPanel();
+      expect(await screen.findByRole("heading", { level: 2, name: "Scheduled" })).toBeVisible();
+      expect(screen.getByText("Scheduled · 1 Dec 2026")).toBeVisible();
+      expect(screen.queryByRole("heading", { name: "Approved, not finished" })).toBeNull();
+    });
+
+    it("moves a card approved for a date from what is proposed to Scheduled, saying so", async () => {
+      let approvedNow: ProposalDto[] = [];
+      serve(homeDto({ actionsEnabled: true }), (url, init) => {
+        if (url === HOME_APPROVED_READ) return jsonResponse(200, approvedNow);
+        if (url === "/api/v1/agent/schedule-options") return jsonResponse(200, OPTIONS);
+        if (url === "/api/v1/agent/proposals/p1/decision" && init?.method === "POST") {
+          approvedNow = [dated("p1", "alex@example.com", "2026-12-15", "2026-12-15T05:00:00Z")];
+          return jsonResponse(200, { proposal: approvedNow[0], grantUrl: null });
+        }
+        return new Response(null, { status: 404 });
+      });
+      renderPanel();
+      await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
+      const dialog = await screen.findByRole("dialog");
+      await userEvent.click(await within(dialog).findByRole("radio", { name: "On a date" }));
+      fireEvent.change(within(dialog).getByLabelText("Date"), { target: { value: "2026-12-15" } });
+      await userEvent.click(within(dialog).getByRole("button", { name: "Schedule release" }));
+      const section = (await screen.findByRole("heading", { level: 2, name: "Scheduled" })).closest("section")!;
+      expect(within(section).getByText("alex@example.com")).toBeVisible();
+      expect(screen.getByText("Scheduled. Radar releases this on Tuesday 15 December 2026 at 06:00 (Europe/Berlin). Nothing changes until then.")).toBeVisible();
+    });
+
+    it("approves all for one date, waits for no runner, and says how many and when", async () => {
+      let body: unknown = null;
+      serve(
+        homeDto({
+          actionsEnabled: true,
+          proposals: [proposalDto({ id: "a", primaryEmail: "a@example.com" }), proposalDto({ id: "b", primaryEmail: "b@example.com" })],
+          proposalCount: 2,
+          releaseCount: 2,
+          releaseMonthlyMinor: 2880,
+        }),
+        (url, init) => {
+          if (url === "/api/v1/agent/proposals?state=PROPOSED&size=200") return jsonResponse(200, [proposalDto({ id: "a" }), proposalDto({ id: "b" })]);
+          if (url === "/api/v1/agent/schedule-options") return jsonResponse(200, OPTIONS);
+          if (url === "/api/v1/agent/proposals/approve-all") {
+            body = JSON.parse(String(init?.body));
+            return jsonResponse(200, { approved: ["a"], refused: [{ id: "b", reason: "SCHEDULE_FULL" }], grantUrl: null });
+          }
+          return url === HOME_APPROVED_READ ? jsonResponse(200, []) : new Response(null, { status: 404 });
+        },
+      );
+      renderPanel();
+      await userEvent.click(await screen.findByRole("button", { name: "Approve all releases" }));
+      const dialog = await screen.findByRole("dialog", { name: "Approve all 2 releases?" });
+      await userEvent.click(await within(dialog).findByRole("radio", { name: "On a date" }));
+      fireEvent.change(within(dialog).getByLabelText("Date"), { target: { value: "2026-12-15" } });
+      await userEvent.click(within(dialog).getByRole("button", { name: "Schedule 2 releases" }));
+      expect(await screen.findByText("Scheduled 1 release for Tuesday 15 December 2026. Nothing changes until then. 1 not approved: the date is full.")).toBeVisible();
+      expect(body).toEqual({ ids: ["a", "b"], scheduledFor: "2026-12-15" });
+      expect(screen.queryByText(/Working through/)).toBeNull();
+      expect(calls("/api/v1/agent/proposals?state=APPROVED&size=200")).toHaveLength(0);
+      expect(calls("/api/v1/agent/actions")).toHaveLength(0);
+    });
+
+    it("says nothing was approved when the date is refused for the whole call", async () => {
+      serve(withTwo(), (url) => {
+        if (url === "/api/v1/agent/proposals?state=PROPOSED&size=200") return jsonResponse(200, [proposalDto({ id: "a" }), proposalDto({ id: "b" })]);
+        if (url === "/api/v1/agent/schedule-options") return jsonResponse(200, OPTIONS);
+        if (url === "/api/v1/agent/proposals/approve-all") return jsonResponse(400, { error: "DATE_OUT_OF_RANGE" });
+        return url === HOME_APPROVED_READ ? jsonResponse(200, []) : new Response(null, { status: 404 });
+      });
+      renderPanel();
+      await userEvent.click(await screen.findByRole("button", { name: "Approve all releases" }));
+      const dialog = await screen.findByRole("dialog");
+      await userEvent.click(await within(dialog).findByRole("radio", { name: "On a date" }));
+      fireEvent.change(within(dialog).getByLabelText("Date"), { target: { value: "2026-12-15" } });
+      await userEvent.click(within(dialog).getByRole("button", { name: "Schedule 2 releases" }));
+      expect(await screen.findByText("Nothing was approved. That date can't be chosen any more. Nothing was scheduled. Pick another date.")).toBeVisible();
+    });
+
+    function withTwo() {
+      return homeDto({
+        actionsEnabled: true,
+        proposals: [proposalDto({ id: "a", primaryEmail: "a@example.com" }), proposalDto({ id: "b", primaryEmail: "b@example.com" })],
+        proposalCount: 2,
+        releaseCount: 2,
+        releaseMonthlyMinor: 2880,
+      });
+    }
+
+    it("does not say waiting approvals run now after a grant when only scheduled ones wait", async () => {
+      serve(homeDto(), approvedRead([dated("soon", "soon@example.com", "2026-12-01", "2026-12-01T05:00:00Z")]));
+      renderPanel({ path: "/home?granted=1" });
+      expect(await screen.findByText("Permission granted.")).toBeVisible();
+      expect(screen.queryByText(/Waiting approvals are running now/)).toBeNull();
+    });
+  });
 });

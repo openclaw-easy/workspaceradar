@@ -8,18 +8,23 @@
  * - Without a renewal date, or with one in the past, it asks for the date instead of guessing.
  * - Its total is the savings envelope's own at-renewal figure. No number appears here that the
  *   reconciliation above does not already show.
- * - Rule 8: it ranks and exports. Nothing on it releases a licence.
+ * - Rule 8: it ranks and exports. Nothing on it releases a licence. Scheduled actions spec §5.5: a seat whose release is
+ *   scheduled says so, and "Schedule these releases for {renewal − 7}" only opens the approve-all dialog over the open releases
+ *   among these seats, with the week before renewal chosen; the admin confirms the list and the date there (ruling 619).
  * - Rule 3: a seat priced from the list price is marked estimated, and so is the total whenever
  *   any such seat feeds it -- through `ProvenanceFigure`, the treatment every money screen shares.
  */
-import { useEffect, useState } from "react";
-import { fetchJson } from "../api/client";
-import type { AtRiskGroupDto, Money, RenewalPlanDto, RenewalSeatDto } from "../api/types";
+import { useEffect, useRef, useState } from "react";
+import { fetchJson, scheduleOptions } from "../api/client";
+import type { AtRiskGroupDto, Currency, Money, ProposalDto, RenewalPlanDto, RenewalSeatDto } from "../api/types";
 import { useBilling } from "../hooks/useBilling";
 import { useHashScroll } from "../hooks/useHashScroll";
 import { formatLongDate, formatShortDate } from "../format/date";
 import { formatMoney } from "../format/money";
 import { isLocked } from "../lib/billing";
+import { realisableOn } from "../lib/agent";
+import { releaseScheduledFor, SCHEDULE_THESE_NOTE, scheduleTheseFor } from "../lib/scheduleCopy";
+import { useApproveAll } from "./ApproveAll";
 import { PaidButton } from "./PaidFeature";
 import ProvenanceFigure from "./ProvenanceFigure";
 import { listPriceNote } from "../lib/copy";
@@ -45,7 +50,14 @@ export interface RenewalPlanProps {
   jobId: string;
   /** Opens Settings, where the renewal date is declared. Optional, like `Reconciliation`'s. */
   onDeclarePlan?: () => void;
+  /** The domain's billing currency: the approve-all dialog's total counts the lines priced in it (never converted). */
+  currency?: Currency;
+  /** How often the approve-all flow asks whether the runner has finished, in ms. */
+  pollMs?: number;
 }
+
+/** Spec §5.5: what the schedule button needs, read only for a READY plan with seats; null until read, or when it is not offered. */
+type ScheduleOffer = { date: string; ids: string[] } | null;
 
 /** Shown under a list-price total. This screen is annual-only, and an annual tenant is priced at
  *  Google's annual-commitment rates, so the note says they match the plan rather than warning. */
@@ -56,21 +68,76 @@ const RENEWAL_PREVIEW_ROWS = 10;
 
 type Load = { kind: "loading" } | { kind: "ok"; value: RenewalPlanDto } | { kind: "error" };
 
-function RenewalPlan({ jobId, onDeclarePlan }: RenewalPlanProps) {
+function RenewalPlan({ jobId, onDeclarePlan, currency, pollMs = 2000 }: RenewalPlanProps) {
   const { billing } = useBilling();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [showAll, setShowAll] = useState(false);
+  // Read again after a scheduling: the rows say "Release scheduled for", and the button counts what is still open.
+  const [reread, setReread] = useState(0);
+  const [offer, setOffer] = useState<ScheduleOffer>(null);
+  const scheduleButton = useRef<HTMLButtonElement>(null);
+  const locked = isLocked(billing);
+  const approveAll = useApproveAll({
+    available: true,
+    currency: currency ?? (load.kind === "ok" ? load.value.atRenewalTotal?.currency : undefined) ?? "EUR",
+    planType: "ANNUAL_COMMITMENT",
+    locked,
+    pollMs,
+    onFinished: () => setReread((n) => n + 1),
+    renewalDate: load.kind === "ok" ? load.value.renewalDate : null,
+  });
 
   useEffect(() => {
     let cancelled = false;
     fetchJson<RenewalPlanDto>(`/api/v1/scans/${jobId}/renewal-plan`).then((result) => {
       if (cancelled) return;
-      setLoad(result.kind === "ok" && result.value ? { kind: "ok", value: result.value } : { kind: "error" });
+      setLoad((previous) => {
+        if (result.kind === "ok" && result.value) return { kind: "ok", value: result.value };
+        // A read again after a scheduling that fails keeps the plan on screen.
+        return reread > 0 && previous.kind === "ok" ? previous : { kind: "error" };
+      });
     });
     return () => {
       cancelled = true;
     };
-  }, [jobId]);
+    // `reread` is read inside on purpose: only a read again keeps the plan through a failure.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobId, reread]);
+
+  // Spec §5.5 (ruling 619): offered only when the week before renewal can be chosen today (the server's options say so) and at
+  // least one open release among these seats is realisable at renewal. Either read failing (actions off: 404) offers nothing.
+  const seatIds = load.kind === "ok" && load.value.state === "READY" ? load.value.seats.map((seat) => seat.seatId).join(",") : "";
+  useEffect(() => {
+    if (seatIds === "") return;
+    let cancelled = false;
+    const seats = new Set(seatIds.split(","));
+    Promise.all([scheduleOptions(), fetchJson<ProposalDto[]>("/api/v1/agent/proposals?state=PROPOSED&size=200")])
+      .then(([options, open]) => {
+        if (cancelled) return;
+        const date = options.kind === "ok" ? options.options.beforeRenewal : null;
+        const ids =
+          open.kind === "ok" && Array.isArray(open.value)
+            ? open.value
+                .filter(
+                  (p) =>
+                    p.state === "PROPOSED" &&
+                    p.kind === "RELEASE_LICENCE" &&
+                    p.undoOfActionId === null &&
+                    p.seatId !== null &&
+                    seats.has(p.seatId) &&
+                    realisableOn(p, "ANNUAL_COMMITMENT") === "AT_RENEWAL",
+                )
+                .map((p) => p.id)
+            : [];
+        setOffer(date && ids.length > 0 ? { date, ids } : null);
+      })
+      .catch(() => {
+        if (!cancelled) setOffer(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [seatIds, reread]);
   // Spec 2026-11-20 §2.4: before the early returns (Rules of Hooks); the anchor exists only on a READY plan.
   useHashScroll(["renewal-plan"], load.kind === "ok" && load.value.state === "READY");
 
@@ -185,6 +252,27 @@ function RenewalPlan({ jobId, onDeclarePlan }: RenewalPlanProps) {
               {showAll ? "Show the top 10" : `Show all ${plan.seats.length}`}
             </Button>
           )}
+          {offer && (
+            <Box sx={{ mt: 2 }}>
+              {locked ? (
+                <PaidButton label={scheduleTheseFor(offer.date)} variant="outlined" size="small" />
+              ) : (
+                <Button
+                  ref={scheduleButton}
+                  variant="outlined"
+                  size="small"
+                  disabled={approveAll.phase !== "idle"}
+                  onClick={() => void approveAll.openWith(offer.ids, scheduleButton.current, "beforeRenewal")}
+                >
+                  {scheduleTheseFor(offer.date)}
+                </Button>
+              )}
+              <Typography component="p" variant="caption" sx={{ display: "block", color: "text.secondary", mt: 0.5 }}>
+                {SCHEDULE_THESE_NOTE}
+              </Typography>
+            </Box>
+          )}
+          {approveAll.notices}
         </>
       )}
 
@@ -252,6 +340,11 @@ function SeatRow({ rank, seat }: { rank: number; seat: RenewalSeatDto }) {
       <TableCell component="th" scope="row" sx={{ overflowWrap: "anywhere", minWidth: 200 }}>
         {seat.primaryEmail}
         {seat.suspended && <Chip size="small" label="Suspended" variant="outlined" sx={{ ml: 1 }} />}
+        {seat.scheduledFor && (
+          <Typography component="span" variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+            {releaseScheduledFor(seat.scheduledFor)}
+          </Typography>
+        )}
       </TableCell>
       <TableCell>{seat.skuIds.join(", ")}</TableCell>
       <TableCell align="right">

@@ -16,9 +16,13 @@ type Notice = NonNullable<ReturnType<typeof grantNoticeOf>>;
 export function useGrantNotice(feature: GrantFeature = "DIRECTORY_WRITE"): Notice | null {
   const [params, setParams] = useSearchParams();
   const [notice, setNotice] = useState<Notice | null>(null);
-  const fromSettings = params.get(GRANT_MARK) === "SECURITY_READ";
+  const mark = params.get(GRANT_MARK);
+  const fromSettings = mark === "SECURITY_READ";
   const marked: GrantFeature = fromSettings ? "SECURITY_READ" : feature;
-  const fresh = grantNoticeOf(params.get("granted"), params.get("grant_error"), marked, fromSettings);
+  // Groups audit spec §5.3: Security has two read grants. The groups one comes back marked `?grant=GROUPS_READ`; only the groups
+  // section takes that notice, and the groups section takes no other.
+  const foreign = (mark === "GROUPS_READ") !== (feature === "GROUPS_READ");
+  const fresh = foreign ? null : grantNoticeOf(params.get("granted"), params.get("grant_error"), marked, fromSettings);
 
   // Keep what the address said once it has been taken out of it (derived while rendering, not in an effect).
   if (fresh !== null && notice?.text !== fresh.text) setNotice(fresh);

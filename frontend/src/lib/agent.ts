@@ -58,6 +58,9 @@ export const FINDING_ORDER: FindingKind[] = [
   "SETTING_MARKETPLACE_ANY_APP",
   "ADMIN_ROLE_VIA_GROUP",
   "DRIVE_FILES_PUBLIC",
+  "GROUP_OPEN_TO_INTERNET",
+  "GROUP_OUTSIDE_MEMBERS",
+  "GROUP_OWNED_BY_LEAVERS",
   "NEW_USER",
   "USER_GONE",
 ];
@@ -80,6 +83,12 @@ export const SETTINGS_FINDING_KINDS: readonly FindingKind[] = [
  * `FindingKind.DRIVE_KINDS`), and Settings offers it to mute only then.
  */
 export const DRIVE_FINDING_KINDS: readonly FindingKind[] = ["DRIVE_FILES_PUBLIC"];
+
+/**
+ * Groups audit spec §4, §5: the server sends these only with `GROUPS_AUDIT_ENABLED` on (backend `FindingKind.GROUPS_KINDS`), and
+ * Settings offers them to mute only then.
+ */
+export const GROUPS_FINDING_KINDS: readonly FindingKind[] = ["GROUP_OPEN_TO_INTERNET", "GROUP_OUTSIDE_MEMBERS", "GROUP_OWNED_BY_LEAVERS"];
 
 /** What the admin is told once the server took their answer. */
 export const DECIDED_TEXT: Record<ProposalDecision, string> = {
@@ -145,6 +154,10 @@ const FINDING_LABEL: Record<FindingKind, string> = {
   SETTING_MARKETPLACE_ANY_APP: "settings allowing any Marketplace app",
   ADMIN_ROLE_VIA_GROUP: "findings of admin roles held by groups",
   DRIVE_FILES_PUBLIC: CHIP_MANY,
+  // One finding for the domain, however many groups (spec §4): the chip counts findings, never groups.
+  GROUP_OPEN_TO_INTERNET: "findings of groups open to the internet",
+  GROUP_OUTSIDE_MEMBERS: "findings of groups with outside members",
+  GROUP_OWNED_BY_LEAVERS: "findings of groups owned only by leavers",
 };
 
 /** What a finding-count chip says after its count: "4 inactive seats". */
@@ -175,6 +188,9 @@ const FINDING_LABEL_ONE: Partial<Record<FindingKind, string>> = {
   // One finding for the domain, however many groups (ruling 567): never "1 group".
   ADMIN_ROLE_VIA_GROUP: "finding of admin roles held by groups",
   DRIVE_FILES_PUBLIC: CHIP_ONE,
+  GROUP_OPEN_TO_INTERNET: "finding of groups open to the internet",
+  GROUP_OUTSIDE_MEMBERS: "finding of groups with outside members",
+  GROUP_OWNED_BY_LEAVERS: "finding of groups owned only by leavers",
 };
 
 /** A finding-count chip: "4 inactive seats", "1 inactive seat". */
@@ -312,6 +328,10 @@ export function findingHref(kind: FindingKind): string | null {
       return "/security#admin-roles";
     case "DRIVE_FILES_PUBLIC":
       return DRIVE_HREF;
+    case "GROUP_OPEN_TO_INTERNET":
+    case "GROUP_OUTSIDE_MEMBERS":
+    case "GROUP_OWNED_BY_LEAVERS":
+      return "/security#groups";
     default:
       return null;
   }

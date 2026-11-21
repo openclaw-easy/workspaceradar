@@ -58,6 +58,7 @@ import {
   findingLabel,
   SETTINGS_FINDING_KINDS,
   DRIVE_FINDING_KINDS,
+  GROUPS_FINDING_KINDS,
   nextRunText,
   type OfferedRoutine,
   preferenceKindText,
@@ -88,6 +89,8 @@ export interface AgentSettingsProps {
   securityReadsEnabled?: boolean;
   /** Drive sharing spec §6.4, §7.2: `DRIVE_FILES_PUBLIC` is offered to mute only with the feature on. */
   driveSharingEnabled?: boolean;
+  /** Groups audit spec §5: the three groups kinds are offered to mute only with the feature on. */
+  groupsAuditEnabled?: boolean;
 }
 
 type Loaded = { settings: AgentSettingsDto; routines: RoutineDto[]; prefs: PreferenceDto[] };
@@ -123,7 +126,7 @@ const filterZones = createFilterOptions<string>({ stringify: (z) => `${z} ${z.re
 
 const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export default function AgentSettings({ adminEmail, planKey, securityReadsEnabled = false, driveSharingEnabled = false }: AgentSettingsProps) {
+export default function AgentSettings({ adminEmail, planKey, securityReadsEnabled = false, driveSharingEnabled = false, groupsAuditEnabled = false }: AgentSettingsProps) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const grantNotice = useGrantNotice();
@@ -183,6 +186,7 @@ export default function AgentSettings({ adminEmail, planKey, securityReadsEnable
         planKey={planKey}
         securityReadsEnabled={securityReadsEnabled}
         driveSharingEnabled={driveSharingEnabled}
+        groupsAuditEnabled={groupsAuditEnabled}
       />
     </>
   );
@@ -194,12 +198,14 @@ function Loaded({
   planKey,
   securityReadsEnabled,
   driveSharingEnabled,
+  groupsAuditEnabled,
 }: {
   initial: Loaded;
   adminEmail: string | null;
   planKey?: string;
   securityReadsEnabled: boolean;
   driveSharingEnabled: boolean;
+  groupsAuditEnabled: boolean;
 }) {
   const [routines, setRoutines] = useState(initial.routines);
   const [timeZone, setTimeZone] = useState(initial.settings.timeZone);
@@ -241,7 +247,7 @@ function Loaded({
       />
       <NamesInEmail initial={initial.settings.namesInEmail} />
       <TimeZone initial={timeZone} onSaved={(zone) => void zoneSaved(zone)} />
-      <Preferences initial={initial.prefs} securityReadsEnabled={securityReadsEnabled} driveSharingEnabled={driveSharingEnabled} />
+      <Preferences initial={initial.prefs} securityReadsEnabled={securityReadsEnabled} driveSharingEnabled={driveSharingEnabled} groupsAuditEnabled={groupsAuditEnabled} />
     </>
   );
 }
@@ -622,10 +628,12 @@ function Preferences({
   initial,
   securityReadsEnabled,
   driveSharingEnabled,
+  groupsAuditEnabled,
 }: {
   initial: PreferenceDto[];
   securityReadsEnabled: boolean;
   driveSharingEnabled: boolean;
+  groupsAuditEnabled: boolean;
 }) {
   const [prefs, setPrefs] = useState(initial);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -716,7 +724,7 @@ function Preferences({
           </Table>
         </TableContainer>
       )}
-      <AddRule securityReadsEnabled={securityReadsEnabled} driveSharingEnabled={driveSharingEnabled} onAdded={(p) => setPrefs((all) => [...all.filter((x) => x.id !== p.id), p])} />
+      <AddRule securityReadsEnabled={securityReadsEnabled} driveSharingEnabled={driveSharingEnabled} groupsAuditEnabled={groupsAuditEnabled} onAdded={(p) => setPrefs((all) => [...all.filter((x) => x.id !== p.id), p])} />
       <Snackbar
         open={notice !== null}
         autoHideDuration={8000}
@@ -746,13 +754,18 @@ function AddRule({
   onAdded,
   securityReadsEnabled,
   driveSharingEnabled,
+  groupsAuditEnabled,
 }: {
   onAdded: (p: PreferenceDto) => void;
   securityReadsEnabled: boolean;
   driveSharingEnabled: boolean;
+  groupsAuditEnabled: boolean;
 }) {
   const kinds = FINDING_ORDER.filter(
-    (k) => (securityReadsEnabled || !SETTINGS_FINDING_KINDS.includes(k)) && (driveSharingEnabled || !DRIVE_FINDING_KINDS.includes(k)),
+    (k) =>
+      (securityReadsEnabled || !SETTINGS_FINDING_KINDS.includes(k)) &&
+      (driveSharingEnabled || !DRIVE_FINDING_KINDS.includes(k)) &&
+      (groupsAuditEnabled || !GROUPS_FINDING_KINDS.includes(k)),
   );
   const [kind, setKind] = useState<PreferenceKind>("IGNORE_SEAT");
   const [value, setValue] = useState("");

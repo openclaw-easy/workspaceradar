@@ -20,6 +20,7 @@ import type {
 import { fetchJson, type FetchResult } from "../api/client";
 import { formatLongDate } from "../format/date";
 import { SECURITY_GRANT_PARTIAL, SECURITY_GRANT_PARTIAL_FROM_SETTINGS } from "./securityCopy";
+import { GROUPS_GRANT_PARTIAL } from "./groupsCopy";
 import { formatMoney } from "../format/money";
 import { DECIDED_TEXT, proposalStateText, SIGN_IN_AGAIN_TEXT } from "./agent";
 import { NOT_PAID_TEXT, PLAN_CHANGED_TEXT, SCHEDULE_MISSED_TEXT, scheduledHoldText, scheduledText } from "./scheduleCopy";
@@ -291,7 +292,7 @@ export function grantUrlFor(proposalId: string): string {
  * Settings audit spec §5 (ruling 509): which Google permission `/oauth2/grant` asks for. No `feature` is DIRECTORY_WRITE, so
  * its links keep the shape already sent in emails.
  */
-export type GrantFeature = "DIRECTORY_WRITE" | "SECURITY_READ";
+export type GrantFeature = "DIRECTORY_WRITE" | "SECURITY_READ" | "GROUPS_READ";
 
 /** `/oauth2/grant` for [feature], back to [returnPath]. Always built here, never taken from a server answer. */
 export function featureGrantUrl(feature: GrantFeature, returnPath: string): string {
@@ -301,6 +302,9 @@ export function featureGrantUrl(feature: GrantFeature, returnPath: string): stri
 
 /** Spec §4.1: Security's offer, and every "Allow" / "Grant again" in its settings section. */
 export const SECURITY_READ_GRANT_URL = featureGrantUrl("SECURITY_READ", "/security#settings-audit");
+
+/** Groups audit spec §5.3: Security's "Groups" offer, and its "Allow" again. Always the app's own address. */
+export const GROUPS_READ_GRANT_URL = featureGrantUrl("GROUPS_READ", "/security?grant=GROUPS_READ#groups");
 
 /**
  * The return trip's marker for a grant whose screen does not say which permission it asked for (Settings has both):
@@ -589,6 +593,7 @@ export function grantNoticeOf(
   if (error === "partial" && feature === "SECURITY_READ") {
     return { severity: "error", text: fromSettings ? SECURITY_GRANT_PARTIAL_FROM_SETTINGS : SECURITY_GRANT_PARTIAL };
   }
+  if (error === "partial" && feature === "GROUPS_READ") return { severity: "error", text: GROUPS_GRANT_PARTIAL };
   if (error !== null) return { severity: "error", text: GRANT_ERROR[error] ?? GRANT_FAILED };
   if (granted === "1") return { severity: "success", text: "Permission granted." };
   return null;

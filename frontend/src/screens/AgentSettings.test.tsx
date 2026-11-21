@@ -58,12 +58,12 @@ function serve(
 }
 
 function renderSettings(
-  opts: { locked?: boolean; refresh?: () => Promise<null>; path?: string; planKey?: string; securityReads?: boolean; driveSharing?: boolean } = {},
+  opts: { locked?: boolean; refresh?: () => Promise<null>; path?: string; planKey?: string; securityReads?: boolean; driveSharing?: boolean; groupsAudit?: boolean } = {},
 ) {
   return renderAt(
     opts.path ?? "/settings",
     <WithBilling billing={opts.locked ? billingDto() : null} refresh={opts.refresh}>
-      <AgentSettings adminEmail="admin@example.com" planKey={opts.planKey} securityReadsEnabled={opts.securityReads} driveSharingEnabled={opts.driveSharing} />
+      <AgentSettings adminEmail="admin@example.com" planKey={opts.planKey} securityReadsEnabled={opts.securityReads} driveSharingEnabled={opts.driveSharing} groupsAuditEnabled={opts.groupsAudit} />
     </WithBilling>,
   );
 }
@@ -620,6 +620,24 @@ describe("AgentSettings", () => {
       const off = within(within(form).getByLabelText("Kind of finding")).getAllByRole("option").map((o) => o.getAttribute("value"));
       expect(off).toContain("SETTING_DRIVE_PUBLIC_LINKS");
       expect(off).not.toContain("DRIVE_FILES_PUBLIC");
+    });
+
+    it("offers the three groups kinds to mute only with the groups audit on (groups audit spec §5)", async () => {
+      serve({});
+      const { unmount } = renderSettings({ groupsAudit: true });
+      const user = userEvent.setup();
+      let form = await screen.findByRole("form", { name: "Add a rule" });
+      await user.selectOptions(within(form).getByLabelText("Rule"), "IGNORE_KIND");
+      const on = within(within(form).getByLabelText("Kind of finding")).getAllByRole("option").map((o) => o.getAttribute("value"));
+      expect(on.filter((v) => v?.startsWith("GROUP_"))).toEqual(["GROUP_OPEN_TO_INTERNET", "GROUP_OUTSIDE_MEMBERS", "GROUP_OWNED_BY_LEAVERS"]);
+      expect(on).not.toContain("DRIVE_FILES_PUBLIC");
+      unmount();
+
+      renderSettings({ driveSharing: true, securityReads: true });
+      form = await screen.findByRole("form", { name: "Add a rule" });
+      await user.selectOptions(within(form).getByLabelText("Rule"), "IGNORE_KIND");
+      const off = within(within(form).getByLabelText("Kind of finding")).getAllByRole("option").map((o) => o.getAttribute("value"));
+      expect(off.filter((v) => v?.startsWith("GROUP_"))).toEqual([]);
     });
 
     it("says why a rule was not added", async () => {

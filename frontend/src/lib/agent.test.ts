@@ -9,6 +9,7 @@ import {
   FINDING_ORDER,
   SETTINGS_FINDING_KINDS,
   DRIVE_FINDING_KINDS,
+  GROUPS_FINDING_KINDS,
   findingHref,
   findingCountLabel,
   findingLabel,
@@ -59,6 +60,9 @@ const FINDING_KINDS: FindingKind[] = [
   "SUPER_ADMIN_NO_RECOVERY",
   "MAIL_DNS_GAP",
   "DRIVE_FILES_PUBLIC",
+  "GROUP_OPEN_TO_INTERNET",
+  "GROUP_OUTSIDE_MEMBERS",
+  "GROUP_OWNED_BY_LEAVERS",
 ];
 const CHANGE_KINDS: ChangeLineKind[] = [
   "BECAME_DORMANT",
@@ -416,5 +420,17 @@ describe("figureParts and leadSentence", () => {
     });
     expect(leadSentence("Releasing it saves 13.60 EUR a month.")).toEqual({ lead: "Releasing it saves 13.60 EUR a month.", rest: null });
     expect(leadSentence("Is it used? Nobody signed in.")).toEqual({ lead: "Is it used?", rest: "Nobody signed in." });
+  });
+});
+
+describe("groups audit kinds (spec 2026-11-21 groups audit §4, §5)", () => {
+  it("are a chip each, linked to Security's Groups section, counted as findings, never as groups", () => {
+    expect([...GROUPS_FINDING_KINDS]).toEqual(["GROUP_OPEN_TO_INTERNET", "GROUP_OUTSIDE_MEMBERS", "GROUP_OWNED_BY_LEAVERS"]);
+    for (const k of GROUPS_FINDING_KINDS) {
+      expect(FINDING_ORDER).toContain(k);
+      expect(findingHref(k)).toBe("/security#groups");
+      expect(findingCountLabel(k, 1)).toMatch(/^1 finding of groups /);
+      expect(findingCountLabel(k, 2)).toMatch(/^2 findings of groups /);
+    }
   });
 });

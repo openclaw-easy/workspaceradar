@@ -539,6 +539,7 @@ function App() {
                       securityReadsEnabled={state.session.securityReadsEnabled === true}
                       driveSharingEnabled={state.session.driveSharingEnabled === true}
                       tokenLogEnabled={state.session.tokenLogEnabled === true}
+                      groupsAuditEnabled={state.session.groupsAuditEnabled === true}
                     />
                   }
                 />

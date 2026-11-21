@@ -49,7 +49,8 @@ class DriveAggregatorTest {
             shared("f5", 9, "c@gmail.com", owner = "alice@x.test"),
         ))
         assertThat(listOf(r.publicFiles, r.linkFiles, r.publishedFiles, r.outsideFiles)).containsExactly(1, 2, 1, 2)
-        assertThat(r.outsideDomains).containsExactly("gmail.com", "partner.example")
+        assertThat(r.outsideFileDomains).containsExactly("gmail.com", "partner.example")
+        assertThat(r.memberDomains).isEmpty()
         assertThat(r.firstAt).isEqualTo(at(1))
         assertThat(r.lastAt).isEqualTo(at(9))
     }
@@ -66,6 +67,33 @@ class DriveAggregatorTest {
         assertThat(r.linkFiles).isEqualTo(4)
         assertThat(r.folders).isEqualTo(1)
         assertThat(r.viaFolder).isEqualTo(2)
+        assertThat(r.openViaFolder).isEqualTo(2)
+        assertThat(r.openFolders).isEqualTo(1)
+    }
+
+    @Test
+    fun `a row with outside files and outside members keeps their domains apart (Batch B review 10)`() {
+        val r = row(listOf(
+            e(DriveLogEvents.USER_ACCESS, "f1", 1, "new_value" to "can_view", "target_user" to "a@partner.example", owner = "alice@x.test", shared = true),
+            e(DriveLogEvents.MEMBERSHIP, null, 2, "membership_change_type" to "add_to_shared_drive", "added_role" to "reader",
+                "target_user" to "c@agency.example", owner = null),
+        ), kind = DriveOwnerKind.SHARED_DRIVE)
+        assertThat(r.outsideFiles).isEqualTo(1)
+        assertThat(r.outsideMembers).isEqualTo(1)
+        assertThat(r.outsideFileDomains).containsExactly("partner.example")
+        assertThat(r.memberDomains).containsExactly("agency.example")
+    }
+
+    @Test
+    fun `the open-only folder counts leave out files shared outside, through a folder or not (Batch B review 9)`() {
+        val r = row(listOf(
+            link("child1", 1, name = DriveLogEvents.VISIBILITY_HR),
+            e(DriveLogEvents.USER_ACCESS_HR, "child2", 1, "new_value" to "can_view", "target_user" to "a@partner.example"),
+            e(DriveLogEvents.USER_ACCESS, "folder2", 1, "new_value" to "can_view", "target_user" to "a@partner.example", docType = "folder"),
+            public("f3", 2),
+        ))
+        assertThat(listOf(r.viaFolder, r.folders)).describedAs("every kind").containsExactly(2, 1)
+        assertThat(listOf(r.openViaFolder, r.openFolders)).describedAs("open to anyone only").containsExactly(1, 0)
     }
 
     @Test
@@ -117,7 +145,8 @@ class DriveAggregatorTest {
         assertThat(byAlice.restrictedAgain).isEqualTo(1)
         val byBob = agg.rows.single { it.kind == DriveOwnerKind.SHARED_DRIVE && it.seatId == bob }
         assertThat(byBob.outsideMembers).isEqualTo(2)
-        assertThat(byBob.outsideDomains).containsExactly("agency.example")
+        assertThat(byBob.memberDomains).containsExactly("agency.example")
+        assertThat(byBob.outsideFileDomains).isEmpty()
         assertThat(byBob.linkFiles).describedAs("a narrowing alone makes no count").isZero()
         assertThat(agg.rows.single { it.kind == DriveOwnerKind.SHARED_DRIVE && it.seatId == null }.linkFiles).isEqualTo(1)
     }

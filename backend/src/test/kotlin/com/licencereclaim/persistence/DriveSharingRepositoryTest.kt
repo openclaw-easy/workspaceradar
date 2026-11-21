@@ -45,10 +45,10 @@ class DriveSharingRepositoryTest(
         news = news, boundaryKeys = keys, boundaryComplete = complete,
     )
 
-    private fun owner(kind: DriveOwnerKind, seat: UUID?, domains: List<String> = emptyList(), public: Int = 1) = DriveOwnerRow(
+    private fun owner(kind: DriveOwnerKind, seat: UUID?, domains: List<String> = emptyList(), public: Int = 1, members: List<String> = emptyList()) = DriveOwnerRow(
         kind, seat, publicFiles = public, linkFiles = 2, publishedFiles = 0, outsideFiles = 3, viaFolder = 1, folders = 1, restrictedAgain = 0,
-        outsideMembers = 0, outsideDomains = domains, moreDomains = 0, firstAt = end.minus(Duration.ofDays(5)), lastAt = end.minus(Duration.ofDays(1)),
-        openFiles = public + 1,
+        outsideMembers = 0, outsideFileDomains = domains, moreFileDomains = 0, memberDomains = members, moreMemberDomains = 0, firstAt = end.minus(Duration.ofDays(5)), lastAt = end.minus(Duration.ofDays(1)),
+        openFiles = public + 1, openViaFolder = 1, openFolders = 1,
     )
 
     private fun count(table: String, job: UUID) = jdbc.sql("select count(*) from $table where scan_job_id = ?").param(job).query(Int::class.java).single()
@@ -60,7 +60,7 @@ class DriveSharingRepositoryTest(
         val actor = seat(t, "actor")
         val j = jobs.create(t, 90).id
         val many = (1..13).map { "d$it.example" } + "D1.EXAMPLE"
-        repo.save(t, j, record(), listOf(owner(DriveOwnerKind.SEAT, a, many), owner(DriveOwnerKind.SHARED_DRIVE, actor), owner(DriveOwnerKind.SHARED_DRIVE, null), owner(DriveOwnerKind.UNMATCHED, null)))
+        repo.save(t, j, record(), listOf(owner(DriveOwnerKind.SEAT, a, many, members = (1..12).map { "m$it.example" }), owner(DriveOwnerKind.SHARED_DRIVE, actor), owner(DriveOwnerKind.SHARED_DRIVE, null), owner(DriveOwnerKind.UNMATCHED, null)))
 
         val scan = repo.scan(t, j)!!
         assertThat(scan).isEqualTo(record().copy(boundaryKeys = listOf("k1", "k2")))
@@ -69,9 +69,11 @@ class DriveSharingRepositoryTest(
             DriveOwnerKind.SEAT to a, DriveOwnerKind.SHARED_DRIVE to actor, DriveOwnerKind.SHARED_DRIVE to null, DriveOwnerKind.UNMATCHED to null,
         )
         val seatRow = rows.single { it.kind == DriveOwnerKind.SEAT }
-        assertThat(seatRow.outsideDomains).hasSize(10).isSorted().doesNotHaveDuplicates()
-        assertThat(seatRow.moreDomains).isEqualTo(3)
-        assertThat(seatRow.copy(outsideDomains = emptyList(), moreDomains = 0)).isEqualTo(owner(DriveOwnerKind.SEAT, a))
+        assertThat(seatRow.outsideFileDomains).hasSize(10).isSorted().doesNotHaveDuplicates()
+        assertThat(seatRow.moreFileDomains).isEqualTo(3)
+        assertThat(seatRow.memberDomains).describedAs("each list capped on its own").hasSize(10)
+        assertThat(seatRow.moreMemberDomains).isEqualTo(2)
+        assertThat(seatRow.copy(outsideFileDomains = emptyList(), moreFileDomains = 0, memberDomains = emptyList(), moreMemberDomains = 0)).isEqualTo(owner(DriveOwnerKind.SEAT, a))
 
         // A second save of the same job replaces both.
         repo.save(t, j, record(fetched = false, keys = emptyList()), emptyList())

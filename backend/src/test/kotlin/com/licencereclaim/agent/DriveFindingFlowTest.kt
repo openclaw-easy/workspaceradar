@@ -64,9 +64,13 @@ class DriveFindingFlowTest : DriveOnTestBase() {
         seedDrive(t, j2, fetched = false, read = emptySet(), reason = "REFUSED:HTTP_403:forbidden")
         hook.afterScan(t, jobs.find(t, j2)!!)
         assertThat(open(t)).hasSize(2)
+        // Batch B review 1: the kept-open review is dated by its changes and says this scan could not check again.
+        fun reviewOf(seat: UUID) = proposalRepo.open(t, Instant.now(), LocalDate.now()).single { it.subjectId == seat && ProposalKey.about(it.key) == FindingKind.DRIVE_FILES_PUBLIC }.explanation
+        assertThat(reviewOf(alice)).startsWith("Google's Drive log showed that from 5 November 2026 to 18 November 2026 this account")
+            .contains(ProposalText.DRIVE_NOT_SEEN_AGAIN).doesNotContain("last 30 days")
 
-        // The finding's names cut short: nothing open is resolved or touched (alice's stays as it was), and a seat newly seen is
-        // raised from what was read, with "at least".
+        // The finding's names cut short: nothing open is resolved, alice's is updated from what was read ("at least", ruling 724),
+        // the actor's, unseen, stays as it was, and a seat newly seen is raised with "at least".
         val j3 = scanAgain(t)
         val newcomer = ReclamationCalculator.seatIdFor(t, "bs-active-3")
         seedDrive(t, j3, partial = setOf(DriveLogEvents.VISIBILITY), coverage = allLogged, owners = listOf(
@@ -74,7 +78,10 @@ class DriveFindingFlowTest : DriveOnTestBase() {
         ))
         hook.afterScan(t, jobs.find(t, j3)!!)
         assertThat(open(t).map { it.subjectId }).containsExactlyInAnyOrder(alice, actor, newcomer)
-        assertThat(open(t).single { it.subjectId == alice }.details).containsEntry("open", 3).containsEntry("atLeast", false)
+        assertThat(open(t).single { it.subjectId == alice }.details).containsEntry("open", 1).containsEntry("atLeast", true)
+        assertThat(open(t).single { it.subjectId == actor }.details).containsEntry("open", 1).containsEntry("atLeast", false)
+        assertThat(reviewOf(alice)).contains("this account made at least 1 file public on the web.").doesNotContain(ProposalText.DRIVE_NOT_SEEN_AGAIN)
+        assertThat(reviewOf(actor)).contains(ProposalText.DRIVE_NOT_SEEN_AGAIN)
         assertThat(open(t).single { it.subjectId == newcomer }.details).containsEntry("atLeast", true)
         val open3 = proposalRepo.open(t, Instant.now(), LocalDate.now())
         assertThat(open3.single { it.subjectId == newcomer && ProposalKey.about(it.key) == FindingKind.DRIVE_FILES_PUBLIC }.explanation)
@@ -86,6 +93,14 @@ class DriveFindingFlowTest : DriveOnTestBase() {
         seedDrive(t, j4, coverage = allLogged + (FixtureDomain.SKU_STANDARD to SkuCoverage.SILENT))
         hook.afterScan(t, jobs.find(t, j4)!!)
         assertThat(open(t).map { it.subjectId }).containsExactlyInAnyOrder(alice, actor, newcomer)
+        assertThat(reviewOf(alice)).contains(ProposalText.DRIVE_NOT_SEEN_AGAIN)
+
+        // SILENT again, but this time the read saw newcomer's file still open: updated in place, not "not seen again" (ruling 724).
+        val j4b = scanAgain(t)
+        seedDrive(t, j4b, coverage = allLogged + (FixtureDomain.SKU_STANDARD to SkuCoverage.SILENT), owners = listOf(OwnerSeed(DriveOwnerKind.SEAT, newcomer, link = 2)))
+        hook.afterScan(t, jobs.find(t, j4b)!!)
+        assertThat(open(t).single { it.subjectId == newcomer }.details).containsEntry("open", 2).containsEntry("atLeast", false)
+        assertThat(reviewOf(newcomer)).contains("made 2 files shareable").doesNotContain(ProposalText.DRIVE_NOT_SEEN_AGAIN)
 
         // Read in full, every SKU LOGGED, nothing open: both resolve, and their reviews are withdrawn.
         val j5 = scanAgain(t)
@@ -94,6 +109,28 @@ class DriveFindingFlowTest : DriveOnTestBase() {
         assertThat(open(t)).isEmpty()
         assertThat(result.resolved).hasSizeGreaterThanOrEqualTo(3)
         assertThat(proposalRepo.open(t, Instant.now(), LocalDate.now()).filter { ProposalKey.about(it.key) == FindingKind.DRIVE_FILES_PUBLIC }).isEmpty()
+    }
+
+    @Autowired lateinit var context: org.springframework.context.ApplicationContext
+
+    @Test
+    fun `a Drive read that fails while the hook loads it is not read, never a failed hook (Batch B review 4)`() {
+        val (t, j) = runFixtureScan("drive-loader-fails")
+        seedDrive(t, j, coverage = allLogged, owners = listOf(OwnerSeed(DriveOwnerKind.SEAT, ReclamationCalculator.seatIdFor(t, "bs-active-0"), public = 1)))
+        val real = context.getBean(com.licencereclaim.persistence.DriveSharingRepository::class.java)
+        val failing = org.mockito.kotlin.mock<com.licencereclaim.persistence.DriveSharingRepository>()
+        org.mockito.kotlin.whenever(failing.scan(org.mockito.kotlin.any(), org.mockito.kotlin.any())).thenReturn(real.scan(t, j))
+        org.mockito.kotlin.whenever(failing.owners(org.mockito.kotlin.any(), org.mockito.kotlin.any())).thenThrow(IllegalStateException("owners blew up"))
+        val ctor = FindingInputsLoader::class.constructors.single()
+        val loader = ctor.call(*ctor.parameters.map { p ->
+            val type = (p.type.classifier as kotlin.reflect.KClass<*>).java
+            if (type == com.licencereclaim.persistence.DriveSharingRepository::class.java) failing else context.getBean(type)
+        }.toTypedArray())
+        val inputs = loader.load(tenants.find(t)!!, jobs.find(t, j)!!)
+        assertThat(inputs.drive).isNull()
+        assertThat(inputs.driveOwners).isEmpty()
+        assertThat(inputs.unavailableKinds).contains(FindingKind.DRIVE_FILES_PUBLIC)
+        assertThat(FindingProducers.drivePublic(inputs)).isEmpty()
     }
 
     @Test

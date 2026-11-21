@@ -58,6 +58,9 @@ object DriveSharingView {
 
     fun unchecked(scan: DriveSharingScanRecord?, skuNames: Map<String, String>): List<String> = names(scan, skuNames, SkuCoverage.UNREAD)
 
+    /** Spec §3.4: the SKUs nobody on whom used Drive in the window, so "none seen" is said with that reason (ruling 725). */
+    fun noSignal(scan: DriveSharingScanRecord?, skuNames: Map<String, String>): List<String> = names(scan, skuNames, SkuCoverage.NO_SIGNAL)
+
     private fun names(scan: DriveSharingScanRecord?, skuNames: Map<String, String>, state: SkuCoverage): List<String> =
         if (scan == null || !scan.fetched) emptyList() else scan.coverage.filterValues { it == state }.keys.map { skuNames[it] ?: it }.distinct().sorted()
 

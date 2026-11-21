@@ -203,11 +203,12 @@ class DriveSharingPrivacyTest : ApiTestBase() {
         assertThat(listOf(ownerRow.publicFiles, ownerRow.publishedFiles, ownerRow.linkFiles)).containsExactly(1, 1, 1)
         val sharerRow = rows.single { it.kind == DriveOwnerKind.SEAT && it.seatId == seat("bs-active-1") }
         assertThat(sharerRow.outsideFiles).isEqualTo(1)
-        assertThat(sharerRow.outsideDomains).containsExactly("gmail.com", "partner-outside.example")
+        assertThat(sharerRow.outsideFileDomains).containsExactly("gmail.com", "partner-outside.example")
         val driveRow = rows.single { it.kind == DriveOwnerKind.SHARED_DRIVE }
         assertThat(driveRow.seatId).isEqualTo(seat("bs-active-1"))
         assertThat(driveRow.outsideMembers).isEqualTo(1)
-        assertThat(driveRow.outsideDomains).containsExactly("agency-outside.example")
+        assertThat(driveRow.memberDomains).containsExactly("agency-outside.example")
+        assertThat(driveRow.outsideFileDomains).isEmpty()
 
         // A second read, through the stage alone, where the coverage probe runs on seats that used Drive.
         val second = jobs.create(tenant.id, FixtureDomain.THRESHOLD_DAYS)
@@ -267,6 +268,7 @@ class DriveSharingPrivacyTest : ApiTestBase() {
         responses += email.html
         listOf("@", "partner-outside", "agency-outside", "gmail", "other-company").forEach { leak ->
             assertThat(email.text.replace("a@app.test", "")).describedAs("the email names nobody and no outside domain").doesNotContain(leak)
+            assertThat(email.html.replace("a@app.test", "")).describedAs("nor does its HTML").doesNotContain(leak)
         }
         val candidates = com.licencereclaim.agent.FindingProducers.drivePublic(com.licencereclaim.agent.FindingInputs(
             currency = com.licencereclaim.money.Currency.EUR, verdicts = emptyList(), savingsLines = emptyList(), activePricedLines = emptyList(),

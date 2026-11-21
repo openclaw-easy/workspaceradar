@@ -433,23 +433,26 @@ object AskText {
         "The log shows sharing changes, not everything that is shared: a file shared before ${date(windowStart)} is not counted."
     const val DRIVE_SOURCE = "Security, Files shared outside your domain"
     const val DRIVE_SHARED_BY_NOBODY_NAMED = "Files in shared drives, changed by someone outside your domain or not named"
-    const val DRIVE_UNMATCHED = "Accounts Radar has no record of"
+    fun driveUnmatched(agent: String) = "Accounts $agent has no record of"
+    /** Spec §3.4, ruling 725: "none seen" with its reason, for SKUs nobody on whom used Drive in the window. */
+    fun driveNoSignal(skus: String) = "None seen for accounts on $skus: nobody on them used Drive in the last 30 days."
     fun driveSharedBy(actor: String) = "Files in shared drives, changed by $actor"
     /** Spec §5's words for one row's counts, each only above zero; [least] is "at least " on a PARTIAL read. */
     fun driveRow(
-        public: Int, published: Int, link: Int, outside: Int, domains: List<String>, more: Int, members: Int, restricted: Int, least: String,
+        public: Int, published: Int, link: Int, outside: Int, fileDomains: List<String>, moreFile: Int, members: Int,
+        memberDomains: List<String>, moreMember: Int, restricted: Int, least: String,
     ): String {
-        fun shownDomains(): String {
+        fun shown(domains: List<String>, more: Int): String {
             val named = domains.map { if (it in com.licencereclaim.drive.DriveSharingView.PERSONAL_DOMAINS) "$it (personal Google accounts)" else it }
             return named.joinToString(", ") + if (more > 0) " and $more more" else ""
         }
         val bits = listOfNotNull(
             public.takeIf { it > 0 }?.let { "$least$it public on the web" },
             published.takeIf { it > 0 }?.let { "$least$it published to the web" },
-            link.takeIf { it > 0 }?.let { "$least$it anyone with the link" },
-            outside.takeIf { it > 0 }?.let { "$least$it shared outside" + if (domains.isNotEmpty()) " with ${shownDomains()}" else "" },
+            link.takeIf { it > 0 }?.let { "$least$it shareable with anyone who has the link" },
+            outside.takeIf { it > 0 }?.let { "$least$it shared outside" + if (fileDomains.isNotEmpty()) " with ${shown(fileDomains, moreFile)}" else "" },
             members.takeIf { it > 0 }?.let { m ->
-                "added $least$m outside ${pl(m, "person", "people")} to shared drives" + if (outside == 0 && domains.isNotEmpty()) " (${shownDomains()})" else ""
+                "added $least$m outside ${pl(m, "person", "people")} to shared drives" + if (memberDomains.isNotEmpty()) " (${shown(memberDomains, moreMember)})" else ""
             },
             restricted.takeIf { it > 0 }?.let { "$it since restricted again" },
         )

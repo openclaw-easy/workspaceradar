@@ -137,17 +137,18 @@ class FindingInputsLoader(
             log.warn("Security reads could not be read for tenant {}: {}", tenant.id, e.javaClass.name)
             null
         }
-        // Drive sharing spec §6.1, §7.2: only with the gate on; optional to the hook as the security reads are (review fix 5).
-        val drive = try {
-            if (gates.driveSharing(tenant)) driveSharing.scan(tenant.id, job.id) else null
+        // Drive sharing spec §6.1, §7.2: only with the gate on; optional to the hook as the security reads are (review fix 5). Any
+        // failure reading it is "not read": no row, the kind unavailable, never a failed hook (Batch B review 4).
+        val (drive, driveOwners, driveUnknown) = try {
+            val scan = if (gates.driveSharing(tenant)) driveSharing.scan(tenant.id, job.id) else null
+            if (scan?.fetched == true) {
+                val owners = driveSharing.owners(tenant.id, job.id)
+                Triple(scan, owners, FindingProducers.driveUnknownSeats(emailToSeat.values.toSet() + currentSeatIds, scan.coverage, results.seatLicenceSkus(tenant.id, job.id), owners))
+            } else Triple(scan, emptyList(), emptySet())
         } catch (e: Exception) {
             log.warn("Drive sharing rows could not be read for tenant {}: {}", tenant.id, e.javaClass.name)
-            null
+            Triple(null, emptyList<com.licencereclaim.persistence.DriveOwnerRow>(), emptySet<java.util.UUID>())
         }
-        val driveOwners = if (drive?.fetched == true) driveSharing.owners(tenant.id, job.id) else emptyList()
-        val driveUnknown = if (drive?.fetched == true) {
-            FindingProducers.driveUnknownSeats(emailToSeat.values.toSet() + currentSeatIds, drive.coverage, results.seatLicenceSkus(tenant.id, job.id), driveOwners)
-        } else emptySet()
         return FindingInputs(
             currency = tenant.currency,
             adminGrantedOn = logDates.grantedOn,

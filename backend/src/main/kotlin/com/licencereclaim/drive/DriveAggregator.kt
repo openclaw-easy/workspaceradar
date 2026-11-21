@@ -77,7 +77,9 @@ object DriveAggregator {
         fun files(kind: DriveKind) = exposures.filter { it.classified.kind == kind }.map { fileOf(it.event) }.toSet()
         val fileExposures = exposures.filter { it.classified.kind != DriveKind.MEMBER_OUTSIDE }.groupBy { fileOf(it.event) }
         val openFiles = exposures.filter { it.classified.kind.openToAnyone }.map { fileOf(it.event) }.toSet()
-        val domains = exposures.mapNotNull { it.classified.outsideDomain }.distinct().sorted()
+        // Ruling 722: the folder counts over the files open to anyone, from those files' open-to-anyone events only.
+        val openExposures = exposures.filter { it.classified.kind.openToAnyone }.groupBy { fileOf(it.event) }
+        fun domains(kind: DriveKind) = exposures.filter { it.classified.kind == kind }.mapNotNull { it.classified.outsideDomain }.distinct().sorted()
         return DriveOwnerRow(
             kind = key.kind, seatId = key.seatId,
             publicFiles = files(DriveKind.PUBLIC).size,
@@ -88,11 +90,16 @@ object DriveAggregator {
             folders = fileExposures.count { (_, evs) -> evs.any { it.event.docType == FOLDER } },
             restrictedAgain = openFiles.count { it in restricted },
             outsideMembers = exposures.filter { it.classified.kind == DriveKind.MEMBER_OUTSIDE }.mapNotNull { it.classified.memberAddress }.toSet().size,
-            outsideDomains = domains,
-            moreDomains = 0,
+            // Ruling 726: the domains files were shared with, and the domains of outside members, never mixed.
+            outsideFileDomains = domains(DriveKind.OUTSIDE),
+            moreFileDomains = 0,
+            memberDomains = domains(DriveKind.MEMBER_OUTSIDE),
+            moreMemberDomains = 0,
             firstAt = exposures.minOf { it.event.at },
             lastAt = exposures.maxOf { it.event.at },
             openFiles = openFiles.count { it !in restricted },
+            openViaFolder = openExposures.count { (_, evs) -> evs.all { it.event.name in DriveLogEvents.HIERARCHY } },
+            openFolders = openExposures.count { (_, evs) -> evs.any { it.event.docType == FOLDER } },
         )
     }
 

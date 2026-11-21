@@ -36,9 +36,12 @@ create index drive_sharing_scan_tenant_idx on drive_sharing_scan (tenant_id);
 
 -- One row per owner with anything counted on the scan. SEAT: the file owner's seat. SHARED_DRIVE: shared drive items, keyed
 -- by the seat that changed the sharing, null when that was no seat. UNMATCHED: one row for own-domain owners no seat matches.
--- outside_domains: sorted, at most 10 (more_domains counts the rest), each at most 253 characters; never an outside address.
+-- outside_file_domains: the domains files were shared with (OUTSIDE); member_domains: the domains of outside people added to
+-- shared drives (MEMBER_OUTSIDE). Each sorted, at most 10 (more_*_domains counts the rest), each at most 253 characters;
+-- never an outside address.
 -- open_files: distinct files open to anyone (public, published or link) not seen restricted again: what DRIVE_FILES_PUBLIC
 -- tests (the per-kind columns count a file once per kind, so their sum less restricted_again can overcount).
+-- open_via_folder, open_folders: via_folder and folders over the files open to anyone only, for the review's folder clause.
 create table drive_sharing_owner (
     tenant_id        uuid        not null references tenant(id) on delete cascade,
     scan_job_id      uuid        not null,
@@ -53,8 +56,12 @@ create table drive_sharing_owner (
     restricted_again int         not null default 0,
     outside_members  int         not null default 0,
     open_files       int         not null default 0,
-    outside_domains  text[]      not null default '{}',
-    more_domains     int         not null default 0,
+    open_via_folder  int         not null default 0,
+    open_folders     int         not null default 0,
+    outside_file_domains text[]  not null default '{}',
+    more_file_domains    int     not null default 0,
+    member_domains       text[]  not null default '{}',
+    more_member_domains  int     not null default 0,
     first_at         timestamptz not null,
     last_at          timestamptz not null,
     constraint drive_sharing_owner_key unique nulls not distinct (tenant_id, scan_job_id, owner_kind, seat_id),
@@ -62,11 +69,13 @@ create table drive_sharing_owner (
     constraint drive_sharing_owner_seat_ck check ((owner_kind = 'SEAT') = (seat_id is not null) or owner_kind = 'SHARED_DRIVE'),
     constraint drive_sharing_owner_counts_ck check (
         public_files >= 0 and link_files >= 0 and published_files >= 0 and outside_files >= 0 and via_folder >= 0
-        and folders >= 0 and restricted_again >= 0 and outside_members >= 0 and more_domains >= 0 and open_files >= 0
+        and folders >= 0 and restricted_again >= 0 and outside_members >= 0 and more_file_domains >= 0 and more_member_domains >= 0 and open_files >= 0 and open_via_folder >= 0 and open_folders >= 0
     ),
-    constraint drive_sharing_owner_domains_ck check (cardinality(outside_domains) <= 10),
+    constraint drive_sharing_owner_domains_ck check (cardinality(outside_file_domains) <= 10 and cardinality(member_domains) <= 10),
     -- No element longer than 253 characters: a check cannot unnest, and no domain holds a '|'.
-    constraint drive_sharing_owner_domain_length_ck check (array_to_string(outside_domains, '|') !~ '[^|]{254}'),
+    constraint drive_sharing_owner_domain_length_ck check (
+        array_to_string(outside_file_domains, '|') !~ '[^|]{254}' and array_to_string(member_domains, '|') !~ '[^|]{254}'
+    ),
     constraint drive_sharing_owner_dates_ck check (first_at <= last_at),
     foreign key (tenant_id, scan_job_id) references scan_job (tenant_id, id) on delete cascade,
     foreign key (tenant_id, seat_id) references seat (tenant_id, id) on delete cascade

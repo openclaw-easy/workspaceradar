@@ -28,8 +28,8 @@ class AskDriveTest {
         if (fetched) emptySet() else DriveLogEvents.NAMES.toSet(), emptySet(), 3, 0, coverage, DriveNews.NONE, emptyList(), true,
     )
 
-    private fun row(kind: DriveOwnerKind, seat: UUID?, public: Int = 0, link: Int = 0, published: Int = 0, outside: Int = 0, members: Int = 0, domains: List<String> = emptyList()) =
-        DriveOwnerRow(kind, seat, public, link, published, outside, 0, 0, 0, members, domains, 0, start.plusSeconds(86_400), AskFixtures.STARTED, public + link + published)
+    private fun row(kind: DriveOwnerKind, seat: UUID?, public: Int = 0, link: Int = 0, published: Int = 0, outside: Int = 0, members: Int = 0, domains: List<String> = emptyList(), memberDomains: List<String> = emptyList()) =
+        DriveOwnerRow(kind, seat, public, link, published, outside, 0, 0, 0, members, domains, 0, memberDomains, 0, start.plusSeconds(86_400), AskFixtures.STARTED, public + link + published, 0, 0)
 
     private fun answer(scan: DriveSharingScanRecord?, rows: List<DriveOwnerRow> = emptyList(), proposals: OpenProposals? = null) =
         AskFixtures.honest(SecurityAnswers.driveSharedOutside(s, DriveInputs(scan, rows, emails, mapOf("std" to "Business Starter", "plus" to "Business Plus"), proposals)))
@@ -41,18 +41,33 @@ class AskDriveTest {
         val a = answer(scan(), listOf(
             row(DriveOwnerKind.SEAT, bob, outside = 2, domains = listOf("gmail.com", "partner.example")),
             row(DriveOwnerKind.SEAT, alice, public = 1, published = 1, link = 2),
-            row(DriveOwnerKind.SHARED_DRIVE, bob, members = 1, domains = listOf("agency.example")),
+            row(DriveOwnerKind.SHARED_DRIVE, bob, members = 1, memberDomains = listOf("agency.example")),
         ), OpenProposals(listOf(review), listOf(f)))
         assertThat(a.state).isEqualTo(AskState.ANSWERED)
         assertThat(a.sentence).isEqualTo("2 people made files public or shared them outside the domain in the last 30 days (Google's Drive log).")
         assertThat(a.items.map { it.label }).containsExactly("alice@example.test", "bob@example.test", "Files in shared drives, changed by bob@example.test")
-        assertThat(a.items[0].detail).isEqualTo("1 public on the web · 1 published to the web · 2 anyone with the link")
+        assertThat(a.items[0].detail).isEqualTo("1 public on the web · 1 published to the web · 2 shareable with anyone who has the link")
         assertThat(a.items[0].proposalId).isEqualTo(review.id)
         assertThat(a.items[1].detail).isEqualTo("2 shared outside with gmail.com (personal Google accounts), partner.example")
         assertThat(a.items[2].detail).isEqualTo("added 1 outside person to shared drives (agency.example)")
         assertThat(a.figures.single().value).isEqualTo(2)
         assertThat(a.next.single().href).isEqualTo("/security#drive-sharing")
         assertThat(a.notes).containsExactly("The log shows sharing changes, not everything that is shared: a file shared before 20 October 2026 is not counted.")
+    }
+
+    @Test
+    fun `a SKU nobody on whom used Drive is no reason for at least, and its none seen gives the reason (ruling 725)`() {
+        val a = answer(scan(coverage = mapOf("std" to SkuCoverage.LOGGED, "plus" to SkuCoverage.NO_SIGNAL)))
+        assertThat(a.state).isEqualTo(AskState.ANSWERED)
+        assertThat(a.notes).contains("None seen for accounts on Business Plus: nobody on them used Drive in the last 30 days.")
+        val other = AskFixtures.honest(SecurityAnswers.driveSharedOutside(s.copy(agent = "Scout"), DriveInputs(scan(), listOf(row(DriveOwnerKind.UNMATCHED, null, public = 1)), emails, emptyMap(), null)))
+        assertThat(other.items.single().label).isEqualTo("Accounts Scout has no record of")
+    }
+
+    @Test
+    fun `a row with outside files and outside members names each one's domains, never the members' as shared with (Batch B review 10)`() {
+        val a = answer(scan(), listOf(row(DriveOwnerKind.SHARED_DRIVE, bob, outside = 1, members = 2, domains = listOf("partner.example"), memberDomains = listOf("agency.example"))))
+        assertThat(a.items.single().detail).isEqualTo("1 shared outside with partner.example · added 2 outside people to shared drives (agency.example)")
     }
 
     @Test
@@ -68,7 +83,7 @@ class AskDriveTest {
         val cut = answer(scan(partial = setOf(DriveLogEvents.USER_ACCESS, DriveLogEvents.VISIBILITY_HR)), listOf(row(DriveOwnerKind.SEAT, alice, link = 2)))
         assertThat(cut.state).isEqualTo(AskState.PARTIAL)
         assertThat(cut.sentence).isEqualTo("At least 1 person made files public or shared them outside the domain in the last 30 days (Google's Drive log).")
-        assertThat(cut.items.single().detail).isEqualTo("at least 2 anyone with the link")
+        assertThat(cut.items.single().detail).isEqualTo("at least 2 shareable with anyone who has the link")
         assertThat(cut.notes.first()).isEqualTo(
             "Google's Drive log had more sharing events than Radar reads in one scan, or part of it could not be read (sharing with people outside " +
                 "your domain, changes through folders). The counts here are what Radar read: there may be more.",
@@ -81,6 +96,11 @@ class AskDriveTest {
                 "Files they own may have been shared without Radar seeing it.",
             "Accounts on Business Plus could not be checked on this scan: files they own may have been shared without Radar seeing it.",
         )
+        // Batch B review 2: a SKU not covered makes the count of people a lower bound too.
+        val uncovered = answer(scan(coverage = mapOf("std" to SkuCoverage.SILENT)), listOf(row(DriveOwnerKind.SEAT, alice, public = 1)))
+        assertThat(uncovered.state).isEqualTo(AskState.PARTIAL)
+        assertThat(uncovered.sentence).isEqualTo("At least 1 person made files public or shared them outside the domain in the last 30 days (Google's Drive log).")
+        assertThat(uncovered.items.single().detail).describedAs("the row read in full keeps its exact count").isEqualTo("1 public on the web")
         // A row that names nobody makes the count of people a lower bound (ruling 718).
         val nameless = answer(scan(), listOf(row(DriveOwnerKind.UNMATCHED, null, public = 1), row(DriveOwnerKind.SHARED_DRIVE, null, link = 1)))
         assertThat(nameless.state).isEqualTo(AskState.ANSWERED)

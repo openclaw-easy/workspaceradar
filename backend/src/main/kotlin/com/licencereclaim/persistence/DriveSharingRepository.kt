@@ -22,10 +22,13 @@ enum class SkuCoverage { LOGGED, SILENT, NO_SIGNAL, UNREAD }
 
 /**
  * Spec §4.4, one `drive_sharing_owner` row. [seatId]: the owner (SEAT), the seat that changed the sharing (SHARED_DRIVE, null
- * when that was no seat), null (UNMATCHED). [outsideDomains]: domains only, never an address; stored sorted, at most 10, the
- * rest counted in [moreDomains]. Counts are of files (once per kind per owner), [outsideMembers] of distinct outside people.
+ * when that was no seat), null (UNMATCHED). [outsideFileDomains]: the domains files were shared with (OUTSIDE);
+ * [memberDomains]: the domains of outside people added to shared drives (MEMBER_OUTSIDE), kept apart so a row never says files
+ * were shared with a member's domain (ruling 726). Domains only, never an address; each stored sorted, at most 10, the rest
+ * counted in [moreFileDomains] and [moreMemberDomains]. Counts are of files (once per kind per owner), [outsideMembers] of distinct outside people.
  * [openFiles]: distinct files open to anyone (PUBLIC, LINK or PUBLISHED) and not seen restricted again, each once whatever its
- * kinds: what `DRIVE_FILES_PUBLIC` tests (Batch A review 2, ruling 700).
+ * kinds: what `DRIVE_FILES_PUBLIC` tests (Batch A review 2, ruling 700). [openViaFolder], [openFolders]: [viaFolder] and
+ * [folders] over the files open to anyone only (restricted again or not, as the per-kind counts), for the review (ruling 722).
  */
 data class DriveOwnerRow(
     val kind: DriveOwnerKind,
@@ -38,11 +41,15 @@ data class DriveOwnerRow(
     val folders: Int,
     val restrictedAgain: Int,
     val outsideMembers: Int,
-    val outsideDomains: List<String>,
-    val moreDomains: Int,
+    val outsideFileDomains: List<String>,
+    val moreFileDomains: Int,
+    val memberDomains: List<String>,
+    val moreMemberDomains: Int,
     val firstAt: Instant,
     val lastAt: Instant,
     val openFiles: Int,
+    val openViaFolder: Int,
+    val openFolders: Int,
 )
 
 /**
@@ -103,7 +110,7 @@ class DriveSharingRepository(private val jdbc: JdbcClient, private val jdbcTempl
 
     /**
      * The scan row and its owner rows, replacing the job's earlier ones; only while the job is in flight, under its row lock.
-     * Domains are sorted, cut to 253 characters and capped at [MAX_DOMAINS] (the rest in `more_domains`); more than
+     * Each domain list is sorted, cut to 253 characters and capped at [MAX_DOMAINS] (the rest in its `more_*_domains`); more than
      * [MAX_BOUNDARY_KEYS] boundary keys are not kept, and the boundary is then incomplete (spec §2.5).
      */
     @Transactional
@@ -129,17 +136,21 @@ class DriveSharingRepository(private val jdbc: JdbcClient, private val jdbcTempl
         if (rows.isEmpty()) return
         jdbcTemplate.batchUpdate(
             """insert into drive_sharing_owner (tenant_id, scan_job_id, owner_kind, seat_id, public_files, link_files, published_files,
-                                                outside_files, via_folder, folders, restricted_again, outside_members, outside_domains,
-                                                more_domains, first_at, last_at, open_files)
-               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::text[], ?, ?, ?, ?)""",
+                                                outside_files, via_folder, folders, restricted_again, outside_members, outside_file_domains,
+                                                more_file_domains, member_domains, more_member_domains, first_at, last_at, open_files,
+                                                open_via_folder, open_folders)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::text[], ?, ?::text[], ?, ?, ?, ?, ?, ?)""",
             rows.map { r ->
                 val seat = if (r.kind == DriveOwnerKind.UNMATCHED) null else r.seatId
-                val domains = r.outsideDomains.map { it.trim().lowercase() }.filter { it.isNotEmpty() && it.length <= MAX_DOMAIN }.distinct().sorted()
-                val kept = domains.take(MAX_DOMAINS)
+                fun clean(list: List<String>) = list.map { it.trim().lowercase() }.filter { it.isNotEmpty() && it.length <= MAX_DOMAIN }.distinct().sorted()
+                val files = clean(r.outsideFileDomains)
+                val members = clean(r.memberDomains)
                 arrayOf<Any?>(
                     tenantId, jobId, r.kind.name, seat, r.publicFiles, r.linkFiles, r.publishedFiles, r.outsideFiles, r.viaFolder,
-                    r.folders, r.restrictedAgain, r.outsideMembers, kept.toTypedArray(), r.moreDomains + (domains.size - kept.size),
-                    Timestamp.from(minOf(r.firstAt, r.lastAt)), Timestamp.from(maxOf(r.firstAt, r.lastAt)), r.openFiles.coerceAtLeast(0),
+                    r.folders, r.restrictedAgain, r.outsideMembers,
+                    files.take(MAX_DOMAINS).toTypedArray(), r.moreFileDomains + (files.size - files.take(MAX_DOMAINS).size),
+                    members.take(MAX_DOMAINS).toTypedArray(), r.moreMemberDomains + (members.size - members.take(MAX_DOMAINS).size),
+                    Timestamp.from(minOf(r.firstAt, r.lastAt)), Timestamp.from(maxOf(r.firstAt, r.lastAt)), r.openFiles.coerceAtLeast(0), r.openViaFolder.coerceAtLeast(0), r.openFolders.coerceAtLeast(0),
                 )
             },
         )
@@ -153,15 +164,16 @@ class DriveSharingRepository(private val jdbc: JdbcClient, private val jdbcTempl
     fun owners(tenantId: UUID, jobId: UUID): List<DriveOwnerRow> =
         jdbc.sql(
             """select owner_kind, seat_id, public_files, link_files, published_files, outside_files, via_folder, folders, restricted_again,
-                      outside_members, outside_domains, more_domains, first_at, last_at, open_files
+                      outside_members, outside_file_domains, more_file_domains, member_domains, more_member_domains, first_at, last_at, open_files, open_via_folder, open_folders
                from drive_sharing_owner where tenant_id = ? and scan_job_id = ? order by owner_kind, seat_id nulls last""",
         ).params(tenantId, jobId).query { rs, _ ->
             DriveOwnerRow(
                 DriveOwnerKind.valueOf(rs.getString("owner_kind")), rs.getObject("seat_id", UUID::class.java),
                 rs.getInt("public_files"), rs.getInt("link_files"), rs.getInt("published_files"), rs.getInt("outside_files"),
                 rs.getInt("via_folder"), rs.getInt("folders"), rs.getInt("restricted_again"), rs.getInt("outside_members"),
-                texts(rs, "outside_domains").toList(), rs.getInt("more_domains"),
-                rs.getTimestamp("first_at").toInstant(), rs.getTimestamp("last_at").toInstant(), rs.getInt("open_files"),
+                texts(rs, "outside_file_domains").toList(), rs.getInt("more_file_domains"),
+                texts(rs, "member_domains").toList(), rs.getInt("more_member_domains"),
+                rs.getTimestamp("first_at").toInstant(), rs.getTimestamp("last_at").toInstant(), rs.getInt("open_files"), rs.getInt("open_via_folder"), rs.getInt("open_folders"),
             )
         }.list()
 

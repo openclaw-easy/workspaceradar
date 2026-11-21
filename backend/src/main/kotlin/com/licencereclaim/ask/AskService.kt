@@ -224,7 +224,7 @@ class AskService(
             AskQuestion.DRIVE_SHARED_OUTSIDE -> if (!gates.driveSharing(tenant)) SecurityAnswers.driveOff(s) else {
                 val scan = driveSharing.scan(t, j)
                 val rows = if (scan?.fetched == true) driveSharing.owners(t, j) else emptyList()
-                val uncovered = scan?.fetched == true && scan.coverage.values.any { it == com.licencereclaim.persistence.SkuCoverage.SILENT || it == com.licencereclaim.persistence.SkuCoverage.UNREAD }
+                val uncovered = scan?.fetched == true && scan.coverage.values.any { it != com.licencereclaim.persistence.SkuCoverage.LOGGED }
                 val named = rows.any { it.seatId != null }
                 SecurityAnswers.driveSharedOutside(
                     s,

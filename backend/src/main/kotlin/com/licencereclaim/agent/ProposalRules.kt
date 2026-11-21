@@ -268,7 +268,9 @@ object ProposalRules {
                 val address = c.seatEmails[seat] ?: return@mapNotNull null
                 ProposalCandidate(
                     ProposalKind.REVIEW, SubjectType.SEAT, seat, null, listOf(f.id), null, null, null, Realisable.NONE,
-                    ProposalText.drivePublic(d, address, d.sharedDrive, settingsOpen), CONSOLE_HOME, FindingKind.DRIVE_FILES_PUBLIC,
+                    // Batch B review 1 (ruling 723): a finding this scan did not see again says so.
+                    ProposalText.drivePublic(d, address, d.sharedDrive, settingsOpen, notSeenAgain = f.lastScanJobId != c.thisScanJobId),
+                    CONSOLE_HOME, FindingKind.DRIVE_FILES_PUBLIC,
                 )
             }
     }
@@ -719,12 +721,16 @@ object ProposalText {
         ))
     }
 
+    /** Ruling 723: said of an open finding whose owner this scan could not check again (its details are an earlier scan's). */
+    const val DRIVE_NOT_SEEN_AGAIN = "This scan could not check this account's files again, so Radar cannot say whether they are still open."
+
     /**
-     * Spec §6.2, verbatim but for rulings 706 and 707. [address] is the owner's (or, for shared drive items, the actor's): the
+     * Spec §6.2, verbatim but for rulings 706, 707 and 723. [address] is the owner's (or, for shared drive items, the actor's): the
      * admin filters the console's Drive log by it, where the file names are. Counts are files; [DriveFindingDetails.atLeast] puts
-     * "at least" before each.
+     * "at least" before each. The text is dated by the changes it counts, never "the last 30 days", since an open review is
+     * kept for weeks; [notSeenAgain] adds [DRIVE_NOT_SEEN_AGAIN].
      */
-    fun drivePublic(d: DriveFindingDetails, address: String, sharedDrive: Boolean, settingsOpen: Boolean): String {
+    fun drivePublic(d: DriveFindingDetails, address: String, sharedDrive: Boolean, settingsOpen: Boolean, notSeenAgain: Boolean = false): String {
         val least = if (d.atLeast) "at least " else ""
         fun files(n: Int) = if (n == 1) "file" else "files"
         // Ruling 706: the first bit carries the noun, whichever it is; the bits after it share it, as the spec's do.
@@ -743,8 +749,8 @@ object ProposalText {
             sharedDrive -> "this account, in shared drives,"
             else -> "this account"
         }
-        val total = d.public + d.published + d.link
-        val them = if (total == 1) "it" else "them"
+        // Batch B review 3: what can still be opened, and what to find, are the files still open (open_files).
+        val them = if (d.open == 1) "it" else "them"
         val restricted = d.restrictedAgain.takeIf { it > 0 }?.let { r -> " $r ${if (r == 1) "was" else "were"} restricted again since." } ?: ""
         val filter = when {
             sharedDrive && d.ownFiles -> "filter by owner, then by actor, $address"
@@ -752,10 +758,14 @@ object ProposalText {
             else -> "filter by owner $address"
         }
         val settings = if (settingsOpen) " Your Drive settings allow sharing with anyone who has the link in some organisational units (Security, Settings)." else ""
-        return "Google's Drive log shows that in the last 30 days $who $joined$folder. Anyone with the link, or anyone on the web for a public " +
-            "or published file, can open $them without signing in.$restricted Radar never sees file names and changes no sharing. To find $them, " +
+        val stale = if (notSeenAgain) " $DRIVE_NOT_SEEN_AGAIN" else ""
+        val first = d.firstOn.format(SavingsLabels.longDate)
+        val last = d.lastOn.format(SavingsLabels.longDate)
+        val span = if (d.firstOn == d.lastOn) "on $first" else "from $first to $last"
+        return "Google's Drive log showed that $span $who $joined$folder. Anyone with the link, or anyone on the web for a public " +
+            "or published file, can open $them without signing in.$restricted$stale Radar never sees file names and changes no sharing. To find $them, " +
             "open Reporting, then Audit and investigation, then Drive log events in the Admin console, and $filter from " +
-            "${d.firstOn.format(SavingsLabels.longDate)} to ${d.lastOn.format(SavingsLabels.longDate)}. If a file should not be open to anyone, " +
+            "$first to $last. If a file should not be open to anyone, " +
             "ask its owner to set its sharing to Restricted, or change it yourself from the log's results.$settings"
     }
 

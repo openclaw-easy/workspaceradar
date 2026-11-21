@@ -36,7 +36,7 @@ class DriveSharingControllerTest : DriveOnTestBase() {
         seedDrive(t, j, coverage = mapOf(FixtureDomain.SKU_STANDARD to SkuCoverage.LOGGED), owners = listOf(
             OwnerSeed(DriveOwnerKind.SEAT, bob, outside = 2, domains = listOf("gmail.com", "partner.example")),
             OwnerSeed(DriveOwnerKind.SEAT, alice, public = 1, link = 2, viaFolder = 1, folders = 1, firstAt = Instant.parse("2026-11-04T23:30:00Z")),
-            OwnerSeed(DriveOwnerKind.SHARED_DRIVE, bob, link = 1, members = 1, domains = listOf("agency.example")),
+            OwnerSeed(DriveOwnerKind.SHARED_DRIVE, bob, link = 1, members = 1, memberDomains = listOf("agency.example")),
             OwnerSeed(DriveOwnerKind.UNMATCHED, null, published = 1),
         ))
         // The hook raises the finding and its review from the rows; the row links it.
@@ -50,7 +50,9 @@ class DriveSharingControllerTest : DriveOnTestBase() {
         )
         assertThat(rows[0]["firstOn"].asText()).describedAs("23:30 UTC is the next day in Berlin").isEqualTo("2026-11-05")
         assertThat(rows[0]["reviewId"].isNull).isFalse()
-        assertThat(rows[3]["outsideDomains"].map { it.asText() }).containsExactly("gmail.com", "partner.example")
+        assertThat(rows[3]["outsideFileDomains"].map { it.asText() }).containsExactly("gmail.com", "partner.example")
+        assertThat(rows[1]["memberDomains"].map { it.asText() }).containsExactly("agency.example")
+        assertThat(rows[1]["outsideFileDomains"]).describedAs("a member's domain is never one files were shared with").isEmpty()
         assertThat(dto["partialKinds"]).isEmpty()
         assertThat(dto["refusedReason"].isNull).isTrue()
         assertThat(dto["settingsDriveOpen"].asBoolean()).isFalse()
@@ -75,7 +77,7 @@ class DriveSharingControllerTest : DriveOnTestBase() {
         val alice = ReclamationCalculator.seatIdFor(t, "bs-active-0")
         seedDrive(
             t, j, partial = setOf(DriveLogEvents.USER_ACCESS, DriveLogEvents.ACCESS_SCOPE_HR),
-            coverage = mapOf(FixtureDomain.SKU_STANDARD to SkuCoverage.SILENT, FixtureDomain.SKU_PLUS to SkuCoverage.UNREAD),
+            coverage = mapOf(FixtureDomain.SKU_STANDARD to SkuCoverage.SILENT, FixtureDomain.SKU_PLUS to SkuCoverage.UNREAD, FixtureDomain.SKU_FRONTLINE to SkuCoverage.NO_SIGNAL),
             owners = listOf(OwnerSeed(DriveOwnerKind.SEAT, alice, link = 1)),
         )
         val partial = get(t, j)
@@ -84,6 +86,7 @@ class DriveSharingControllerTest : DriveOnTestBase() {
         val names = results.skuNames(t, j)
         assertThat(partial["notCovered"].map { it.asText() }).containsExactly(names[FixtureDomain.SKU_STANDARD] ?: FixtureDomain.SKU_STANDARD)
         assertThat(partial["unreadCoverage"].map { it.asText() }).containsExactly(names[FixtureDomain.SKU_PLUS] ?: FixtureDomain.SKU_PLUS)
+        assertThat(partial["noSignal"].map { it.asText() }).containsExactly(names[FixtureDomain.SKU_FRONTLINE] ?: FixtureDomain.SKU_FRONTLINE)
         assertThat(partial["rows"]).hasSize(1)
 
         seedDrive(t, j, fetched = false, read = emptySet(), reason = "REFUSED:HTTP_403:forbidden")
@@ -115,11 +118,12 @@ class DriveSharingControllerTest : DriveOnTestBase() {
         mockMvc.get("/api/v1/scans/$j/drive-sharing") { signedIn(other.id) }.andExpect { status { isNotFound() } }
         mockMvc.get("/api/v1/scans/$j/drive-sharing").andExpect { status { isUnauthorized() } }
         assertThat(DriveSharingDto::class.memberProperties.map { it.name }).containsExactlyInAnyOrder(
-            "state", "windowStart", "rows", "partialKinds", "notCovered", "unreadCoverage", "refusedReason", "settingsDriveOpen",
+            "state", "windowStart", "rows", "partialKinds", "notCovered", "unreadCoverage", "noSignal", "refusedReason", "settingsDriveOpen",
         )
         assertThat(DriveOwnerDto::class.memberProperties.map { it.name }).containsExactlyInAnyOrder(
             "kind", "seatId", "email", "publicFiles", "publishedFiles", "linkFiles", "outsideFiles", "viaFolder", "folders", "restrictedAgain",
-            "outsideMembers", "outsideDomains", "moreDomains", "firstOn", "lastOn", "reviewId",
+            "outsideMembers", "outsideFileDomains", "moreFileDomains", "memberDomains", "moreMemberDomains", "openViaFolder", "openFolders",
+            "firstOn", "lastOn", "reviewId",
         )
     }
 }

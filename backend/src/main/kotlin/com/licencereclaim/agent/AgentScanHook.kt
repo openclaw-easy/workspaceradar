@@ -90,6 +90,9 @@ class AgentScanHook(
                         (f.kind == FindingKind.DRIVE_FILES_PUBLIC && f.subjectId in inputs.driveUnknownSeats) ||
                         (f.kind == FindingKind.ADDON_ON_IDLE_SEAT && f.details["productId"] in inputs.addOnUnreadProducts)
                 }
+                // Batch B review 5 (ruling 724): for the Drive kind, keeping open only stops a resolution. A seat this scan found
+                // open files for is updated from what it read, even on a read that cannot resolve.
+                .filterNot { it.kind == FindingKind.DRIVE_FILES_PUBLIC && it.key in candidates.map { c -> c.key } }
                 .map { it.key }.toSet()
 
             findings.wakeSnoozed(tenantId, today)

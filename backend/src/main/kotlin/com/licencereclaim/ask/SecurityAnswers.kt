@@ -89,6 +89,7 @@ object SecurityAnswers {
         val cut = state == com.licencereclaim.drive.DriveSharingState.PARTIAL
         val silent = com.licencereclaim.drive.DriveSharingView.notCovered(scan, i.skuNames)
         val unchecked = com.licencereclaim.drive.DriveSharingView.unchecked(scan, i.skuNames)
+        val noSignal = com.licencereclaim.drive.DriveSharingView.noSignal(scan, i.skuNames)
         val partial = cut || silent.isNotEmpty() || unchecked.isNotEmpty()
         val least = if (cut) "at least " else ""
         val rows = com.licencereclaim.drive.DriveSharingView.ordered(i.rows, i.emails)
@@ -96,7 +97,8 @@ object SecurityAnswers {
         val nameless = rows.count { it.seatId == null }
         val people = seats.size + nameless
         val sentence = when {
-            people > 0 -> AskText.driveSharers(people, atLeast = cut || nameless > 0)
+            // Batch B review 2: any PARTIAL, a SKU not covered included, is a lower bound.
+            people > 0 -> AskText.driveSharers(people, atLeast = partial || nameless > 0)
             partial -> AskText.driveNoneSeen(s.agent)
             else -> AskText.NO_DRIVE_SHARING
         }
@@ -105,19 +107,23 @@ object SecurityAnswers {
             if (cut) AskText.drivePartial(s.agent, com.licencereclaim.drive.DriveSharingView.partialKinds(scan)) else null,
             silent.takeIf { it.isNotEmpty() }?.let { AskText.driveNotCovered(skus(it), s.agent) },
             unchecked.takeIf { it.isNotEmpty() }?.let { AskText.driveUnchecked(skus(it), s.agent) },
+            noSignal.takeIf { it.isNotEmpty() }?.let { AskText.driveNoSignal(skus(it)) },
             AskText.driveHistory(scan.windowStart.atZone(s.zone).toLocalDate()),
         )
         val items = rows.map { r ->
             val email = r.seatId?.let(i.emails::get)
             val label = when (r.kind) {
-                com.licencereclaim.persistence.DriveOwnerKind.SEAT -> email ?: AskText.DRIVE_UNMATCHED
+                com.licencereclaim.persistence.DriveOwnerKind.SEAT -> email ?: AskText.driveUnmatched(s.agent)
                 com.licencereclaim.persistence.DriveOwnerKind.SHARED_DRIVE -> email?.let(AskText::driveSharedBy) ?: AskText.DRIVE_SHARED_BY_NOBODY_NAMED
-                com.licencereclaim.persistence.DriveOwnerKind.UNMATCHED -> AskText.DRIVE_UNMATCHED
+                com.licencereclaim.persistence.DriveOwnerKind.UNMATCHED -> AskText.driveUnmatched(s.agent)
             }
             val review = r.seatId?.let { i.proposals?.review(it, FindingKind.DRIVE_FILES_PUBLIC) }
             AskItem(
                 label,
-                AskText.driveRow(r.publicFiles, r.publishedFiles, r.linkFiles, r.outsideFiles, r.outsideDomains, r.moreDomains, r.outsideMembers, r.restrictedAgain, least),
+                AskText.driveRow(
+                    r.publicFiles, r.publishedFiles, r.linkFiles, r.outsideFiles, r.outsideFileDomains, r.moreFileDomains, r.outsideMembers,
+                    r.memberDomains, r.moreMemberDomains, r.restrictedAgain, least,
+                ),
                 r.seatId, proposalId = review?.id, proposalLabel = review?.let { AskText.REVIEW },
             )
         }

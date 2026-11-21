@@ -322,8 +322,11 @@ drive_sharing_owner                  -- one row per owner with anything counted
   public_files, link_files, published_files, outside_files, via_folder, folders, restricted_again, outside_members
                      int not null default 0, each check (>= 0)
   open_files         int not null default 0 check (>= 0)  -- distinct files open to anyone, not restricted again (ruling 700)
-  outside_domains    text[] not null default '{}' check (cardinality(outside_domains) <= 10)  -- sorted, each ≤ 253 chars
-  more_domains       int not null default 0 check (more_domains >= 0)
+  open_via_folder, open_folders  int not null default 0, each check (>= 0)  -- via_folder and folders over open files (ruling 722)
+  outside_file_domains text[] not null default '{}' check (cardinality(...) <= 10)  -- OUTSIDE: files shared with; sorted, each ≤ 253 chars
+  more_file_domains    int not null default 0 check (>= 0)
+  member_domains       text[] not null default '{}' check (cardinality(...) <= 10)  -- MEMBER_OUTSIDE: outside shared drive members' domains
+  more_member_domains  int not null default 0 check (>= 0)   -- (amended 2026-11-21, ruling 726: the two were one list)
   first_at, last_at  timestamptz not null    -- earliest and latest counted event
   unique nulls not distinct (tenant_id, scan_job_id, owner_kind, seat_id)
   check ((owner_kind = 'SEAT') = (seat_id is not null) or owner_kind = 'SHARED_DRIVE')
@@ -409,9 +412,14 @@ A `REVIEW`, `about = DRIVE_FILES_PUBLIC`, raised **once per finding** (`raisedRe
 `Realisable.NONE`, and the console link `CONSOLE_HOME` (new in `ProposalRules`, `https://admin.google.com/`) until live check 10 confirms the Drive
 log's path. There is no action: Radar never changes sharing. Verbatim:
 
-> Google's Drive log shows that in the last 30 days {this account | this account, in shared drives,} {bits}{ ({k} of them
-> through a folder)}. Anyone with the link, or anyone on the web for a public or published file, can open {it/them}
+> Google's Drive log showed that from {first} to {last} {this account | this account, in shared drives,} {bits}{ ({k} of
+> them through a folder)}. Anyone with the link, or anyone on the web for a public or published file, can open {it/them}
 > without signing in.
+
+(Amended 2026-11-21, ruling 723: dated by the changes, "on {day}" when first and last are one day, never "in the last 30
+days", since the review is kept for weeks; {it/them} follows `open_files`. When the scan did not see the finding again, add
+"This scan could not check this account's files again, so Radar cannot say whether they are still open." `{k}` is
+`open_via_folder`, ruling 722.)
 
 Bits are joined with ", " and " and ", each only when above zero: "made {n} {file/files} public on the web", "published
 {p} to the web", "made {l} shareable with anyone who has the link". With `atLeast`, "at least" goes before each number.

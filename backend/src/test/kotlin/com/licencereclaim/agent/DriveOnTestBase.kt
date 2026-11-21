@@ -18,7 +18,7 @@ abstract class DriveOnTestBase : AgentTestBase() {
     data class OwnerSeed(
         val kind: DriveOwnerKind, val seatId: UUID?, val public: Int = 0, val link: Int = 0, val published: Int = 0, val outside: Int = 0,
         val restricted: Int = 0, val open: Int = public + link + published - restricted, val members: Int = 0, val viaFolder: Int = 0,
-        val folders: Int = 0, val domains: List<String> = emptyList(), val moreDomains: Int = 0,
+        val folders: Int = 0, val domains: List<String> = emptyList(), val moreDomains: Int = 0, val memberDomains: List<String> = emptyList(), val openViaFolder: Int = 0, val openFolders: Int = 0,
         val firstAt: Instant = Instant.parse("2026-11-05T10:00:00Z"), val lastAt: Instant = Instant.parse("2026-11-18T10:00:00Z"),
     )
 
@@ -43,12 +43,12 @@ abstract class DriveOnTestBase : AgentTestBase() {
         owners.forEach { o ->
             jdbc.sql(
                 """insert into drive_sharing_owner (tenant_id, scan_job_id, owner_kind, seat_id, public_files, link_files, published_files,
-                                                    outside_files, via_folder, folders, restricted_again, outside_members, outside_domains,
-                                                    more_domains, first_at, last_at, open_files)
-                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::text[], ?, ?, ?, ?)""",
+                                                    outside_files, via_folder, folders, restricted_again, outside_members, outside_file_domains,
+                                                    more_file_domains, member_domains, first_at, last_at, open_files, open_via_folder, open_folders)
+                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::text[], ?, ?::text[], ?, ?, ?, ?, ?)""",
             ).params(
                 tenantId, job, o.kind.name, o.seatId, o.public, o.link, o.published, o.outside, o.viaFolder, o.folders, o.restricted, o.members,
-                o.domains.toTypedArray(), o.moreDomains, Timestamp.from(o.firstAt), Timestamp.from(o.lastAt), o.open,
+                o.domains.toTypedArray(), o.moreDomains, o.memberDomains.toTypedArray(), Timestamp.from(o.firstAt), Timestamp.from(o.lastAt), o.open, o.openViaFolder, o.openFolders,
             ).update()
         }
     }

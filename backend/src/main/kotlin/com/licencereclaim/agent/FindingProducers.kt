@@ -138,8 +138,8 @@ data class FindingInputs(
 /**
  * Drive sharing spec §6.1: what a `DRIVE_FILES_PUBLIC` finding records, counts and dates only (no file, no domain, no address).
  * [public], [published], [link]: files per kind (a file public and link-shared is in both); [open]: the distinct files still open
- * to anyone as far as Radar saw (`open_files`, ruling 700). [viaFolder] null when the seat's rows also count files shared outside,
- * whose folder count cannot be told apart from the open files' (ruling 705). [ownFiles]: the seat owns some of the open files;
+ * to anyone as far as Radar saw (`open_files`, ruling 700). [viaFolder], [folders]: of the files open to anyone (`open_via_folder`,
+ * `open_folders`, ruling 722); null only in details stored before they existed. [ownFiles]: the seat owns some of the open files;
  * [sharedDrive]: it changed the sharing of open shared drive items.
  */
 data class DriveFindingDetails(
@@ -354,15 +354,13 @@ object FindingProducers {
             val open = rows.sumOf { it.openFiles }
             if (open <= 0) return@mapNotNull null
             val exposed = rows.filter { it.openFiles > 0 }
-            // Ruling 705: a row's folder counts span every kind it counts; with outside files beside the open ones, not stated.
-            val folderKnown = rows.all { it.outsideFiles == 0 }
             val firstAt = rows.minOf { it.firstAt }
             val lastAt = rows.maxOf { it.lastAt }
             val d = DriveFindingDetails(
                 open = open,
                 public = rows.sumOf { it.publicFiles }, published = rows.sumOf { it.publishedFiles }, link = rows.sumOf { it.linkFiles },
                 restrictedAgain = rows.sumOf { it.restrictedAgain },
-                viaFolder = rows.sumOf { it.viaFolder }.takeIf { folderKnown }, folders = rows.sumOf { it.folders }.takeIf { folderKnown },
+                viaFolder = rows.sumOf { it.openViaFolder }, folders = rows.sumOf { it.openFolders },
                 firstAt = firstAt, lastAt = lastAt, firstOn = firstAt.atZone(i.zone).toLocalDate(), lastOn = lastAt.atZone(i.zone).toLocalDate(),
                 sharedDrive = exposed.any { it.kind == com.licencereclaim.persistence.DriveOwnerKind.SHARED_DRIVE },
                 ownFiles = exposed.any { it.kind == com.licencereclaim.persistence.DriveOwnerKind.SEAT },

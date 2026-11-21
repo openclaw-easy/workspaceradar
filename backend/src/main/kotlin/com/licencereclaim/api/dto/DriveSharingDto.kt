@@ -49,6 +49,9 @@ data class DriveOwnerDto(
     /** The domains of outside people added to shared drives (MEMBER_OUTSIDE), at most 10, and how many more. */
     val memberDomains: List<String>,
     val moreMemberDomains: Int,
+    /** Distinct files open to anyone (public, published or link) and not seen restricted again: what the finding tests (ruling 700),
+     *  and what turns Security's border red (ruling 738). */
+    val openFiles: Int,
     /** `viaFolder` and `folders` over the files open to anyone only (ruling 722). */
     val openViaFolder: Int,
     val openFolders: Int,

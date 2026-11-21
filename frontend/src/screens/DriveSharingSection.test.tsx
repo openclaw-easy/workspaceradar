@@ -12,8 +12,8 @@ const URL = "/api/v1/scans/job-1/drive-sharing";
 function owner(over: Partial<DriveOwnerDto> = {}): DriveOwnerDto {
   return {
     kind: "SEAT", seatId: "s1", email: "ann@example.com", publicFiles: 0, publishedFiles: 0, linkFiles: 0, outsideFiles: 0,
-    viaFolder: 0, folders: 0, restrictedAgain: 0, outsideMembers: 0, outsideDomains: [], moreDomains: 0,
-    firstOn: "2026-11-02", lastOn: "2026-11-18", reviewId: null, ...over,
+    viaFolder: 0, folders: 0, restrictedAgain: 0, outsideMembers: 0, outsideFileDomains: [], moreFileDomains: 0, memberDomains: [],
+    moreMemberDomains: 0, openFiles: 0, openViaFolder: 0, openFolders: 0, firstOn: "2026-11-02", lastOn: "2026-11-18", reviewId: null, ...over,
   };
 }
 
@@ -108,9 +108,9 @@ describe("DriveSharingSection", () => {
     route(() =>
       json(200, drive({
         rows: [
-          owner({ publicFiles: 3, publishedFiles: 1, linkFiles: 2, outsideFiles: 4, outsideDomains: ["acme.com", "gmail.com"], moreDomains: 2, reviewId: "p-1" }),
+          owner({ publicFiles: 3, publishedFiles: 1, linkFiles: 2, outsideFiles: 4, outsideFileDomains: ["acme.com", "gmail.com"], moreFileDomains: 2, reviewId: "p-1" }),
           owner({ kind: "SHARED_DRIVE", seatId: "s2", email: "bob@example.com", linkFiles: 1, firstOn: "2026-11-10", lastOn: "2026-11-10" }),
-          owner({ kind: "SHARED_DRIVE", seatId: null, email: null, outsideFiles: 1, outsideDomains: ["client.example"] }),
+          owner({ kind: "SHARED_DRIVE", seatId: null, email: null, outsideFiles: 1, outsideFileDomains: ["client.example"] }),
           owner({ kind: "UNMATCHED", seatId: null, email: null, publicFiles: 1 }),
         ],
       })),
@@ -149,8 +149,8 @@ describe("DriveSharingSection", () => {
         rows: [
           owner({ linkFiles: 3, viaFolder: 2, folders: 1, restrictedAgain: 1 }),
           owner({ seatId: "s2", email: "bob@example.com", linkFiles: 4, folders: 2 }),
-          owner({ kind: "SHARED_DRIVE", seatId: "s3", email: "cy@example.com", outsideMembers: 1, outsideDomains: ["partner.example"] }),
-          owner({ kind: "SHARED_DRIVE", seatId: "s4", email: "di@example.com", outsideMembers: 2, outsideFiles: 1, outsideDomains: ["partner.example"] }),
+          owner({ kind: "SHARED_DRIVE", seatId: "s3", email: "cy@example.com", outsideMembers: 1, memberDomains: ["partner.example"] }),
+          owner({ kind: "SHARED_DRIVE", seatId: "s4", email: "di@example.com", outsideMembers: 2, outsideFiles: 1, outsideFileDomains: ["client.example"] }),
           owner({ seatId: "s5", email: "ed@example.com", linkFiles: 1 }),
         ],
       })),
@@ -162,7 +162,7 @@ describe("DriveSharingSection", () => {
     expect(ann.getByText("1 since restricted again")).toBeVisible();
     expect(rowOf(/^bob@example\.com/).getByText("including 2 folders: what is inside them is shared too")).toBeVisible();
     expect(rowOf(/changed by cy@example\.com/).getByText("Added 1 outside person to shared drives (partner.example)")).toBeVisible();
-    // With outside files the domains are in their column already, and not tied to the members.
+    // Members with no domain list say no domains; the files' domains stay in their column.
     expect(rowOf(/changed by di@example\.com/).getByText("Added 2 outside people to shared drives")).toBeVisible();
     const ed = rowOf(/^ed@example\.com/);
     expect(ed.queryByText(/through a folder|since restricted again|^including|^Added/)).toBeNull();
@@ -281,11 +281,66 @@ describe("DriveSharingSection", () => {
 
   it("wraps long addresses and domains rather than widening the page at a phone's width", async () => {
     const long = `${"a".repeat(60)}.example`;
-    route(() => json(200, drive({ rows: [owner({ email: `someone@${long}`, outsideFiles: 1, outsideDomains: [long] })] })));
+    route(() => json(200, drive({ rows: [owner({ email: `someone@${long}`, outsideFiles: 1, outsideFileDomains: [long] })] })));
     await show();
     const row = rowOf(/^someone@/);
     expect(row.getByRole("rowheader")).toHaveStyle({ overflowWrap: "anywhere" });
     expect(row.getAllByRole("cell")[2]).toHaveStyle({ overflowWrap: "anywhere" });
+  });
+
+  it("a mixed row: the files' domains go with the files count, the members' domains only in the members' note (ruling 726)", async () => {
+    route(() =>
+      json(200, drive({
+        rows: [
+          owner({
+            kind: "SHARED_DRIVE", seatId: "s3", email: "cy@example.com", linkFiles: 1, openFiles: 1, outsideFiles: 2,
+            outsideFileDomains: ["client.example", "gmail.com"], moreFileDomains: 1, outsideMembers: 3, memberDomains: ["agency.example"], moreMemberDomains: 2,
+          }),
+        ],
+      })),
+    );
+    await show();
+    const row = rowOf(/changed by cy@example\.com/);
+    const outside = row.getAllByRole("cell")[2];
+    expect(outside).toHaveTextContent("2with client.example, gmail.com (personal Google accounts) and 1 more");
+    expect(outside).not.toHaveTextContent(/agency/);
+    const note = row.getByText(/^Added 3 outside people to shared drives/);
+    expect(note).toHaveTextContent("Added 3 outside people to shared drives (agency.example and 2 more)");
+    expect(note).not.toHaveTextContent(/client|gmail/);
+    // The phone-width caption carries the files' domains with the files count, and never a member's.
+    const caption = row.getByText(/^Public on the web:/);
+    expect(caption).toHaveTextContent("Shared outside: 2 with client.example, gmail.com (personal Google accounts) and 1 more");
+    expect(caption).not.toHaveTextContent(/agency/);
+  });
+
+  it("a members-only row shows no domain beside its files count, and names the members' domains in their note", async () => {
+    route(() =>
+      json(200, drive({ rows: [owner({ kind: "SHARED_DRIVE", seatId: "s3", email: "cy@example.com", outsideMembers: 1, memberDomains: ["agency.example"] })] })),
+    );
+    await show();
+    const row = rowOf(/changed by cy@example\.com/);
+    expect(row.getAllByRole("cell")[2]).toHaveTextContent(/^0$/);
+    expect(row.getByText("Added 1 outside person to shared drives (agency.example)")).toBeVisible();
+  });
+
+  it("turns the border red only while files open to anyone remain, not for files restricted again (ruling 738)", async () => {
+    const tone = () => screen.getByRole("region", { name: "Files shared outside your domain" }).getAttribute("data-tone");
+    // Made public, then link-shared, then restricted: two kinds counted, nothing open.
+    route(() => json(200, drive({ rows: [owner({ publicFiles: 1, linkFiles: 1, restrictedAgain: 1, openFiles: 0 })] })));
+    const closed = await show();
+    expect(tone()).toBe("warning");
+    closed.unmount();
+    route(() => json(200, drive({ rows: [owner({ outsideFiles: 1, outsideFileDomains: ["client.example"] }), owner({ seatId: "s2", email: "b@example.com", linkFiles: 2, restrictedAgain: 1, openFiles: 1 })] })));
+    const open = await show();
+    expect(tone()).toBe("error");
+    open.unmount();
+    route(() => json(200, drive()));
+    const none = await show();
+    expect(tone()).toBe("success");
+    none.unmount();
+    route(() => json(200, drive({ notCovered: ["Business Starter"] })));
+    await show();
+    expect(tone()).toBe("divider");
   });
 
   it("never shows anything the DTO does not carry: no file name or id field exists to show", async () => {

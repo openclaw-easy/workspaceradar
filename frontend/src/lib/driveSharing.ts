@@ -129,20 +129,28 @@ export function domainsText(domains: readonly string[], more: number): string {
 
 export const withDomains = (domains: readonly string[], more: number) => (domains.length > 0 ? `with ${domainsText(domains, more)}` : "");
 
-/** The notes under a row, each only above zero (spec §5). */
+/**
+ * The notes under a row, each only above zero (spec §5). The folder notes speak of every file the row counts, whatever its kind,
+ * so they use `viaFolder` and `folders` (ruling 722 keeps the open-only counts for the review). The members' note names the
+ * members' own domains, never the ones files were shared with (ruling 726).
+ */
 export function rowNotes(r: DriveOwnerDto, atLeast: boolean): string[] {
   const notes: string[] = [];
   if (r.viaFolder > 0) notes.push(`${r.viaFolder} of them through a folder`);
   if (r.folders > 0) notes.push(`including ${r.folders} ${plural(r.folders, "folder", "folders")}: what is inside ${plural(r.folders, "it", "them")} is shared too`);
   if (r.restrictedAgain > 0) notes.push(`${r.restrictedAgain} since restricted again`);
   if (r.outsideMembers > 0) {
-    // The row holds one list of outside domains. Beside outside files it is already shown in its column, and naming it here
-    // too would tie a client's domain to a membership it may not have.
-    const domains = r.outsideFiles === 0 && r.outsideDomains.length > 0 ? ` (${domainsText(r.outsideDomains, r.moreDomains)})` : "";
+    const domains = r.memberDomains.length > 0 ? ` (${domainsText(r.memberDomains, r.moreMemberDomains)})` : "";
     notes.push(`Added ${count(r.outsideMembers, atLeast)} outside ${plural(r.outsideMembers, "person", "people")} to shared drives${domains}`);
   }
   return notes;
 }
+
+/** "with {domains}" beside the files count: the domains files were shared with only (ruling 726). */
+export const fileDomainsText = (r: DriveOwnerDto) => (r.outsideFiles > 0 ? withDomains(r.outsideFileDomains, r.moreFileDomains) : "");
+
+/** Files still open to anyone (ruling 738): a file restricted again, or counted under two kinds, is not "open" twice or at all. */
+export const hasOpenFiles = (r: DriveOwnerDto) => r.openFiles > 0;
 
 /** "{first} – {last}" in the tenant's zone, one date when they are the same day. */
 export function whenText(r: Pick<DriveOwnerDto, "firstOn" | "lastOn">): string {

@@ -359,10 +359,11 @@ describe("Security", () => {
 
   describe("Drive sharing (spec 2026-11-21 §5, §7.2)", () => {
     const DRIVE = {
-      state: "READ", windowStart: "2026-10-22", partialKinds: [], notCovered: [], unreadCoverage: [], refusedReason: null, settingsDriveOpen: false,
+      state: "READ", windowStart: "2026-10-22", partialKinds: [], notCovered: [], unreadCoverage: [], noSignal: [], refusedReason: null, settingsDriveOpen: false,
       rows: [{
         kind: "SEAT", seatId: "s1", email: "person1@example.com", publicFiles: 1, publishedFiles: 0, linkFiles: 0, outsideFiles: 0, viaFolder: 0,
-        folders: 0, restrictedAgain: 0, outsideMembers: 0, outsideDomains: [], moreDomains: 0, firstOn: "2026-11-10", lastOn: "2026-11-12", reviewId: null,
+        folders: 0, restrictedAgain: 0, outsideMembers: 0, outsideFileDomains: [], moreFileDomains: 0, memberDomains: [], moreMemberDomains: 0,
+        openFiles: 1, openViaFolder: 0, openFolders: 0, firstOn: "2026-11-10", lastOn: "2026-11-12", reviewId: null,
       }],
     };
     const withForwarding = () =>

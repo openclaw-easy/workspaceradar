@@ -53,6 +53,8 @@ class DriveSharingControllerTest : DriveOnTestBase() {
         assertThat(rows[3]["outsideFileDomains"].map { it.asText() }).containsExactly("gmail.com", "partner.example")
         assertThat(rows[1]["memberDomains"].map { it.asText() }).containsExactly("agency.example")
         assertThat(rows[1]["outsideFileDomains"]).describedAs("a member's domain is never one files were shared with").isEmpty()
+        assertThat(rows.map { it["openFiles"].asInt() }).describedAs("the files still open to anyone, for the screen's tone (ruling 738)")
+            .containsExactly(3, 1, 1, 0)
         assertThat(dto["partialKinds"]).isEmpty()
         assertThat(dto["refusedReason"].isNull).isTrue()
         assertThat(dto["settingsDriveOpen"].asBoolean()).isFalse()
@@ -122,7 +124,7 @@ class DriveSharingControllerTest : DriveOnTestBase() {
         )
         assertThat(DriveOwnerDto::class.memberProperties.map { it.name }).containsExactlyInAnyOrder(
             "kind", "seatId", "email", "publicFiles", "publishedFiles", "linkFiles", "outsideFiles", "viaFolder", "folders", "restrictedAgain",
-            "outsideMembers", "outsideFileDomains", "moreFileDomains", "memberDomains", "moreMemberDomains", "openViaFolder", "openFolders",
+            "outsideMembers", "outsideFileDomains", "moreFileDomains", "memberDomains", "moreMemberDomains", "openFiles", "openViaFolder", "openFolders",
             "firstOn", "lastOn", "reviewId",
         )
     }

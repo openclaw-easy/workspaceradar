@@ -899,8 +899,17 @@ export interface DriveOwnerDto {
   folders: number;
   restrictedAgain: number;
   outsideMembers: number;
-  outsideDomains: string[];
-  moreDomains: number;
+  /** The domains files were shared with (OUTSIDE), at most 10, and how many more. Never a member's domain (ruling 726). */
+  outsideFileDomains: string[];
+  moreFileDomains: number;
+  /** The domains of outside people added to shared drives (MEMBER_OUTSIDE), at most 10, and how many more. */
+  memberDomains: string[];
+  moreMemberDomains: number;
+  /** Distinct files open to anyone and not seen restricted again: what the finding tests (ruling 700), and the red border (738). */
+  openFiles: number;
+  /** `viaFolder` and `folders` over the open files only (ruling 722); Security's notes speak of every file the row counts. */
+  openViaFolder: number;
+  openFolders: number;
   firstOn: string;
   lastOn: string;
   reviewId: string | null;

@@ -54,6 +54,8 @@ import {
   drivePartial,
   driveRefused,
   driveUnchecked,
+  fileDomainsText,
+  hasOpenFiles,
   NEW_TAB,
   OPEN_CONSOLE,
   ownerLabel,
@@ -63,7 +65,6 @@ import {
   SEE_REVIEW,
   TABLE_LABEL,
   whenText,
-  withDomains,
 } from "../lib/driveSharing";
 import { visuallyHidden } from "../styles/visuallyHidden";
 
@@ -84,8 +85,6 @@ function shaped(v: unknown): DriveSharingDto | null {
     settingsDriveOpen: d.settingsDriveOpen === true,
   };
 }
-
-const exposed = (r: DriveOwnerDto) => r.publicFiles + r.publishedFiles + r.linkFiles > 0;
 
 export default function DriveSharingSection({ jobId, scanStatus = null }: { jobId: string; scanStatus?: string | null }) {
   const [data, setData] = useState<DriveSharingDto | null>(null);
@@ -116,7 +115,7 @@ export default function DriveSharingSection({ jobId, scanStatus = null }: { jobI
   const rows = read ? data.rows : [];
   const tone = !read
     ? "divider"
-    : rows.some(exposed)
+    : rows.some(hasOpenFiles)
       ? "error"
       : rows.length > 0
         ? "warning"
@@ -130,6 +129,7 @@ export default function DriveSharingSection({ jobId, scanStatus = null }: { jobI
       component="section"
       id={DRIVE_SECTION_ID}
       aria-labelledby="drive-sharing-heading"
+      data-tone={tone}
       sx={(t) => ({
         p: { xs: 2, md: 2.5 },
         mb: 3,
@@ -290,8 +290,7 @@ function OwnerRow({ row, atLeast }: { row: DriveOwnerDto; atLeast: boolean }) {
   const label = ownerLabel(row);
   const notes = rowNotes(row, atLeast);
   const publicText = `${count(row.publicFiles, atLeast)}${row.publishedFiles > 0 ? ` ${publishedText(row.publishedFiles, atLeast)}` : ""}`;
-  // Members' domains, with no outside file, are said in the members' note instead (`rowNotes`).
-  const domains = row.outsideFiles > 0 ? withDomains(row.outsideDomains, row.moreDomains) : "";
+  const domains = fileDomainsText(row);
   return (
     <TableRow sx={{ verticalAlign: "top" }}>
       <TableCell component="th" scope="row" sx={{ ...WRAP, minWidth: { sm: 200 } }}>

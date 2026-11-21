@@ -74,7 +74,7 @@ class DriveSharingController(
                         kind = r.kind, seatId = r.seatId, email = r.seatId?.let(emails::get), publicFiles = r.publicFiles, publishedFiles = r.publishedFiles,
                         linkFiles = r.linkFiles, outsideFiles = r.outsideFiles, viaFolder = r.viaFolder, folders = r.folders, restrictedAgain = r.restrictedAgain,
                         outsideMembers = r.outsideMembers, outsideFileDomains = r.outsideFileDomains, moreFileDomains = r.moreFileDomains, memberDomains = r.memberDomains,
-                        moreMemberDomains = r.moreMemberDomains, openViaFolder = r.openViaFolder, openFolders = r.openFolders,
+                        moreMemberDomains = r.moreMemberDomains, openFiles = r.openFiles, openViaFolder = r.openViaFolder, openFolders = r.openFolders,
                         firstOn = r.firstAt.atZone(zone).toLocalDate(), lastOn = r.lastAt.atZone(zone).toLocalDate(),
                         reviewId = r.seatId?.let { reviews[ProposalKey.of(ProposalKind.REVIEW, it, null, FindingKind.DRIVE_FILES_PUBLIC)]?.id },
                     )

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdminLogDto } from "../api/types";
 import { act, render, screen, within } from "../test/render";
 import AdminLogSection from "./AdminLogSection";
-import { ADMIN_LOG_FOOTER, ADMIN_LOG_INTRO, ADMIN_LOG_INTRO_FULL, FILTER_EMPTY, LOAD_FAILED, ADMIN_LOG_NOT_READ, ADMIN_LOG_NOTHING, ADMIN_LOG_NOTHING_FULL, TRUNCATED } from "./AdminLogCopy";
+import { ADMIN_LOG_FOOTER, ADMIN_LOG_INTRO, ADMIN_LOG_INTRO_FULL, FILTER_EMPTY, LOAD_FAILED, ADMIN_LOG_NOT_READ, ADMIN_LOG_NOTHING, ADMIN_LOG_NOTHING_FULL, SINCE_SCAN_HEADING, SINCE_SCAN_PARTLY, sinceScanCaption, TRUNCATED } from "./AdminLogCopy";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -241,5 +241,40 @@ describe("AdminLogSection", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Loading admin changes");
     await act(async () => answer(jsonResponse(200, view({ full: true }))));
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("shows what the daily check found since this scan above the list, set apart, with its time and a partial note", async () => {
+    await show(
+      jsonResponse(
+        200,
+        view({
+          sinceScan: {
+            checkedAt: "2026-11-20T06:00:00Z", checkedOn: "2026-11-20", checkedTime: "07:00", unreadGroups: ["SETTINGS"],
+            days: [
+              {
+                date: "2026-11-20",
+                rows: [
+                  {
+                    at: "2026-11-20T05:40:00Z", time: "06:40", group: "ADMIN_ACCESS", eventNames: ["ASSIGN_ROLE"],
+                    sentence: "admin@x.test assigned an account Radar matches at the next scan an admin role", settings: [], automatic: false, evidenceUrl: null,
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      ),
+    );
+    const since = screen.getByRole("region", { name: SINCE_SCAN_HEADING });
+    expect(within(since).getByText(sinceScanCaption("20 November 2026", "07:00"))).toBeInTheDocument();
+    expect(within(since).getByText(SINCE_SCAN_PARTLY)).toBeInTheDocument();
+    expect(within(since).getByText("admin@x.test assigned an account Radar matches at the next scan an admin role")).toBeInTheDocument();
+    expect(within(since).queryByRole("link")).toBeNull();
+    expect(screen.getByText("admin@x.test turned off 2-step verification for erin@x.test")).toBeInTheDocument();
+  });
+
+  it("draws no daily-check block when the answer has none", async () => {
+    await show(jsonResponse(200, view()));
+    expect(screen.queryByRole("region", { name: SINCE_SCAN_HEADING })).toBeNull();
   });
 });

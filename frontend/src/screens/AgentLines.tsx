@@ -82,6 +82,12 @@ export function AgentLines({ home }: { home: HomeDto }) {
   }
   // Drive sharing spec §6.4: the briefing's Drive lead (counts only, as the email: no name, no domain), with the way to the
   // section; once, as above. The server sends it only with the feature on.
+  // Admin-log poll spec (2026-11-21) §4.2: what the daily check found since the scan, with the way to the rows. The server
+  // sends it only with the daily read on, and only until the next scan reads it all.
+  const daily = home.dailyCheckLine;
+  if (daily) {
+    changes.push({ key: "DAILY_CHECK", text: daily, href: null, after: { label: "See admin changes", href: "/security#admin-changes" } });
+  }
   const drive = home.driveLine;
   if (drive && !home.lead?.text.includes(drive)) {
     changes.push({ key: "DRIVE_SHARING", text: drive, href: null, after: { label: SEE_DRIVE, href: DRIVE_HREF } });

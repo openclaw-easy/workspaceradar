@@ -22,6 +22,8 @@ import {
   FLAGGED_SHOW_FULL_LABEL,
   flaggedRow,
 } from "../lib/hygieneCopy";
+import { formatLongDate } from "../format/date";
+import { SINCE_SCAN_HEADING, SINCE_SCAN_PARTLY, sinceScanCaption } from "./AdminLogCopy";
 
 export default function GoogleFlaggedSection({ jobId, scanStatus = null }: { jobId: string; scanStatus?: string | null }) {
   // As AdminLogSection: the parent keys it by the job, and the counter lets a failed six-month read be asked for again.
@@ -85,6 +87,31 @@ export default function GoogleFlaggedSection({ jobId, scanStatus = null }: { job
               <Alert severity="info" variant="outlined" sx={{ mb: 1.5 }}>
                 {FLAGGED_PARTLY}
               </Alert>
+            )}
+            {data.sinceScan && Array.isArray(data.sinceScan.rows) && (
+              <Box component="section" aria-labelledby="flagged-since-heading" sx={{ mb: 2, pl: 1.5, borderLeft: 3, borderColor: "info.main" }}>
+                <Typography id="flagged-since-heading" variant="h4" component="h3" sx={{ mb: 0.25 }}>
+                  {SINCE_SCAN_HEADING}
+                </Typography>
+                <Typography component="p" variant="caption" sx={{ display: "block", color: "text.secondary", mb: 1 }}>
+                  {sinceScanCaption(formatLongDate(data.sinceScan.checkedOn), data.sinceScan.checkedTime)}
+                </Typography>
+                {data.sinceScan.incomplete && (
+                  <Typography component="p" variant="body2" sx={{ mb: 1 }}>
+                    {SINCE_SCAN_PARTLY}
+                  </Typography>
+                )}
+                <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+                  {data.sinceScan.rows.map((r, i) => (
+                    <Typography key={`${r.at}|${r.eventName}|${i}`} component="li" variant="body2" sx={{ mb: 0.75, overflowWrap: "anywhere" }}>
+                      {flaggedRow(r.date, r.sentence)}
+                      <Box component="span" sx={{ display: "block", color: "text.secondary", typography: "caption" }}>
+                        {r.eventName}
+                      </Box>
+                    </Typography>
+                  ))}
+                </Box>
+              </Box>
             )}
             {data.rows.length === 0 && !data.incomplete && (
               <Typography component="p" variant="body2">

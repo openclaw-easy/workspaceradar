@@ -317,7 +317,7 @@ describe("nextRunText", () => {
 
 describe("routines in words", () => {
   it("offers and explains only the routines with content of their own, in the order Settings lists them", () => {
-    expect(ROUTINE_ORDER).toEqual(["WEEKLY_BRIEFING", "CHANGES", "RENEWAL_COUNTDOWN"]);
+    expect(ROUTINE_ORDER).toEqual(["WEEKLY_BRIEFING", "CHANGES", "RENEWAL_COUNTDOWN", "ADMIN_ALERT"]);
     for (const kind of ROUTINE_ORDER) {
       expect(routineLabel(kind)).toMatch(/^[A-Z]/);
       expect(routineWhat(kind)).toMatch(/\.$/);
@@ -326,6 +326,8 @@ describe("routines in words", () => {
     expect(isOfferedRoutine("WEEKLY_BRIEFING")).toBe(true);
     expect(isOfferedRoutine("RENEWAL_COUNTDOWN")).toBe(true);
     expect(routineWhat("RENEWAL_COUNTDOWN")).toContain("90, 30 and 16 days before your renewal");
+    expect(routineWhat("ADMIN_ALERT")).toContain("At most one email a day.");
+    expect(routineLabel("ADMIN_ALERT")).toBe("Same-day security alerts");
     expect(isOfferedRoutine("MONTHLY_SAVINGS_STATEMENT")).toBe(false);
     // Activity may still list a message of any kind by name.
     expect(routineLabel("MONTHLY_SAVINGS_STATEMENT")).toBe("Monthly savings statement");

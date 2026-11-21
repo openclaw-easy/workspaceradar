@@ -445,10 +445,10 @@ export function nextRunText(
 
 /**
  * The routines offered, in the order Settings lists them: the weekly one first. The server lists
- * only these (`AgentController.SUPPORTED_ROUTINES`); the monthly statement comes with content of
- * its own.
+ * only these (`AgentController.SUPPORTED_ROUTINES`, and the same-day alert while the daily
+ * admin-log read is on); the monthly statement comes with content of its own.
  */
-export const ROUTINE_ORDER = ["WEEKLY_BRIEFING", "CHANGES", "RENEWAL_COUNTDOWN"] as const satisfies readonly RoutineKind[];
+export const ROUTINE_ORDER = ["WEEKLY_BRIEFING", "CHANGES", "RENEWAL_COUNTDOWN", "ADMIN_ALERT"] as const satisfies readonly RoutineKind[];
 
 export type OfferedRoutine = (typeof ROUTINE_ORDER)[number];
 
@@ -462,6 +462,7 @@ const ROUTINE_LABEL: Record<RoutineKind, string> = {
   CHANGES: "Change emails",
   RENEWAL_COUNTDOWN: "Renewal countdown",
   MONTHLY_SAVINGS_STATEMENT: "Monthly savings statement",
+  ADMIN_ALERT: "Same-day security alerts",
 };
 
 /** What each offered routine sends, and when. */
@@ -471,6 +472,8 @@ const ROUTINE_WHAT: Record<OfferedRoutine, string> = {
     "After a weekly rescan that finds something new or sees something resolved; skipped when the weekly briefing is due within a day.",
   RENEWAL_COUNTDOWN:
     "90, 30 and 16 days before your renewal, at 07:00: the date, what you could save and the step that lowers the bill, above the usual briefing.",
+  ADMIN_ALERT:
+    "After the daily check at 07:00, when Google's logs show a new admin, 2-step verification turned off for an admin, an email monitor, a mailbox export, an app given domain-wide access, or an account Google disabled as hijacked or after a password leak. At most one email a day.",
 };
 
 export function routineLabel(kind: RoutineKind): string {
@@ -512,6 +515,12 @@ export function messageStatus(m: Pick<MessageDto, "sentAt" | "lastError">): {
   if (m.lastError === null) return { label: "Queued", tone: "default", detail: "Waiting to be sent." };
   if (m.lastError === "RENEWAL_DATE_PASSED") {
     return { label: "Not sent", tone: "default", detail: "The renewal date passed before it could go out, so it was dropped." };
+  }
+  if (m.lastError === "ALERT_TOO_OLD") {
+    return { label: "Not sent", tone: "default", detail: "It could not go out within a day, so it was dropped. The next briefing still counts these changes." };
+  }
+  if (m.lastError === "ADMIN_ALERTS_OFF") {
+    return { label: "Not sent", tone: "default", detail: "Same-day alerts were turned off in Radar before it went out." };
   }
   const detail =
     m.lastError === "RECIPIENT_CHANGED"

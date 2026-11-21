@@ -1,7 +1,8 @@
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GoogleFlaggedDto } from "../api/types";
-import { act, render, screen } from "../test/render";
+import { act, render, screen, within } from "../test/render";
+import { SINCE_SCAN_HEADING, SINCE_SCAN_PARTLY, sinceScanCaption } from "./AdminLogCopy";
 import GoogleFlaggedSection from "./GoogleFlaggedSection";
 
 function json(status: number, body: unknown): Response {
@@ -107,5 +108,24 @@ describe("GoogleFlaggedSection", () => {
     route(() => json(200, { state: "READY" }));
     await show();
     expect(screen.queryByRole("heading")).toBeNull();
+  });
+
+  it("shows Google's warnings the daily check found since this scan, in their own block", async () => {
+    route(() =>
+      json(
+        200,
+        flagged({
+          sinceScan: {
+            checkedAt: "2026-11-20T06:00:00Z", checkedOn: "2026-11-20", checkedTime: "07:00", incomplete: true,
+            rows: [{ at: "2026-11-20T05:00:00Z", date: "2026-11-20", eventName: "account_disabled_hijacked", sentence: "Google disabled carol@example.com as hijacked", seatId: "s3" }],
+          },
+        }),
+      ),
+    );
+    await show();
+    const since = screen.getByRole("region", { name: SINCE_SCAN_HEADING });
+    expect(within(since).getByText(/Google disabled carol@example.com as hijacked/)).toBeInTheDocument();
+    expect(within(since).getByText(SINCE_SCAN_PARTLY)).toBeInTheDocument();
+    expect(within(since).getByText(sinceScanCaption("20 November 2026", "07:00"))).toBeInTheDocument();
   });
 });

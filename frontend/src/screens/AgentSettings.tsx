@@ -287,7 +287,11 @@ function routineStatus(r: RoutineDto, timeZone: string): string {
   if (r.enabled) {
     const when =
       nextRunText(r, timeZone) ??
-      (r.kind === "CHANGES" ? "Sent after the next rescan that finds a change" : "Scheduled");
+      (r.kind === "CHANGES"
+        ? "Sent after the next rescan that finds a change"
+        : r.kind === "ADMIN_ALERT"
+          ? "Sent after a daily check that finds a high-risk change"
+          : "Scheduled");
     return `On. ${when}${r.recipient ? `, to ${r.recipient}` : ""}.`;
   }
   if (!r.available && r.unavailableReason !== "PAID_FEATURE") return routineUnavailableText(r.unavailableReason);

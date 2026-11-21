@@ -512,6 +512,24 @@ object StubDomain {
             label += ", admin signed in"
         }
 
+        /**
+         * Admin-log poll spec (2026-11-21), docs/E2E.md step 17: what lands in the logs between two scans, twenty minutes before
+         * [now]: a super admin made of `bob@`, 2-step verification turned off for `admin@` (a super admin), an email monitor on
+         * `alice@` to an outside domain, and Google disabling `carol@` as hijacked (all high-risk); `dave@` suspended (not). Each
+         * call adds a new set, keyed by its time, so a later day has its own.
+         */
+        fun dailyCheckEvents(now: Instant) {
+            val at = now.minus(20, java.time.temporal.ChronoUnit.MINUTES).truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+            val q = "p${at.epochSecond}"
+            adminEvents += StubAdminEvent("$q-bob", "ASSIGN_ROLE", ADMIN_EMAIL, "bob@$DOMAIN", at, listOf("ROLE_NAME" to "_SEED_ADMIN_ROLE", "ROLE_ASSIGNMENT_ID" to "91"))
+            adminEvents += StubAdminEvent("$q-2sv", "TURN_OFF_2_STEP_VERIFICATION", ADMIN_EMAIL, ADMIN_EMAIL, at.plusSeconds(60))
+            adminEvents += StubAdminEvent("$q-mon", "CREATE_EMAIL_MONITOR", ADMIN_EMAIL, "alice@$DOMAIN", at.plusSeconds(120),
+                listOf("EMAIL_MONITOR_DEST_EMAIL" to "watcher@audit.outside.example", "EMAIL_MONITOR_LEVEL_CHAT" to "FULL_MESSAGE"))
+            adminEvents += StubAdminEvent("$q-dave", "SUSPEND_USER", ADMIN_EMAIL, "dave@$DOMAIN", at.plusSeconds(180))
+            loginWarnings += StubLoginWarning("$q-carol", "account_disabled_hijacked", "carol@$DOMAIN", at.plusSeconds(240))
+            label += ", daily-check events at $at"
+        }
+
         fun secondSuperAdmin(now: Instant) {
             users = users.map { if (it.local == "carol") it.copy(superAdmin = true, adminRoles = 1) else it }
             // Live 2026-11-19: making a super admin logs ASSIGN_ROLE with _SEED_ADMIN_ROLE, not GRANT_ADMIN_PRIVILEGE.

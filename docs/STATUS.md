@@ -10,6 +10,18 @@ This file is the **current state**. What happened each day, and why, is in
 
 ## 0. Where it stands
 
+**2026-11-21: daily admin-log poll built on branch `admin-poll-2026-11`, not merged, behind `ADMIN_LOG_POLL_ENABLED` (off)**
+(research item #24; spec `docs/superpowers/specs/2026-11-21-admin-log-poll-design.md`, rulings 850 to 878 in
+`docs/decisions/2026-11-21-admin-log-poll-rulings.md`, FEATURES §25). Once a tenant-local day at 07:00, the same `admin` and `login`
+names a scan reads, over a short window, under the held audit scope: no new scope, no Google write. Security's "Since this scan"
+rows, Home's daily-check line, and an opt-in "Same-day security alerts" routine (default off, at most one email a day, counts only).
+The weekly briefing still counts every event once, on the next scan. Migration V50 (V49 is a parallel branch's). Not deployed.
+- **Before the flag goes on, the owner's:** merge after review, deploy with the flag off, then the spec §6 live checks (a short
+  `startTime` accepted; one day's read on the owner's tenant with Demo User given and removed an admin role; the alert in the inbox),
+  then `ADMIN_LOG_POLL_ENABLED=true` in the instance's `.env`.
+- **Rolling back past V50** once an alert routine was switched on: `infra/lightsail/rollback-admin-log-poll.sql` first, with the app
+  stopped (`RollbackAdminLogPollTest`). Turning the flag off is the first rollback and needs no SQL.
+
 **2026-11-21: scheduled approved actions (should-have item 14) built on branch `scheduled-actions-2026-11`, merged to master 2026-11-21 (deploy follows), not
 deployed** (spec `docs/superpowers/specs/2026-11-21-scheduled-actions-design.md`, plan `docs/superpowers/plans/2026-11-21-scheduled-actions.md`,
 rulings 600 to 652 in `docs/decisions/2026-11-21-scheduled-actions-rulings.md`, feature register §20 "Scheduled approvals" and §3).

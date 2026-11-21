@@ -753,7 +753,7 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
 
 20. **Phones and tablets (spec 2026-11-21 mobile devices).** Walk it on a fresh start (`scripts/e2e-server.sh stop`, `start`; the
    banner says "Mobile devices: on"), signed in at `/__e2e/login?next=/security#phones`; run the first scan. The sentences are the
-   ones in `frontend/src/lib/mobileDevices.ts` and `ProposalText.deviceOnLeaver` / `deviceCompromised` (rulings 1000 to 1037); a
+   ones in `frontend/src/lib/mobileDevices.ts` and `ProposalText.deviceOnLeaver` / `deviceCompromised` (rulings 1000 to 1040); a
    mismatch means read the code, not the doc. Days are counted back from the day the harness started. Walked on 2026-11-21 (ports
    8680/8689) with the results below.
    - **Before the grant.** The first scan's token has no device scope: `/__stub/log?contains=devices/mobile` has no entry, the app's

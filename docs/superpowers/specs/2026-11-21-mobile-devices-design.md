@@ -1,7 +1,7 @@
 # Phones and tablets: the mobile device inventory (2026-11-21)
 
 Research item #22 of `reports/Competitor feature gap analysis.md`, "Mobile device inventory". Design decisions are the
-owner's delegation to me; the bar is robustness and correctness. Branch `mobile-devices-2026-11`. Rulings 1000 to 1037
+owner's delegation to me; the bar is robustness and correctness. Branch `mobile-devices-2026-11`. Rulings 1000 to 1040
 (`docs/decisions/2026-11-21-mobile-devices-rulings.md`). Migration V53. E2E step 20. Nothing deploys without the owner, and
 the flag stays off until Google has verified the scope and the live checks in §10 are done.
 
@@ -105,8 +105,9 @@ stored on the row, from the roster the scan read, so the finding needs no later 
   WIPING or WIPED. Details: `devices`, `models`, `lastSyncOn`, `atLeast`.
 - **Unknown keeps open (ruling 1016):** a scan whose device read is not READ (no row, NOT_GRANTED, PARTIAL, REFUSED, FAILED), a
   READ that listed no device at all (mobile management off, ruling 1008), or one in which no device matched a seat (ruling 1029),
-  cannot resolve either kind: both are in `unavailableKinds`. Per seat, a device of UNKNOWN status (leaver kind) or UNKNOWN
-  status or compromised flag (compromised kind) keeps that seat's finding open (ruling 1030). A PARTIAL read still raises and
+  cannot resolve either kind: both are in `unavailableKinds`. Per seat, a device of UNKNOWN status keeps that seat's leaver finding open (ruling
+  1030); a device of UNKNOWN status or compromised flag keeps a compromised finding open only when it could be one the finding
+  counted, by model (ruling 1038). A PARTIAL read still raises and
   updates from what it read.
 - **Reviews (ruling 1015):** one SEAT REVIEW per open finding, raised once per finding, rewritten each scan, linking
   `https://admin.google.com/ac/devices/list?category=mobile` (ruling 1024). Text (`ProposalText.deviceOnLeaver`), leaver:

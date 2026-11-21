@@ -11,7 +11,7 @@ This file is the **current state**. What happened each day, and why, is in
 ## 0. Where it stands
 
 **2026-11-21: phones and tablets (research item #22) built on branch `mobile-devices-2026-11`, not merged, behind `MOBILE_DEVICES_ENABLED` (off)**
-(spec `docs/superpowers/specs/2026-11-21-mobile-devices-design.md`, rulings 1000 to 1037, FEATURES §27). One new optional read-only
+(spec `docs/superpowers/specs/2026-11-21-mobile-devices-design.md`, rulings 1000 to 1040, FEATURES §27). One new optional read-only
 scope (`admin.directory.device.mobile.readonly`, asked from Security), migration V53, e2e step 20. Before the flag goes on: the scope on
 the consent screen and in Google's review (spec §10, the "Google submission" section), the live checks there, then
 `MOBILE_DEVICES_PREVIEW_CUSTOMER_IDS` for the owner's domain first. Walked on the local harness (`docs/E2E.md` step 20, flag on and off,

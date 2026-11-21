@@ -566,7 +566,7 @@ Google's hijacked, password-leak and government-attack warnings. Migration V50; 
 ### 27. Phones and tablets — built 2026-11-21 on `mobile-devices-2026-11`, not merged, off
 
 Behind `MOBILE_DEVICES_ENABLED` (default off) and `MOBILE_DEVICES_PREVIEW_CUSTOMER_IDS` ([spec](superpowers/specs/2026-11-21-mobile-devices-design.md),
-rulings 1000 to 1037 in `docs/decisions/2026-11-21-mobile-devices-rulings.md`; research item #22). **One new optional read-only scope,**
+rulings 1000 to 1040 in `docs/decisions/2026-11-21-mobile-devices-rulings.md`; research item #22). **One new optional read-only scope,**
 `admin.directory.device.mobile.readonly`, asked from Security ("Allow Radar to read phones and tablets", `GrantFeature.DEVICES_READ`),
 never at connect; not yet on the consent screen nor verified (the owner's step). Each scan reads Directory `mobiledevices.list` once
 (`projection=FULL` with a nine-field mask, 100 a page, 30 pages, 60 s): no IMEI, serial, MAC, operator, other accounts or apps are

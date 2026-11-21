@@ -48,6 +48,8 @@ class FindingInputsLoader(
     private val securityReads: com.licencereclaim.persistence.SecurityReadRepository,
     private val gates: com.licencereclaim.config.FeatureGates,
     private val driveSharing: com.licencereclaim.persistence.DriveSharingRepository,
+    /** Mobile devices spec §5; null: not wired (a test), no device finding. */
+    private val mobileDevices: com.licencereclaim.persistence.MobileDeviceRepository? = null,
 ) {
     fun load(tenant: Tenant, job: ScanJob): FindingInputs {
         val verdicts = results.verdicts(tenant.id, job.id)
@@ -149,6 +151,14 @@ class FindingInputsLoader(
             log.warn("Drive sharing rows could not be read for tenant {}: {}", tenant.id, e.javaClass.name)
             Triple(null, emptyList<com.licencereclaim.persistence.DriveOwnerRow>(), emptySet<java.util.UUID>())
         }
+        // Mobile devices spec §5: only with the gate on; optional to the hook as the Drive read is. A failure reading it is "not read".
+        val (deviceScan, deviceRows) = try {
+            val scan = if (mobileDevices != null && gates.mobileDevices(tenant)) mobileDevices.scan(tenant.id, job.id) else null
+            scan to (if (scan?.shown == true) mobileDevices!!.devices(tenant.id, job.id) else emptyList())
+        } catch (e: Exception) {
+            log.warn("Mobile device rows could not be read for tenant {}: {}", tenant.id, e.javaClass.name)
+            null to emptyList()
+        }
         return FindingInputs(
             currency = tenant.currency,
             adminGrantedOn = logDates.grantedOn,
@@ -174,7 +184,8 @@ class FindingInputsLoader(
             previousForwardingSeatIds = previousForwardingSeatIds,
             unavailableKinds = unavailableKinds(hygieneFetched, forwardingFetched, aiScan, edition?.second, results.usageEvidenceComplete(tenant.id, job.id), FindingProducers.superAdminFlagUnknown(hygieneSeats), addOnFetched = addOnScan?.fetched == true,
                 strengthRead = strengthRead, adminAccountFetched = adminAccountFetched, mailDnsUnavailable = FindingProducers.mailDnsUnavailable(dns)) +
-                settingsUnavailable(security) + (if (FindingProducers.driveUnavailable(drive)) FindingKind.DRIVE_KINDS else emptySet()),
+                settingsUnavailable(security) + (if (FindingProducers.driveUnavailable(drive)) FindingKind.DRIVE_KINDS else emptySet()) +
+                (if (FindingProducers.devicesUnavailable(deviceScan)) FindingKind.DEVICE_KINDS else emptySet()),
             archivedSeatIds = archivedSeatIds,
             seenBeforePreviousScan = previous?.startedAt?.let { seats.firstSeenBefore(tenant.id, it) }.orEmpty(),
             scannedAt = job.startedAt,
@@ -196,6 +207,8 @@ class FindingInputsLoader(
             drive = drive,
             driveOwners = driveOwners,
             driveUnknownSeats = driveUnknown,
+            devices = deviceScan,
+            deviceRows = deviceRows,
         )
     }
 

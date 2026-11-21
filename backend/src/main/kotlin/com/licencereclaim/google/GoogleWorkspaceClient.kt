@@ -127,4 +127,11 @@ interface GoogleWorkspaceClient {
      * [budget]. Optional: the default answers UNREAD `NOT_SUPPORTED` and never throws.
      */
     fun getTokenLogEvents(start: Instant, budget: Duration): TokenLogListing = TokenLogListing.unavailable(TokenLogRead.NOT_SUPPORTED)
+
+    /**
+     * Mobile devices spec (2026-11-21) §2: the domain's phones and tablets from Directory `mobiledevices.list`, read-only, masked to
+     * [MobileDeviceRead.FIELDS], inside [budget]. Optional: never throws for Google's answers; the default answers UNREAD
+     * `NOT_SUPPORTED`.
+     */
+    fun getMobileDevices(budget: Duration): MobileDeviceListing = MobileDeviceListing.unavailable(MobileDeviceRead.NOT_SUPPORTED)
 }

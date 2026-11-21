@@ -176,6 +176,39 @@ class ArchitectureTest {
         assertThat(DRIVE_API.containsMatchIn("drive:timestamp_last_active_usage")).isFalse()
     }
 
+    /**
+     * Mobile devices spec (2026-11-21), ruling 1017: Radar reads the device list and nothing else. No main source names a device
+     * action or a single device's path (`devices/mobile/{id}`, `/action`), `mobiledevices.action`, `mobiledevices.delete`, or a
+     * mobile device scope other than the read-only one; and no scope Radar can ask for is one.
+     */
+    @Test
+    fun `no source can approve, block, wipe or delete a mobile device`() {
+        val offenders = mainSources.filter { DEVICE_WRITE.containsMatchIn(it.readText()) }
+        assertThat(offenders.map { it.path }).describedAs("a mobile device action, delete or write scope").isEmpty()
+        val asked = com.licencereclaim.auth.OAuthScopes.WITH_ACTIONS + com.licencereclaim.auth.GrantFeature.entries.flatMap { it.scopes }
+        assertThat(asked).contains(com.licencereclaim.auth.OAuthScopes.DEVICES_READ)
+        assertThat(asked.filter { "device.mobile" in it }).describedAs("the only mobile device scope").containsOnly(com.licencereclaim.auth.OAuthScopes.DEVICES_READ)
+        // The one read path exists, so the guard is looking at real code.
+        assertThat(mainSources.filter { "/devices/mobile?projection=" in it.readText() }.map { it.name }).containsExactly("HttpGoogleWorkspaceClient.kt")
+    }
+
+    @Test
+    fun `the device guard catches every shape it is there for, and not the list read`() {
+        listOf(
+            "\$adminBaseUrl/admin/directory/v1/customer/my_customer/devices/mobile/\$id/action",
+            "\$adminBaseUrl/admin/directory/v1/customer/my_customer/devices/mobile/\$resourceId",
+            "\"devices/mobile/\" + id", "mobiledevices.action", "mobiledevices.delete",
+            "https://www.googleapis.com/auth/admin.directory.device.mobile",
+            "https://www.googleapis.com/auth/admin.directory.device.mobile.action",
+            "{\"action\": \"admin_account_wipe\"}",
+        ).forEach { assertThat(DEVICE_WRITE.containsMatchIn(it)).describedAs(it).isTrue() }
+        listOf(
+            "\$adminBaseUrl/admin/directory/v1/customer/\$MY_CUSTOMER/devices/mobile?projection=\${MobileDeviceRead.PROJECTION}",
+            "\"mobiledevices.list\"",
+            "https://www.googleapis.com/auth/admin.directory.device.mobile.readonly",
+        ).forEach { assertThat(DEVICE_WRITE.containsMatchIn(it)).describedAs(it).isFalse() }
+    }
+
     @Test
     fun `no money type uses floating point`() {
         val offenders = mainSources.filter { file ->
@@ -351,7 +384,7 @@ class ArchitectureTest {
         assertThat(flagRead.containsMatchIn(gates.single().readText())).describedAs("the rule matches the gate's own read").isTrue()
         val offenders = mainSources.filter { it.name != "FeatureGates.kt" }.filter { f ->
             val text = f.readText()
-            flagRead.containsMatchIn(text) || "security-reads." in text || "drive-sharing." in text
+            flagRead.containsMatchIn(text) || "security-reads." in text || "drive-sharing." in text || "mobile-devices." in text
         }
         assertThat(offenders.map { it.path }).describedAs("a gated flag read outside FeatureGates").isEmpty()
     }
@@ -362,6 +395,14 @@ class ArchitectureTest {
          * final review 7: the Drive Activity and Drive Labels hosts too.
          */
         val DRIVE_API = Regex("""googleapis\.com/drive\b|(drive|driveactivity|drivelabels)\.googleapis\.com|/auth/drive\b""")
+
+        /**
+         * Ruling 1017: a single device's path or an action on it, the two mutating methods by name, a wipe body, or a mobile device
+         * scope that is not the read-only one.
+         */
+        val DEVICE_WRITE = Regex(
+            """devices/mobile/|mobiledevices\.(action|delete|update|patch)|admin\.directory\.device\.mobile(?!\.readonly)|account_wipe|admin_remote_wipe""",
+        )
         /** The clock type itself, not a name that merely contains it (`RoutineClock` is a pure class). */
         val CLOCK_TYPE = Regex("""\bClock\b|java\.time\.Clock""")
         val PURE_AGENT_FILES = setOf(

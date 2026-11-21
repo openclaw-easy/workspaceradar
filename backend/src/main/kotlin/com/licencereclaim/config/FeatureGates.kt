@@ -17,6 +17,9 @@ import org.springframework.stereotype.Component
  *   customer ids only (comma-separated, trimmed), so the owner's own domain can be filmed before Google verifies the scopes.
  * - **Drive sharing** (`licencereclaim.drive-sharing.enabled`, default off): the Drive log read and everything built on it.
  * - **Token log** (`licencereclaim.token-log.enabled`, default off): the token log read and its Security section.
+ * - **Mobile devices** (`licencereclaim.mobile-devices.enabled`, default off; mobile devices spec 2026-11-21 §7): the device read,
+ *   its grant, its section, People's count and its two finding kinds. `licencereclaim.mobile-devices.preview-customer-ids` turns
+ *   it on for the listed Google customer ids only, as the security reads' list does (ruling 1001).
  * - **Suspensions** (`agent.suspensions-enabled`, default off, ruling 91): unchanged in meaning. The archive action and the
  *   write preview list of the spec are not built (ruling 513, ruling 515).
  */
@@ -27,11 +30,22 @@ class FeatureGates(
     @Value("\${licencereclaim.security-reads.preview-customer-ids:}") securityReadsPreviewCustomerIds: String = "",
     @Value("\${licencereclaim.drive-sharing.enabled:false}") private val driveSharingEnabled: Boolean = false,
     @Value("\${licencereclaim.token-log.enabled:false}") private val tokenLogEnabled: Boolean = false,
+    @Value("\${licencereclaim.mobile-devices.enabled:false}") private val mobileDevicesEnabled: Boolean = false,
+    @Value("\${licencereclaim.mobile-devices.preview-customer-ids:}") mobileDevicesPreviewCustomerIds: String = "",
 ) {
     /** The Google customer ids the security reads are previewed for while the flag is off. */
     val securityReadsPreview: Set<String> = idSet(securityReadsPreviewCustomerIds)
 
     fun securityReads(t: Tenant): Boolean = securityReadsEnabled || t.googleCustomerId in securityReadsPreview
+
+    /** The Google customer ids the mobile device read is previewed for while its flag is off (ruling 1001). */
+    val mobileDevicesPreview: Set<String> = idSet(mobileDevicesPreviewCustomerIds)
+
+    /**
+     * Mobile devices spec (2026-11-21) §7, ruling 1001: the `mobiledevices.list` read, its grant, Security's "Phones and tablets",
+     * People's count and the device findings. Off: no request, no row, no surface, the kinds hidden.
+     */
+    fun mobileDevices(t: Tenant): Boolean = mobileDevicesEnabled || t.googleCustomerId in mobileDevicesPreview
 
     /**
      * Drive sharing spec (2026-11-21) §7.2, ruling 676: the `drive` log read, its section, briefing part, Ask chip and finding. No
@@ -53,7 +67,7 @@ class FeatureGates(
      * is off. Neither resolved nor shown: every list, count, lookup and the briefing leave them out, in SQL for a paged list.
      */
     fun hiddenKinds(t: Tenant): Set<com.licencereclaim.agent.FindingKind> =
-        com.licencereclaim.agent.SettingsVisibility.hiddenKinds(securityReads(t), driveSharing(t))
+        com.licencereclaim.agent.SettingsVisibility.hiddenKinds(securityReads(t), driveSharing(t), mobileDevices(t))
 
     /** Suspending and unsuspending (the only use of `admin.directory.user` today). */
     @Suppress("UNUSED_PARAMETER")
@@ -66,6 +80,7 @@ class FeatureGates(
     fun grantEnabled(t: Tenant, feature: GrantFeature): Boolean = when (feature) {
         GrantFeature.DIRECTORY_WRITE -> agent.actionsEnabled && suspensions(t)
         GrantFeature.SECURITY_READ -> securityReads(t)
+        GrantFeature.DEVICES_READ -> mobileDevices(t)
     }
 
     companion object {

@@ -123,6 +123,8 @@ class ScanOrchestrator(
     private val driveSharing: DriveSharingStage? = null,
     /** Token log spec §6: after the security reads, before the Drive read; off for a tenant, never entered. Null: not wired (a test). */
     private val tokenLog: TokenLogStage? = null,
+    /** Mobile devices spec §2: after the token log, before the Drive read; off for a tenant, never entered. Null: not wired (a test). */
+    private val mobileDevices: MobileDeviceStage? = null,
 ) {
     private val log = LoggerFactory.getLogger(ScanOrchestrator::class.java)
 
@@ -416,6 +418,9 @@ class ScanOrchestrator(
             }
             // Batch 1 review 1: what the token can carry, before its first request (null: the security reads are off here).
             val securityScopes = try { securityReads.scopesAtStart(tenant) } catch (e: Exception) { log.warn("scan {} tenant {}: granted scopes unreadable: {}", job.id, tenant.id, describe(e)); null }
+            // Mobile devices spec §7 (ruling 1020): the device scope on this scan's token, read before its first request (null: off).
+            val deviceStage = mobileDevices
+            val deviceScopes = if (deviceStage == null) null else try { deviceStage.scopesAtStart(tenant) } catch (e: Exception) { log.warn("scan {} tenant {}: granted scopes unreadable for the device read: {}", job.id, tenant.id, describe(e)); null }
             val rosterResult = roster.run(tenant, job, recording, today)
             // DormancyStage.run persists sampledDates/fetchedDates itself, inside
             // ScanResultRepository.saveScanResults's own transaction, alongside the verdicts
@@ -568,6 +573,20 @@ class ScanOrchestrator(
                 }
             }
 
+            // Phones and tablets (mobile devices spec 2026-11-21 §2, ruling 1022): the same isolation; a failure is the whole read
+            // unknown, never "no devices". Only with the gate on: off, the stage is not entered and the scan is exactly what it was.
+            if (deviceStage != null && deviceScopes != null) {
+                if (!stillInFlight("mobile devices")) return
+                try {
+                    deviceStage.run(tenant, job, recording, rosterResult.roster, deviceScopes)
+                } catch (e: JobNoLongerInFlightException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.warn("mobile devices for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
+                    runCatching { deviceStage.recordUnavailable(tenant, job, MobileDeviceStage.STAGE_ERROR) }
+                }
+            }
+
             // Google's Drive log (drive sharing spec 2026-11-21 §7.1, ruling 675): last, because it is the longest read and nothing
             // waits on it; the same isolation, and a failure is the whole read unknown, never "nothing shared". Only with the gate
             // on: off, the stage is not entered, no heartbeat is spent and the scan is exactly what it was (ruling 676).
@@ -612,6 +631,10 @@ class ScanOrchestrator(
             // Batch 1 review 1, ruling 538: a read scope granted while this scan ran was not on its token; one more scan reads it.
             if (securityScopes != null && runCatching { securityReads.grantedSince(tenant, securityScopes) }.getOrDefault(false)) {
                 log.info("scan {} tenant {}: a security-read grant arrived during the scan; asking for one more", job.id, tenant.id)
+                runCatching { followUps.startAfterGrant(tenant.id) }
+            } else if (deviceStage != null && deviceScopes != null && runCatching { deviceStage.grantedSince(tenant, deviceScopes) }.getOrDefault(false)) {
+                // Ruling 1020: the device scope granted while this scan ran was not on its token either; one more scan reads it.
+                log.info("scan {} tenant {}: a device-read grant arrived during the scan; asking for one more", job.id, tenant.id)
                 runCatching { followUps.startAfterGrant(tenant.id) }
             }
             recordFirstScan(tenant, job, null)

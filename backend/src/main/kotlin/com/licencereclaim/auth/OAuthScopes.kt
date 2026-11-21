@@ -57,6 +57,13 @@ object OAuthScopes {
     val SECURITY_READ: List<String> = listOf(POLICIES_READ, ORG_UNITS_READ, ROLES_READ)
 
     /**
+     * Mobile devices spec (2026-11-21) §2, ruling 1000: the read-only mobile device scope, asked alone in one incremental grant
+     * ([GrantFeature.DEVICES_READ]) from Security, never on the Connect screen. Only `mobiledevices.list` is ever called with it;
+     * the `.action` and full scopes are never asked (`ArchitectureTest`). Sensitive, not restricted (Rule 1).
+     */
+    const val DEVICES_READ = "https://www.googleapis.com/auth/admin.directory.device.mobile.readonly"
+
+    /**
      * Google's token response names `email` and `profile` by their long forms, so a granted
      * scope is compared after mapping those back to the names we request. Without this every
      * real connect looked partial (pre-launch audit 2026-10-02).
@@ -84,6 +91,9 @@ enum class GrantFeature(val scopes: List<String>) {
 
     /** Settings, org units and admin roles, read only (settings audit spec §5). */
     SECURITY_READ(OAuthScopes.SECURITY_READ),
+
+    /** Phones and tablets, read only (mobile devices spec 2026-11-21 §7). */
+    DEVICES_READ(listOf(OAuthScopes.DEVICES_READ)),
     ;
 
     companion object {

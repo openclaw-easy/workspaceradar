@@ -24,6 +24,8 @@ data class SessionDto(
     val driveSharingEnabled: Boolean = false,
     /** Token log spec §5: whether Security shows "App requests and recent access changes" for this tenant. */
     val tokenLogEnabled: Boolean = false,
+    /** Mobile devices spec §6: whether Security shows "Phones and tablets", and People its count, for this tenant. */
+    val mobileDevicesEnabled: Boolean = false,
     /** The agent's persona name; null while it is switched off. */
     val agentName: String?,
 )

@@ -348,6 +348,8 @@ Resources:
             - { Name: SECURITY_READS_PREVIEW_CUSTOMER_IDS, Value: "" }
             - { Name: DRIVE_SHARING_ENABLED, Value: "false" }
             - { Name: TOKEN_LOG_ENABLED, Value: "false" }
+            - { Name: MOBILE_DEVICES_ENABLED, Value: "false" }
+            - { Name: MOBILE_DEVICES_PREVIEW_CUSTOMER_IDS, Value: "" }
             - { Name: ADMIN_LOG_POLL_ENABLED, Value: "false" }
             - { Name: AGENT_FROM, Value: "" }
             - { Name: AGENT_NAME, Value: "" }

@@ -56,5 +56,21 @@ class FeatureGatesTest {
         assertThat(gates.securityReads(tenant("C-1"))).isFalse()
         assertThat(gates.securityReadsPreview).isEmpty()
         assertThat(gates.grantEnabled(tenant("C-1"), GrantFeature.SECURITY_READ)).isFalse()
+        assertThat(gates.driveSharing(tenant("C-1"))).isFalse()
+    }
+
+    @Test
+    fun `drive sharing follows its own flag, whatever the others say, and needs no grant`() {
+        for (reads in listOf(false, true)) for (on in listOf(false, true)) {
+            val gates = FeatureGates(agent(true, true), reads, "", driveSharingEnabled = on)
+            assertThat(gates.driveSharing(tenant("C-any"))).describedAs("reads=$reads on=$on").isEqualTo(on)
+            assertThat(gates.securityReads(tenant("C-any"))).isEqualTo(reads)
+        }
+    }
+
+    @Test
+    fun `the drive sharing flag is off unless the environment turns it on`() {
+        val yml = java.io.File("src/main/resources/application.yml").readText()
+        assertThat(yml).contains("drive-sharing:\n    enabled: \${DRIVE_SHARING_ENABLED:false}")
     }
 }

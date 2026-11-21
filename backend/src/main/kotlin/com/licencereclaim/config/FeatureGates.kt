@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component
  * - **Security reads** (`licencereclaim.security-reads.enabled`, default off): the settings, org-unit and admin-role reads,
  *   their grant and their findings. `licencereclaim.security-reads.preview-customer-ids` turns them on for the listed Google
  *   customer ids only (comma-separated, trimmed), so the owner's own domain can be filmed before Google verifies the scopes.
+ * - **Drive sharing** (`licencereclaim.drive-sharing.enabled`, default off): the Drive log read and everything built on it.
  * - **Suspensions** (`agent.suspensions-enabled`, default off, ruling 91): unchanged in meaning. The archive action and the
  *   write preview list of the spec are not built (ruling 513, ruling 515).
  */
@@ -23,11 +24,20 @@ class FeatureGates(
     private val agent: AgentProperties,
     @Value("\${licencereclaim.security-reads.enabled:false}") private val securityReadsEnabled: Boolean = false,
     @Value("\${licencereclaim.security-reads.preview-customer-ids:}") securityReadsPreviewCustomerIds: String = "",
+    @Value("\${licencereclaim.drive-sharing.enabled:false}") private val driveSharingEnabled: Boolean = false,
 ) {
     /** The Google customer ids the security reads are previewed for while the flag is off. */
     val securityReadsPreview: Set<String> = idSet(securityReadsPreviewCustomerIds)
 
     fun securityReads(t: Tenant): Boolean = securityReadsEnabled || t.googleCustomerId in securityReadsPreview
+
+    /**
+     * Drive sharing spec (2026-11-21) §7.2, ruling 676: the `drive` log read, its section, briefing part, Ask chip and finding. No
+     * new scope is involved (the held audit scope); the switch exists because the edition answer is unknown until the live checks
+     * and the read is the heaviest Radar makes. Off: no request, no row, no surface.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun driveSharing(t: Tenant): Boolean = driveSharingEnabled
 
     /** Suspending and unsuspending (the only use of `admin.directory.user` today). */
     @Suppress("UNUSED_PARAMETER")

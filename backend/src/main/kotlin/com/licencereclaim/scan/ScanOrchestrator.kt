@@ -118,6 +118,8 @@ class ScanOrchestrator(
      * the scan asks for one more once it has finished. Lazy: the starter reaches back to this orchestrator.
      */
     @org.springframework.context.annotation.Lazy private val followUps: GrantScanStarter = GrantScanStarter.NONE,
+    /** Drive sharing spec §7.1: the last stage, isolated like the rest; off for a tenant, never entered. Null: not wired (a test). */
+    private val driveSharing: DriveSharingStage? = null,
 ) {
     private val log = LoggerFactory.getLogger(ScanOrchestrator::class.java)
 
@@ -535,6 +537,22 @@ class ScanOrchestrator(
                 } catch (e: Exception) {
                     log.warn("security reads for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
                     runCatching { securityReads.recordUnavailable(tenant, job) }
+                }
+            }
+
+            // Google's Drive log (drive sharing spec 2026-11-21 §7.1, ruling 675): last, because it is the longest read and nothing
+            // waits on it; the same isolation, and a failure is the whole read unknown, never "nothing shared". Only with the gate
+            // on: off, the stage is not entered, no heartbeat is spent and the scan is exactly what it was (ruling 676).
+            val drive = driveSharing
+            if (drive != null && runCatching { drive.enabled(tenant) }.getOrDefault(false)) {
+                if (!stillInFlight("drive sharing")) return
+                try {
+                    drive.run(tenant, job, recording, rosterResult.roster, drive.driveActive(tenant, job))
+                } catch (e: JobNoLongerInFlightException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.warn("drive sharing for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
+                    runCatching { drive.recordUnavailable(tenant, job, DriveSharingStage.STAGE_ERROR) }
                 }
             }
 

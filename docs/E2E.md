@@ -34,7 +34,7 @@ The detached form logs to `backend/build/e2e/server.log`. Restart it after chang
 | Move the clock | `POST http://localhost:8080/__e2e/clock?date=2027-01-15[&time=09:00]` (the time is UTC); with no date, back to real time |
 | Every request Google would have seen | `GET http://localhost:8089/__stub/log[?contains=used_quota]`; `POST /__stub/log/clear` |
 | The fixture as it stands, with ids | `GET http://localhost:8089/__stub/fixture` |
-| Scenario | `POST http://localhost:8089/__stub/scenario/{next,admin-signed-in,second-super-admin,negative-total-quota,reject-mail-app-keys,accept-mail-app-keys,addon-refused,addon-accepted,admin-log-refused,admin-log-flood,admin-log-unknown-event,hygiene-empty,forwarding-refused,reject-strength-keys,recovery-refused,apps-odd-shape,bands-refused,dns-clean,dns-unknown,policies-refused,policies-disabled,policies-type-400,orgunits-refused,roles-refused,drive-refused,drive-flood,drive-silent,drive-unknown-event,token-refused,token-flood,token-unknown-event,admin-log-poll,admin-log-accepted,groups-refused,groups-settings-disabled,groups-flood,groups-closed,reset}` |
+| Scenario | `POST http://localhost:8089/__stub/scenario/{next,admin-signed-in,second-super-admin,negative-total-quota,reject-mail-app-keys,accept-mail-app-keys,addon-refused,addon-accepted,admin-log-refused,admin-log-flood,admin-log-unknown-event,hygiene-empty,forwarding-refused,reject-strength-keys,recovery-refused,apps-odd-shape,bands-refused,dns-clean,dns-unknown,policies-refused,policies-disabled,policies-type-400,orgunits-refused,roles-refused,drive-refused,drive-flood,drive-silent,drive-unknown-event,token-refused,token-flood,token-unknown-event,admin-log-poll,admin-log-accepted,groups-refused,groups-settings-disabled,groups-flood,groups-closed,groups-forum-deleted,reset}` |
 | Google's consent screen for an incremental grant | `http://localhost:8080/__e2e/consent` (the app sends you there; `&untick=<scope>` answers at once, for curl) |
 
 A second scan needs `{"force":true}`: the app's 30-minute reuse window stands, because the frontend asks for a scan on every
@@ -759,7 +759,7 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
 
 19. **Groups (spec 2026-11-21 groups audit).** Walk it on a fresh start (`scripts/e2e-server.sh stop`, `start`; the banner says "Groups
    audit: on"), signed in at `/__e2e/login?next=/security#groups`; the first scan runs without the groups scopes. The sentences are the
-   ones in `frontend/src/lib/groupsCopy.ts` and `GroupsAuditController` at the time of writing (rulings 950 to 993). Walked on
+   ones in `frontend/src/lib/groupsCopy.ts` and `GroupsAuditController` at the time of writing (rulings 950 to 999). Walked on
    2026-11-21 with ports 8580/8589, again after the fix wave, by curl against the endpoints (Security's screen through its Vitest suite, not in a browser).
    - Before the grant: Security's "Check your groups" with the offer ("… Google calls the settings permission "view and manage", because
      it has no read-only version. Radar only reads them and changes nothing.") and "Allow in Google". `/__stub/log?contains=groups` is
@@ -790,6 +790,8 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      - `groups-flood`: "Radar looked at the first 200 of 266 groups, by address."; 200 settings and 200 members requests; the first 200
        by address are all `bulk-*`, so the fixture groups are not examined; all three findings stay open, each review now ending "Radar
        could not check 1 of them again on this scan." (ruling 978).
+     - `groups-flood`, rescan, then `groups-forum-deleted` (flood still on), rescan: the open-to-internet finding, which carried
+       `public-forum@`, resolves (ruling 994: the complete list no longer has it). Then reset.
      - `groups-refused`: one `groups.list` (403) and nothing after it; "Google refused to show Radar your groups. …"; findings kept open,
        each review ending "This scan could not check these groups again." (after `groups-flood`, that sentence replaces "Radar could
        not check 1 of them again", and the outside-members review names the group with no count: ruling 993).

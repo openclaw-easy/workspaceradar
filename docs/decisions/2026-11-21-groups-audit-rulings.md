@@ -177,3 +177,28 @@ stand behind it. Closing it fully needs a call-graph check, out of scope for a r
 no outside-member, join or view count of its own; the review then names the groups without a count, rather than "0 outside members".
 And a review whose part this scan could not read says only "This scan could not check these groups again.", never the previous scan's
 "could not check 1 of them again on this scan".
+
+## Re-review fixes (2026-11-21)
+
+994. **Carry-over is bounded (R-1).** A group a finding carries drops out of it, with a plain line in the review, when (a) this scan's
+group list ended and no longer has it ("1 group named before no longer exists in Google and is left out."): the stage compares the open
+groups findings' names with every listed address, in memory, and keeps only the absent names on the scan row (`absent_groups`, at most
+500, organisation data); or (b) it has gone unread for more than 4 scans in a row (`carriedScans` per group, "1 group Radar could not
+check for several scans in a row is left out."). A cut list never says a group is gone. Why: a deleted or renamed group would otherwise be
+carried for ever in a domain whose read is never complete. V52 is edited in place: it is unreleased. Costs if wrong: a group unread for a
+month and still open drops out until a scan reads it again, when it is raised afresh.
+
+995. **"Anyone can join" with `allowExternalMembers` unreadable is settings not read (R-2).** Both values decide the join leg (ruling
+981), so without the second the group is neither open nor closed: its settings are unread, the row says so, and it cannot drop out of or
+resolve `GROUP_OPEN_TO_INTERNET`.
+
+996. **A mixed finding says whose count it is (R-3).** When some named groups were carried, the outside-member count reads "in the groups
+Radar read this scan", never "in all".
+
+997. **One call's retries may wait up to 15 s (R-4).** At 5 s a 429 asking for a longer wait ended the part at once; 15 s honours a usual
+`Retry-After` while one bad group still cannot spend the 120 s read.
+
+998. **Up to 500 names are carried (R-5).** Past it, the oldest carried names drop out and are counted with the "left out" line, never
+forgotten silently.
+
+999. **One group is "its", never "their" (R-6).** "Radar looked at your one group. It read none of its settings."

@@ -50,7 +50,8 @@ error body to its code, status and reasons (`DriveSharingEvidence.errorBody`).
 
 - `groups_audit_scan`: per scan, `list_status`, `settings_status`, `members_status` (each `READ`, `PARTIAL`, `NOT_GRANTED`,
   `NOT_ENABLED`, `PERMISSION_DENIED`, `FAILED`), `reason` (codes), `groups_listed`, `list_complete`, `groups_examined`,
-  `settings_read`, `members_read`, `members_partial`, `read_at`.
+  `settings_read`, `members_read`, `members_partial`, `read_at`, `absent_groups` (addresses an open groups finding named that this
+  scan's complete list no longer has, ruling 994).
 - `groups_audit_group`: per examined group, its address and name (organisation data), Google's direct member count, the six
   setting values (null unless read; null for an unknown value), `members_read` (`READ`/`PARTIAL`/`UNREAD`), counts of members read,
   owners, owners who left, outside members, at most five outside domains (most members first, the rest counted; ruling 959) and the
@@ -88,7 +89,9 @@ normally have none), leavers who are only members (they cannot sign in; the lice
 (`GroupsAuditScanRecord.settingsComplete`, `membersComplete`) decides a kind outright. **A partial read still decides the groups it
 read in full (fix wave, ruling 978, `groups/GroupsFindings`):** a group the open finding names that was read clean is dropped, one not
 read again is carried ("Radar could not check 1 of them again on this scan."), new ones are added, with `atLeast`; when nothing is left
-to name, the finding resolves. A part not read at all decides nothing, and the open review ends "This scan could not check these groups
+to name, the finding resolves. Carry-over is bounded (ruling 994): a named group the complete list no longer has, or one unread for
+more than 4 scans in a row, drops out with a plain line. A mixed finding's count says "in the groups Radar read this scan" (ruling 996).
+"Anyone can join" with `allowExternalMembers` unreadable is settings not read (ruling 995). A part not read at all decides nothing, and the open review ends "This scan could not check these groups
 again." (ruling 990). Anyone can join with outside members not allowed (or not said) is a neutral chip, never raised (ruling 981).
 
 **Reviews (ruling 965):** one DOMAIN REVIEW per open, OPEN finding, linking `https://admin.google.com/ac/groups`, its text rewritten
@@ -150,7 +153,7 @@ Five groups on `e2e.example`: `everyone@` (the whole domain, no owner), `public-
 `leaver@`, `archived@` a member), `support@` (anyone can send mail), `staff-club@` (anyone can join, outside members not allowed). The stub answers only GETs on `/admin/directory/v1/groups`,
 `.../groups/{id}/members` and `www.googleapis.com/groups/v1/groups/{email}` (`alt=json` required), each behind its scope, applies
 `fields` masks (it serves descriptions, aliases and delivery settings the mask must drop). Scenarios: `groups-refused`,
-`groups-settings-disabled`, `groups-flood` (260 more groups: "first 200 of 266"), `groups-closed` (the forum invited-only, so the
+`groups-settings-disabled`, `groups-flood` (260 more groups: "first 200 of 266"), `groups-forum-deleted` (the forum gone from the list), `groups-closed` (the forum invited-only, so the
 next scan resolves the finding). `/__e2e/status`'s `groupsSecretStored` is true if an outside member's address or id is in any table,
 or any address in the members evidence or the scan row.
 

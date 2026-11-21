@@ -565,7 +565,7 @@ Google's hijacked, password-leak and government-attack warnings. Migration V50; 
 ### 27. Groups open to the internet or to outside members — built 2026-11-21 on `groups-audit-2026-11`, not merged, not deployed, off
 
 Behind `GROUPS_AUDIT_ENABLED` (default off) and `GROUPS_AUDIT_PREVIEW_CUSTOMER_IDS` ([spec](superpowers/specs/2026-11-21-groups-audit-design.md),
-rulings 950 to 993 in `docs/decisions/2026-11-21-groups-audit-rulings.md`; research item #20). **Two new optional scopes**, asked together
+rulings 950 to 999 in `docs/decisions/2026-11-21-groups-audit-rulings.md`; research item #20). **Two new optional scopes**, asked together
 from Security's "Groups" (`/oauth2/grant?feature=GROUPS_READ`), never at connect, not yet verified by Google:
 `admin.directory.group.readonly` (`groups.list`, `members.list`) and `apps.groups.settings` (only `groups.get`; Google words it "view and
 manage", the offer says Radar only reads, and `ArchitectureTest` pins it). **No Google write.** Each scan lists the groups (25 pages), then

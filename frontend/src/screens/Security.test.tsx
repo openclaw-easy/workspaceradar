@@ -409,6 +409,36 @@ describe("Security", () => {
     });
   });
 
+  describe("Phones and tablets (mobile devices spec 2026-11-21 §6, ruling 1001)", () => {
+    function serveAll() {
+      vi.mocked(fetch).mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === "/api/v1/scans/job-1/mobile-devices") return jsonResponse(200, { state: "OFFER", grantUrl: "/x", readOn: null, reason: null, counts: null, devices: [] });
+        if (url === "/api/v1/scans/job-1/hygiene") return jsonResponse(200, view());
+        return jsonResponse(404, {});
+      });
+    }
+
+    it("off (the default): no request and no section, though the server would answer", async () => {
+      serveAll();
+      await act(async () => {
+        renderAt("/security", <Security jobId="job-1" />);
+      });
+      expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0])).filter((u) => u.includes("mobile-devices"))).toEqual([]);
+      expect(document.getElementById("phones")).toBeNull();
+    });
+
+    it("on: the section last, asking for the permission", async () => {
+      serveAll();
+      await act(async () => {
+        renderAt("/security", <Security jobId="job-1" scanStatus="COMPLETE" mobileDevicesEnabled />);
+      });
+      expect(document.getElementById("phones")).not.toBeNull();
+      expect(document.getElementById("account-hygiene")!.compareDocumentPosition(document.getElementById("phones")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Allow Radar to read phones and tablets" })).toBeVisible();
+    });
+  });
+
   describe("Token log (spec 2026-11-21 token log §5, ruling 817)", () => {
     const TOKEN = {
       state: "READ", windowStart: "2026-10-22", requestsRead: "READ", grantsRead: "READ", revokesRead: "READ", moreApps: 0, unattributed: 0, refusedReason: null,

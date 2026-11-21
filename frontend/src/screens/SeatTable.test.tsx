@@ -64,6 +64,19 @@ function seatPage(overrides: Partial<SeatPageDto>): SeatPageDto {
 }
 
 describe("SeatTable", () => {
+  it("shows a seat's phones and tablets only from a read that was made and found some, never 0 (mobile devices ruling 1018)", () => {
+    const seats = [seat({ seatId: "a", primaryEmail: "a@example.com" }), seat({ seatId: "b", primaryEmail: "b@example.com" })];
+    const { unmount } = render(<SeatTable page={seatPage({ seats, totalCount: 2, devices: { a: 2 }, devicesRead: "READ" })} currency="EUR" />);
+    expect(screen.getByRole("rowheader", { name: /a@example\.com/ })).toHaveTextContent("2 phones or tablets");
+    expect(screen.getByRole("rowheader", { name: /b@example\.com/ })).not.toHaveTextContent(/phone/);
+    unmount();
+    const partial = render(<SeatTable page={seatPage({ seats, totalCount: 2, devices: { a: 1 }, devicesRead: "PARTIAL" })} currency="EUR" />);
+    expect(screen.getByText("At least 1 phone or tablet")).toBeVisible();
+    partial.unmount();
+    render(<SeatTable page={seatPage({ seats, totalCount: 2, devices: { a: 1 }, devicesRead: "FAILED" })} currency="EUR" />);
+    expect(screen.queryByText(/phone or tablet/)).toBeNull();
+  });
+
   it("shows a seat's add-ons as chips, and says how to price an unpriced one", () => {
     const page = seatPage({
       addOns: { "seat-1": [{ productId: "101038", skuId: "1010380002", skuName: "AppSheet Enterprise Standard", monthlyCost: null, provenance: "UNPRICED", treatment: "RELEASABLE" }] },

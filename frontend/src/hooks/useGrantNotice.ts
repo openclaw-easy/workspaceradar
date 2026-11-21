@@ -11,14 +11,18 @@ type Notice = NonNullable<ReturnType<typeof grantNoticeOf>>;
  * does not show it again.
  *
  * [feature] is the permission this screen's grant asks for; a `?grant=SECURITY_READ` marker on the
- * return trip overrides it, for a screen that offers both (Settings, ruling 552).
+ * return trip overrides it, for a screen that offers both (Settings, ruling 552). A `?grant=DEVICES_READ` marker is the device
+ * grant's: only a screen asking for [feature] `DEVICES_READ` takes it, and that screen takes nothing unmarked.
  */
 export function useGrantNotice(feature: GrantFeature = "DIRECTORY_WRITE"): Notice | null {
   const [params, setParams] = useSearchParams();
   const [notice, setNotice] = useState<Notice | null>(null);
-  const fromSettings = params.get(GRANT_MARK) === "SECURITY_READ";
+  const mark = params.get(GRANT_MARK);
+  const fromSettings = mark === "SECURITY_READ";
   const marked: GrantFeature = fromSettings ? "SECURITY_READ" : feature;
-  const fresh = grantNoticeOf(params.get("granted"), params.get("grant_error"), marked, fromSettings);
+  // Mobile devices spec §7: the device grant's return trip is marked; only its own section takes it, and that section takes no other.
+  const mine = (mark === "DEVICES_READ") === (feature === "DEVICES_READ");
+  const fresh = mine ? grantNoticeOf(params.get("granted"), params.get("grant_error"), marked, fromSettings) : null;
 
   // Keep what the address said once it has been taken out of it (derived while rendering, not in an effect).
   if (fresh !== null && notice?.text !== fresh.text) setNotice(fresh);

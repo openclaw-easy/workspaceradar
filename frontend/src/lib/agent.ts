@@ -58,6 +58,8 @@ export const FINDING_ORDER: FindingKind[] = [
   "SETTING_MARKETPLACE_ANY_APP",
   "ADMIN_ROLE_VIA_GROUP",
   "DRIVE_FILES_PUBLIC",
+  "DEVICE_ON_LEAVER",
+  "DEVICE_COMPROMISED",
   "NEW_USER",
   "USER_GONE",
 ];
@@ -80,6 +82,12 @@ export const SETTINGS_FINDING_KINDS: readonly FindingKind[] = [
  * `FindingKind.DRIVE_KINDS`), and Settings offers it to mute only then.
  */
 export const DRIVE_FINDING_KINDS: readonly FindingKind[] = ["DRIVE_FILES_PUBLIC"];
+
+/**
+ * Mobile devices spec §5: the server sends these only with `MOBILE_DEVICES_ENABLED` on for the tenant (backend
+ * `FindingKind.DEVICE_KINDS`), and Settings offers them to mute only then.
+ */
+export const DEVICE_FINDING_KINDS: readonly FindingKind[] = ["DEVICE_ON_LEAVER", "DEVICE_COMPROMISED"];
 
 /** What the admin is told once the server took their answer. */
 export const DECIDED_TEXT: Record<ProposalDecision, string> = {
@@ -145,6 +153,8 @@ const FINDING_LABEL: Record<FindingKind, string> = {
   SETTING_MARKETPLACE_ANY_APP: "settings allowing any Marketplace app",
   ADMIN_ROLE_VIA_GROUP: "findings of admin roles held by groups",
   DRIVE_FILES_PUBLIC: CHIP_MANY,
+  DEVICE_ON_LEAVER: "suspended accounts still on a phone",
+  DEVICE_COMPROMISED: "people with a compromised phone",
 };
 
 /** What a finding-count chip says after its count: "4 inactive seats". */
@@ -175,6 +185,8 @@ const FINDING_LABEL_ONE: Partial<Record<FindingKind, string>> = {
   // One finding for the domain, however many groups (ruling 567): never "1 group".
   ADMIN_ROLE_VIA_GROUP: "finding of admin roles held by groups",
   DRIVE_FILES_PUBLIC: CHIP_ONE,
+  DEVICE_ON_LEAVER: "suspended account still on a phone",
+  DEVICE_COMPROMISED: "person with a compromised phone",
 };
 
 /** A finding-count chip: "4 inactive seats", "1 inactive seat". */
@@ -312,6 +324,9 @@ export function findingHref(kind: FindingKind): string | null {
       return "/security#admin-roles";
     case "DRIVE_FILES_PUBLIC":
       return DRIVE_HREF;
+    case "DEVICE_ON_LEAVER":
+    case "DEVICE_COMPROMISED":
+      return "/security#phones";
     default:
       return null;
   }

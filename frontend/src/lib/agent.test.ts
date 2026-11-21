@@ -9,6 +9,7 @@ import {
   FINDING_ORDER,
   SETTINGS_FINDING_KINDS,
   DRIVE_FINDING_KINDS,
+  DEVICE_FINDING_KINDS,
   findingHref,
   findingCountLabel,
   findingLabel,
@@ -59,6 +60,8 @@ const FINDING_KINDS: FindingKind[] = [
   "SUPER_ADMIN_NO_RECOVERY",
   "MAIL_DNS_GAP",
   "DRIVE_FILES_PUBLIC",
+  "DEVICE_ON_LEAVER",
+  "DEVICE_COMPROMISED",
 ];
 const CHANGE_KINDS: ChangeLineKind[] = [
   "BECAME_DORMANT",
@@ -112,6 +115,16 @@ describe("agent labels", () => {
     }
     // Every kind the server sends has a chip place, exactly once.
     expect([...FINDING_ORDER].sort()).toEqual([...FINDING_KINDS].sort());
+  });
+
+  it("names the device kinds plainly and sends them to Security's phones (mobile devices spec §5)", () => {
+    expect(findingCountLabel("DEVICE_ON_LEAVER", 1)).toBe("1 suspended account still on a phone");
+    expect(findingCountLabel("DEVICE_ON_LEAVER", 2)).toBe("2 suspended accounts still on a phone");
+    expect(findingCountLabel("DEVICE_COMPROMISED", 1)).toBe("1 person with a compromised phone");
+    for (const k of DEVICE_FINDING_KINDS) {
+      expect(findingHref(k)).toBe("/security#phones");
+      expect(FINDING_ORDER).toContain(k);
+    }
   });
 
   it("keeps the hygiene labels factual", () => {

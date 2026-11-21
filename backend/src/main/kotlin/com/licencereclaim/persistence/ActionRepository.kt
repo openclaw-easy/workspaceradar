@@ -50,19 +50,20 @@ class ActionRepository(private val jdbc: JdbcClient) {
      * The claim: a RUNNING row. Null when the proposal already has one (the partial unique index), so a second runner stops.
      * `on conflict do nothing`, not a caught duplicate-key error: the claim runs inside the tenant-lock transaction, and a
      * failed insert would abort it, rolling back the checks made before it and failing the commit.
-     * The proposal's schedule, if it has one, is copied onto the row (scheduled actions spec §3.2), so it outlives the proposal.
+     * The proposal's schedule, if it has one, is copied onto the row (scheduled actions spec §3.2), so it outlives the proposal;
+     * so is the moment of a Run now (ruling 657).
      */
     fun claim(tenantId: UUID, p: Proposal, productId: String?, approvedBy: String?, approvedAt: Instant?, now: Instant): UUID? {
         val s = p.schedule
         return jdbc.sql(
             """insert into action_evidence (id, tenant_id, proposal_id, kind, subject_id, sku_id, product_id, outcome, approved_by, approved_at, undo_of_action_id, started_at,
-                                            scheduled_for, scheduled_zone, due_at, scheduled_at)
-               values (?, ?, ?, ?, ?, ?, ?, 'RUNNING', ?, ?, ?, ?, ?, ?, ?, ?)
+                                            scheduled_for, scheduled_zone, due_at, scheduled_at, run_now_at)
+               values (?, ?, ?, ?, ?, ?, ?, 'RUNNING', ?, ?, ?, ?, ?, ?, ?, ?, ?)
                on conflict (tenant_id, proposal_id) where outcome = 'RUNNING' do nothing
                returning id""",
         ).params(
             UUID.randomUUID(), tenantId, p.id, p.kind.name, p.subjectId, p.skuId, productId, approvedBy, approvedAt?.let(Timestamp::from), p.undoOfActionId, Timestamp.from(now),
-            s?.scheduledFor, s?.zone?.id, s?.dueAt?.let(Timestamp::from), s?.scheduledAt?.let(Timestamp::from),
+            s?.scheduledFor, s?.zone?.id, s?.dueAt?.let(Timestamp::from), s?.scheduledAt?.let(Timestamp::from), p.runNowAt?.let(Timestamp::from),
         ).query { rs, _ -> rs.getObject("id", UUID::class.java) }.optional().orElse(null)
     }
 
@@ -265,6 +266,7 @@ class ActionRepository(private val jdbc: JdbcClient) {
         scheduled = rs.getDate("scheduled_for")?.let { date ->
             ActionSchedule(date.toLocalDate(), ZoneId.of(rs.getString("scheduled_zone")), rs.getTimestamp("due_at").toInstant(), rs.getTimestamp("scheduled_at").toInstant())
         },
+        runNowAt = rs.getTimestamp("run_now_at")?.toInstant(),
     )
 
     private companion object {
@@ -273,6 +275,6 @@ class ActionRepository(private val jdbc: JdbcClient) {
             write_endpoint, write_verb, write_request, write_status, write_response,
             identity_endpoint, identity_verb, identity_request, identity_status, identity_response,
             outcome, reason, approved_by, approved_at, undo_of_action_id, started_at, finished_at, undo_closed_at,
-            scheduled_for, scheduled_zone, due_at, scheduled_at from action_evidence"""
+            scheduled_for, scheduled_zone, due_at, scheduled_at, run_now_at from action_evidence"""
     }
 }

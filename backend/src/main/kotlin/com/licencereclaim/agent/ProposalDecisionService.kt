@@ -65,6 +65,8 @@ class ProposalDecisionService(
     private val gates: FeatureGates = FeatureGates(props),
     /** Reads the tenant again under the lock, so a schedule snapshots the plan as it is at that moment. Absent: the caller's copy. */
     private val tenants: TenantRepository? = null,
+    /** Re-prices a schedule whose plan changed when its date is decided again (ruling 659). Absent: the figure stays. */
+    private val figures: OpenProposalFigures? = null,
 ) {
     /** [snoozeDays] and [reason] are already validated by the caller. */
     fun decide(tenant: Tenant, id: UUID, decision: ProposalDecision, reason: String?, snoozeDays: Int, never: Boolean, by: String?, channel: DecisionChannel = DecisionChannel.APP): ProposalOutcome {
@@ -254,6 +256,10 @@ class ProposalDecisionService(
             }
             val expiresAt = s?.let(ScheduleRules::expiresAt) ?: now.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS))
             if (!proposals.reschedule(tenant.id, id, s, expiresAt, now)) return@inTenantLock ApproveOutcome.Refused(ALREADY_DECIDED)
+            // Ruling 659: a date decided again (or Run now) on a plan other than the one it was scheduled under is decided on the
+            // plan now, so the approval records the figure under it; a currency or price change alone leaves it as approved.
+            val locked = current(tenant)
+            if (ScheduleRules.planChanged(was, locked)) figures?.repriceApproved(locked, p)
             ApproveOutcome.Approved(id, needsGrant = needsGrant(tenant, p.kind))
         }
         if (stored is ApproveOutcome.Approved && scheduledFor == null) runner.runSoon(tenant.id)

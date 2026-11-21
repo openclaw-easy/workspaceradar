@@ -22,6 +22,9 @@ import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.persistence.TenantRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -57,18 +60,32 @@ class ActionExecutor(
     private val contexts: ProposalContexts,
     private val clock: Clock = Clock.systemUTC(),
     private val gates: FeatureGates = FeatureGates(props),
-    /** Spec §3.2 step 8 (ruling 610). Required (ruling 642): a construction that forgot it would run every approval as paid. */
+    /** Spec §3.2 step 5 (ruling 610). Required (ruling 642): a construction that forgot it would run every approval as paid. */
     private val entitlement: Entitlement,
+    /**
+     * Savepoints for [preflightScheduled] (ruling 658), which runs inside the scan hook's reconcile transaction: a row that throws
+     * is rolled back alone. Spring injects it; a construction without one (a test about something else) runs the rows unisolated.
+     */
+    private val txManager: PlatformTransactionManager? = null,
 ) {
     private val log = LoggerFactory.getLogger(ActionExecutor::class.java)
 
-    /** Every pending approval of the tenant, oldest first, stopping at the first FAILED (spec §4.3). */
+    /** A savepoint inside the caller's transaction (ruling 658); without a transaction manager, the block as it is. */
+    private val savepoint: TransactionTemplate? = txManager?.let { TransactionTemplate(it).apply { propagationBehavior = TransactionDefinition.PROPAGATION_NESTED } }
+
+    private fun <T : Any> isolated(block: () -> T): T = savepoint?.execute { block() } ?: block()
+
+    /**
+     * Every pending approval of the tenant, oldest first, stopping at the first FAILED (spec §4.3). The entitlement is read once
+     * for the sweep (ruling 656), not once per row: a lapsed domain's approvals, held `NOT_PAID`, are queued every minute.
+     */
     fun runPending(tenantId: UUID): List<ActionRecord> {
         if (!props.actionsEnabled) return emptyList()
         val tenant = tenants.find(tenantId) ?: return emptyList()
+        val paid = lazy { entitlement.isPaid(tenant) }
         val out = mutableListOf<ActionRecord>()
         for (p in proposals.pendingApprovals(tenantId, clock.instant())) {
-            val record = execute(tenant, p.id) ?: continue
+            val record = execute(tenant, p.id, paid) ?: continue
             out += record
             if (record.outcome == ActionOutcome.FAILED) break
         }
@@ -82,11 +99,14 @@ class ActionExecutor(
         data object None : Claim
     }
 
-    /** One proposal. Its record, or null when nothing ran: not APPROVED, held (the proposal's `holdReason` says why), or claimed by another runner. */
-    fun execute(tenant: Tenant, proposalId: UUID): ActionRecord? {
+    /**
+     * One proposal. Its record, or null when nothing ran: not APPROVED, held (the proposal's `holdReason` says why), or claimed by
+     * another runner. [paid] is read only for a row that needs it; [runPending] shares one read across its sweep.
+     */
+    fun execute(tenant: Tenant, proposalId: UUID, paid: Lazy<Boolean> = lazy { entitlement.isPaid(tenant) }): ActionRecord? {
         if (!props.actionsEnabled) return null
         val claim = try {
-            jobs.inTenantLock(tenant.id) { claim(tenant, proposalId) }
+            jobs.inTenantLock(tenant.id) { claim(tenant, proposalId, paid) }
         } catch (e: Exception) {
             log.warn("tenant {}: claiming proposal {} failed: {}", tenant.id, proposalId, e.javaClass.simpleName)
             return null
@@ -151,10 +171,10 @@ class ActionExecutor(
     /**
      * Under the lock: every check of spec §4.3 steps 1, 2 and 4, then the claim, in the order of scheduled actions spec §3.2:
      * not approved or held for a scan or the admin, expired, a review, a schedule past its window ([HoldReason.SCHEDULE_MISSED]),
-     * a stale scan, the skips ([judge]), a schedule whose plan changed ([HoldReason.PLAN_CHANGED]), not paid
-     * ([HoldReason.NOT_PAID]), the rate, the scope. A scheduled row not yet due is never claimed (ruling 629).
+     * not paid ([HoldReason.NOT_PAID], before the scan's age: ruling 655), a stale scan, the skips ([judge]), a schedule whose plan
+     * changed ([HoldReason.PLAN_CHANGED]), the rate, the scope. A scheduled row not yet due is never claimed (ruling 629).
      */
-    private fun claim(tenant: Tenant, proposalId: UUID): Claim {
+    private fun claim(tenant: Tenant, proposalId: UUID, paid: Lazy<Boolean>): Claim {
         val now = clock.instant()
         val p = proposals.find(tenant.id, proposalId) ?: return Claim.None
         // UNKNOWN_OUTCOME waits for a scan; SCHEDULE_MISSED and PLAN_CHANGED for the admin's new date (ruling 629).
@@ -182,17 +202,19 @@ class ActionExecutor(
         // An undo rests on no finding and needs no fresh scan: it reads Google itself, and a domain whose plan lapsed has no
         // rescans, while undoing is never paid. It would otherwise wait for a scan that never comes, and expire.
         val isUndo = p.undoOfActionId != null
+        // Ruling 610: approve checked paid at the click, which may be months before the run; an undo is never paid (ruling 16).
+        // Ruling 655: before the scan's age, since a lapsed plan has no rescans: "run a scan" would hide the hold the admin can
+        // act on, and the briefing counts NOT_PAID. Before the judgement too, so a held row builds no context (ruling 656).
+        if (!isUndo && !paid.value) return hold(HoldReason.NOT_PAID)
         val job = jobs.latestFinished(tenant.id)
         if (!isUndo && job?.startedAt?.isBefore(now.minus(ActionRules.MAX_SCAN_AGE)) != false) return hold(HoldReason.SCAN_STALE)
 
         val judged = judge(tenant, p, job, writeCheck(tenant, job, now))
         val skip = judged.skip
-        // Only what would reach Google waits for the plan, the payment, the rate or a scope; a skip calls nothing, so it need not.
+        // Only what would reach Google waits for the plan, the rate or a scope; a skip calls nothing, so it need not.
         if (skip == null) {
             // Ruling 609: the saving that was approved lands as approved only under the plan and renewal date it was scheduled under.
             if (schedule != null && ScheduleRules.planChanged(schedule, tenants.find(tenant.id) ?: tenant)) return hold(HoldReason.PLAN_CHANGED)
-            // Ruling 610: approve checked paid at the click, which may be months before the run; an undo is never paid (ruling 16).
-            if (!isUndo && !entitlement.isPaid(tenant)) return hold(HoldReason.NOT_PAID)
             if (actions.countSince(tenant.id, now.minus(Duration.ofDays(1))) >= ActionRules.MAX_PER_DAY) return hold(HoldReason.RATE_LIMITED)
             if (ActionRules.needsDirectoryWrite(p.kind) && !OAuthScopes.hasDirectoryWrite(credentials.grantedScopes(tenant.id))) return hold(HoldReason.SCOPE_REQUIRED)
             if (p.holdReason != null) proposals.setHold(tenant.id, p.id, null)
@@ -215,28 +237,52 @@ class ActionExecutor(
      * could not judge, a product it could not read, or the suspension switch, may read otherwise on the next scan, so the claim
      * on the day judges it. The caller (the scan hook) holds the tenant lock. Nothing while actions are off. Returns how many
      * were skipped.
+     *
+     * It runs inside the hook's reconcile transaction, so each row is judged and ended under its own savepoint (ruling 658): a
+     * row that throws is rolled back alone and left for the next scan or its day, logged by id and type, and the whole step's
+     * failure (its read) is caught the same way. A throw never costs the reconcile or its marker.
      */
     fun preflightScheduled(tenant: Tenant, job: ScanJob, now: Instant): Int {
         if (!props.actionsEnabled) return 0
+        return try {
+            isolated { preflightRows(tenant, job, now) }
+        } catch (e: Exception) {
+            log.warn("tenant {}: the scheduled preflight on scan {} failed: {}", tenant.id, job.id, e.javaClass.simpleName)
+            0
+        }
+    }
+
+    private fun preflightRows(tenant: Tenant, job: ScanJob, now: Instant): Int {
         val rows = proposals.scheduledWaiting(tenant.id)
         if (rows.isEmpty()) return 0
         val ctx = writeCheck(tenant, job, now)
         var skipped = 0
         for (p in rows) {
-            val judged = judge(tenant, p, job, ctx)
-            // Ruling 644: only a definite change ends a schedule before its date; an unsure one is the claim's to judge on the day.
-            val reason = judged.skip?.takeIf { it in DEFINITE_SKIPS } ?: continue
-            val actionId = actions.claim(tenant.id, p, judged.productId, p.decidedBy, p.decidedAt, now) ?: continue
-            actions.finish(tenant.id, actionId, null, null, ActionOutcome.SKIPPED_CHANGED, reason, now)
-            proposals.finishExecution(tenant.id, p.id, ProposalState.SKIPPED_CHANGED, now)
-            log.info("tenant {}: scheduled proposal {} skipped before its date: {}", tenant.id, p.id, reason)
-            skipped++
+            val ended = try {
+                isolated { preflightOne(tenant, p, job, ctx, now) }
+            } catch (e: Exception) {
+                log.warn("tenant {}: the preflight of scheduled proposal {} failed, left for later: {}", tenant.id, p.id, e.javaClass.simpleName)
+                false
+            }
+            if (ended) skipped++
         }
         return skipped
     }
 
+    /** One scheduled row: true when a definite skip ended it. */
+    private fun preflightOne(tenant: Tenant, p: Proposal, job: ScanJob, ctx: Lazy<ProposalContext>, now: Instant): Boolean {
+        val judged = judge(tenant, p, job, ctx)
+        // Ruling 644: only a definite change ends a schedule before its date; an unsure one is the claim's to judge on the day.
+        val reason = judged.skip?.takeIf { it in DEFINITE_SKIPS } ?: return false
+        val actionId = actions.claim(tenant.id, p, judged.productId, p.decidedBy, p.decidedAt, now) ?: return false
+        actions.finish(tenant.id, actionId, null, null, ActionOutcome.SKIPPED_CHANGED, reason, now)
+        proposals.finishExecution(tenant.id, p.id, ProposalState.SKIPPED_CHANGED, now)
+        log.info("tenant {}: scheduled proposal {} skipped before its date: {}", tenant.id, p.id, reason)
+        return true
+    }
+
     /**
-     * Spec §4.3 step 2 and the eligibility checks (scheduled actions spec §3.2 step 6): why [p] no longer describes the world on
+     * Spec §4.3 step 2 and the eligibility checks (scheduled actions spec §3.2 step 7): why [p] no longer describes the world on
      * [job], or null. [ctx] is the write check's context, built from [now] when not given. The claim and [preflightScheduled]
      * judge by this one function, so the two cannot drift (ruling 34's "one function", extended).
      */

@@ -192,6 +192,8 @@ data class Proposal(
     val undoOfActionId: UUID? = null,
     /** Set on an APPROVED row that runs on a date (scheduled actions spec §1, ruling 600); null for an immediate approval. */
     val schedule: Schedule? = null,
+    /** When the admin chose Run now on this approval's schedule (ruling 657); null when it never had one or ran on its date. */
+    val runNowAt: Instant? = null,
 )
 
 /**

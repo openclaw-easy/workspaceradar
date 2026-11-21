@@ -10,11 +10,19 @@ import com.licencereclaim.persistence.AddOnRepository
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.ProposalRepository
+import com.licencereclaim.persistence.SeatRecord
+import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.savings.PlanType
 import com.licencereclaim.scan.SavingsRecomputeService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.never
+import org.mockito.kotlin.spy
+import org.mockito.kotlin.verify
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.test.util.AopTestUtils
 import org.springframework.test.util.ReflectionTestUtils
 import java.time.Clock
@@ -49,6 +57,8 @@ class ActionExecutorScheduleTest : ActionsTestBase() {
     @Autowired lateinit var addOnRepository: AddOnRepository
     @Autowired lateinit var recompute: SavingsRecomputeService
     @Autowired lateinit var entitlement: Entitlement
+    @Autowired lateinit var jdbcTemplate: JdbcTemplate
+    @Autowired lateinit var txManager: PlatformTransactionManager
 
     private val start: Instant = Instant.now().truncatedTo(ChronoUnit.MICROS)
     private val clock = MovableClock(start)
@@ -90,6 +100,7 @@ class ActionExecutorScheduleTest : ActionsTestBase() {
     fun `the Spring executor asks the billing entitlement, not the default that says everyone is paid`() {
         val target = AopTestUtils.getUltimateTargetObject<ActionExecutor>(executor)
         assertThat(ReflectionTestUtils.getField(target, "entitlement")).isSameAs(entitlement).isNotSameAs(Entitlement.EVERYONE)
+        assertThat(ReflectionTestUtils.getField(target, "txManager")).describedAs("the preflight's savepoints (ruling 658)").isSameAs(txManager)
     }
 
     @Test
@@ -315,5 +326,78 @@ class ActionExecutorScheduleTest : ActionsTestBase() {
         val ran = ex.runPending(t)
         assertThat(ran.map { it.outcome to it.reason }).contains(ActionOutcome.SKIPPED_CHANGED to "SEAT_NOT_JUDGED", ActionOutcome.SKIPPED_CHANGED to "PRODUCT_UNKNOWN")
         assertThat(writer.calls).isEmpty()
+    }
+
+    /** Final review item 3 (ruling 655): a lapsed plan on the day says NOT_PAID, the hold the admin can act on, not "run a scan". */
+    @Test
+    fun `a lapsed plan on the day holds NOT_PAID before the scan's age is looked at`() {
+        val t = scanned("unpaid-stale")
+        val p = release(t)
+        val s = schedule(t, p)
+        jobs.backdateStartedAt(jobs.latestFinished(t)!!.id, start.minus(ActionRules.MAX_SCAN_AGE).minusSeconds(60))
+        clock.moveTo(s.dueAt)
+        assertThat(executor(paid = false).execute(tenants.find(t)!!, p.id)).isNull()
+        assertThat(proposals.find(t, p.id)!!.holdReason).describedAs("the payment first: a lapsed plan has no rescans").isEqualTo(HoldReason.NOT_PAID)
+        assertThat(executor(paid = true).execute(tenants.find(t)!!, p.id)).isNull()
+        assertThat(proposals.find(t, p.id)!!.holdReason).describedAs("paid again: now the scan").isEqualTo(HoldReason.SCAN_STALE)
+        assertThat(writer.calls).isEmpty()
+    }
+
+    /** Final review item 5 (ruling 656): one entitlement read per sweep, and a row held for payment builds no write-check context. */
+    @Test
+    fun `a sweep of a lapsed domain reads the entitlement once and builds no context`() {
+        val t = scanned("unpaid-sweep")
+        val rows = listOf("bs-dormant-0@", "bs-dormant-2@").map { immediate(t, release(t, it)) }
+        var reads = 0
+        val contexts = spy(proposalContexts)
+        val ex = ActionExecutor(
+            agentProps, tenants, jobs, proposals, findings, seats, results, addOnRepository, credentials, actions, writerFactory, contexts, clock,
+            entitlement = Entitlement { reads++; false },
+        )
+        assertThat(ex.runPending(t)).isEmpty()
+        assertThat(rows.map { proposals.find(t, it.id)!!.holdReason }).containsOnly(HoldReason.NOT_PAID)
+        assertThat(reads).describedAs("once per sweep, not once per row").isEqualTo(1)
+        verify(contexts, never()).forWriteCheck(any(), any(), any(), any())
+        assertThat(ex.runPending(t)).isEmpty()
+        assertThat(reads).describedAs("the next sweep reads it again").isEqualTo(2)
+    }
+
+    /**
+     * Final review item 7 (ruling 658): the preflight runs inside the scan hook's reconcile transaction, so a row whose judgement
+     * throws (here a real SQL error, which aborts a Postgres transaction) costs only that row: the others are judged, and the
+     * transaction's later writes (the hook's marker) still commit.
+     */
+    @Test
+    fun `a preflight row that throws is rolled back to its savepoint, and the other rows and the transaction's later writes commit`() {
+        val t = scanned("preflight-throws")
+        val tenant = tenants.find(t)!!
+        val broken = release(t, "bs-dormant-0@")
+        val resolved = release(t, "bs-dormant-2@")
+        schedule(t, broken, tomorrow(t))
+        schedule(t, resolved, tomorrow(t).plusDays(1))
+        findings.byIds(t, resolved.findingIds).forEach { f ->
+            jdbc.sql("update agent_finding set resolved_at = now() where tenant_id = ? and id = ?").params(t, f.id).update()
+        }
+        val failing = object : SeatRepository(jdbc, jdbcTemplate) {
+            override fun find(tenantId: UUID, seatId: UUID): SeatRecord? {
+                if (seatId == broken.subjectId) jdbc.sql("select 1 / 0").query(Int::class.java).single()
+                return super.find(tenantId, seatId)
+            }
+        }
+        val ex = ActionExecutor(
+            agentProps, tenants, jobs, proposals, findings, failing, results, addOnRepository, credentials, actions, writerFactory, proposalContexts, clock,
+            entitlement = entitlement, txManager = txManager,
+        )
+        val job = jobs.latestFinished(t)!!
+        val skipped = jobs.inTenantLock(t) {
+            val n = ex.preflightScheduled(tenant, job, clock.instant())
+            jobs.markAgentReconciled(t, job.id)
+            n
+        }
+        assertThat(skipped).isEqualTo(1)
+        assertThat(proposals.find(t, broken.id)!!.state).describedAs("left for the next scan or the day").isEqualTo(ProposalState.APPROVED)
+        assertThat(actions.latestForProposal(t, broken.id)).isNull()
+        assertThat(proposals.find(t, resolved.id)!!.state).isEqualTo(ProposalState.SKIPPED_CHANGED)
+        assertThat(jobs.latestFinished(t)!!.agentReconciledAt).describedAs("the reconcile's marker committed").isNotNull()
     }
 }

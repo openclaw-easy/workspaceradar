@@ -13,7 +13,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.UUID
 
-/** Scheduled actions spec §1.2–§1.4, §2, §3.2 step 7; rulings 603, 605, 606, 608, 609. */
+/** Scheduled actions spec §1.2–§1.4, §2, §3.2 step 8; rulings 603, 605, 606, 608, 609. */
 class ScheduleRulesTest {
     private val today = LocalDate.of(2026, 11, 21)
     private val now = Instant.parse("2026-11-21T10:00:00Z")

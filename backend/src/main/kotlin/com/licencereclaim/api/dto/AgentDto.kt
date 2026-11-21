@@ -1,5 +1,6 @@
 package com.licencereclaim.api.dto
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.licencereclaim.agent.AdminState
 import com.licencereclaim.agent.CreatedVia
 import com.licencereclaim.agent.FindingKind
@@ -147,7 +148,15 @@ data class ProposalDto(
     val schedule: ScheduleDto? = null,
     /** Spec §2: for a release of a suspended seat, the day the admin log shows it suspended (the latest `SUSPEND_USER`); null when not known. */
     val suspendedOn: LocalDate? = null,
+    /**
+     * Ruling 659: on a waiting scheduled release whose plan changed since it was scheduled, its figure under the plan declared now
+     * (the dialog that confirms the date says what waiting costs on it); null otherwise. The row's own figure stays the approved one.
+     */
+    val currentFigure: CurrentFigureDto? = null,
 )
+
+/** A release's figure under the plan declared now (ruling 659): the monthly amount, its currency and provenance, and when it lands. */
+data class CurrentFigureDto(val monthlyMinor: Long?, val currency: Currency?, val provenance: PriceProvenance?, val realisable: Realisable)
 
 /**
  * Scheduled actions spec §8: an approval's date and the zone it was scheduled in (an IANA id), when it is due (06:00 local), the
@@ -259,8 +268,12 @@ data class DecisionRequestDto(
     val snoozeDays: Int? = null,
     /** With DECLINE: for a release or suspension, never propose on this seat again (an `IGNORE_SEAT` preference); for a review, its findings are ignored. */
     val never: Boolean? = null,
-    /** With APPROVE only (scheduled actions spec §8): the date to run it on; null runs it now. Ignored with any other decision. */
-    val scheduledFor: LocalDate? = null,
+    /**
+     * With APPROVE only (scheduled actions spec §8): the date to run it on, an ISO date string; absent or JSON null runs it now.
+     * Anything else that is not a date is a 400 (ruling 653): read as JSON, since Jackson reads "" as a null [LocalDate].
+     * Ignored with any other decision.
+     */
+    val scheduledFor: JsonNode? = null,
 )
 
 data class FindingStateRequestDto(val state: AdminState, val until: LocalDate? = null, val reason: String? = null)

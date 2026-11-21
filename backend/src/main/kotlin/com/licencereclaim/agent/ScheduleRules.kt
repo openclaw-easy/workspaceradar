@@ -87,7 +87,7 @@ object ScheduleRules {
     fun expiresAt(s: Schedule): Instant = s.runBy.plus(Duration.ofDays(ProposalRules.EXPIRES_AFTER_DAYS))
 
     /**
-     * Spec §3.2 step 7 (ruling 609): the plan type is not the one scheduled under, or the plan is annual and its renewal date is
+     * Spec §3.2 step 8 (ruling 609): the plan type is not the one scheduled under, or the plan is annual and its renewal date is
      * not the one scheduled under. A currency, price or zone change is not a plan change.
      */
     fun planChanged(s: Schedule, tenant: Tenant): Boolean =

@@ -50,6 +50,8 @@ data class ActionRecord(
     val undoClosedAt: Instant? = null,
     /** The schedule the action ran or was skipped under, copied by the claim (scheduled actions spec §3.2); null for an immediate approval. */
     val scheduled: ActionSchedule? = null,
+    /** When the admin chose Run now on the approval's schedule (ruling 657), copied by the claim; null otherwise. */
+    val runNowAt: Instant? = null,
 )
 
 /** What an evidence row keeps of its proposal's [Schedule] (V47): the date, the zone, when it was due, when the date was set. */

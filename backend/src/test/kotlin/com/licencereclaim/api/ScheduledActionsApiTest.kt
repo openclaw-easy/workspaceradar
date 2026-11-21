@@ -47,6 +47,7 @@ class ScheduledActionsApiTest : ActionsTestBase() {
     @Autowired lateinit var credentials: CredentialRepository
     @Autowired lateinit var proposalRepo: ProposalRepository
     @Autowired lateinit var decisions: ProposalDecisionService
+    @Autowired lateinit var recompute: com.licencereclaim.scan.SavingsRecomputeService
 
     private val base = "/api/v1/agent"
     private val admin = "admin@agent.test"
@@ -205,6 +206,7 @@ class ScheduledActionsApiTest : ActionsTestBase() {
         assertThat(json(out.contentAsString)["error"].asText()).isEqualTo("DATE_OUT_OF_RANGE")
         assertThat(proposalRepo.find(t, id)!!.schedule!!.scheduledFor).isEqualTo(later)
 
+        val beforeRunNow = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS)
         assertThat(schedule(t, id, """{"scheduledFor":null}""").status).isEqualTo(204)
         val ran = getJson(t, "$base/proposals/$id")
         assertThat(ran["state"].asText()).isEqualTo("EXECUTED")
@@ -213,6 +215,14 @@ class ScheduledActionsApiTest : ActionsTestBase() {
         val action = getJson(t, "$base/actions").single { it["proposalId"].asText() == id.toString() }
         assertThat(action["scheduledFor"].isNull).isTrue()
         assertThat(action["dueAt"].isNull).isTrue()
+        // Ruling 657: the Run now moment is kept, on the proposal and on its evidence, so the trail says the date was overridden.
+        val runNowAt = Instant.parse(action["runNowAt"].asText())
+        assertThat(runNowAt).isBetween(beforeRunNow, Instant.now())
+        assertThat(proposalRepo.find(t, id)!!.runNowAt).isEqualTo(runNowAt)
+        assertThat(Instant.parse(getJson(t, "$base/actions/${action["id"].asText()}")["runNowAt"].asText())).isEqualTo(runNowAt)
+        // An approval scheduled and run on its date, or one never scheduled, carries none.
+        val plain = json(decide(t, release(t, "bs-dormant-2@"), """{"decision":"APPROVE"}""").contentAsString)["proposal"]["id"].asText()
+        assertThat(getJson(t, "$base/actions").single { it["proposalId"].asText() == plain }["runNowAt"].isNull).isTrue()
 
         val again = schedule(t, id, """{"scheduledFor":"$later"}""")
         assertThat(again.status).describedAs("an executed row has nothing to re-date").isEqualTo(409)
@@ -291,6 +301,81 @@ class ScheduledActionsApiTest : ActionsTestBase() {
         assertThat(body["refused"].single()["reason"].asText()).isEqualTo("NOT_SCHEDULABLE")
         assertThat(listOf(a, b).map { proposalRepo.find(t, it)!!.schedule!!.scheduledFor }).containsOnly(date)
         assertThat(writer.calls).isEmpty()
+    }
+
+    /**
+     * Final review (Rule 8, ruling 653): only an absent key or an explicit null means "now" on POST approve and approve-all. An
+     * empty or blank string, or a word, is a 400 and nothing is approved: Jackson would read "" as null, an immediate approval
+     * that reaches Google within a minute.
+     */
+    @Test
+    fun `an empty, blank or unparseable scheduledFor on approve or approve-all is a 400 and approves nothing`() {
+        val t = scanned("bad-date")
+        val a = release(t)
+        val b = release(t, "bs-dormant-2@")
+        for (bad in listOf("\"\"", "\" \"", "\"tomorrow\"", "5", "true", "{}")) {
+            val one = decide(t, a, """{"decision":"APPROVE","scheduledFor":$bad}""")
+            assertThat(one.status).describedAs("approve with $bad").isEqualTo(400)
+            assertThat(json(one.contentAsString)["error"].asText()).describedAs("approve with $bad").isEqualTo("SCHEDULED_FOR_INVALID")
+            val all = approveAll(t, """{"ids":["$a","$b"],"scheduledFor":$bad}""")
+            assertThat(all.status).describedAs("approve-all with $bad").isEqualTo(400)
+            assertThat(json(all.contentAsString)["error"].asText()).describedAs("approve-all with $bad").isEqualTo("SCHEDULED_FOR_INVALID")
+        }
+        assertThat(listOf(a, b).map { proposalRepo.find(t, it)!!.state }).containsOnly(ProposalState.PROPOSED)
+        assertThat(writer.calls).describedAs("nothing reached Google").isEmpty()
+
+        // A decision other than APPROVE never reads the date, as before.
+        assertThat(decide(t, b, """{"decision":"SNOOZE","scheduledFor":""}""").status).isEqualTo(204)
+        // An explicit null is now, as an absent key is.
+        assertThat(json(decide(t, a, """{"decision":"APPROVE","scheduledFor":null}""").contentAsString)["proposal"]["state"].asText()).isEqualTo("EXECUTED")
+    }
+
+    /**
+     * Final wave (ruling 659): after a plan change the row is held with the figure it was approved at, and the card's dialog reads
+     * the figure under the plan now (`currentFigure`); confirming the date re-prices the approval at the current plan, so the
+     * approval records the figure it now stands for.
+     */
+    @Test
+    fun `a date confirmed after a plan change re-prices the approval at the current plan, and the held row carries the current figure`() {
+        val renewal = LocalDate.now(berlin).plusDays(120)
+        val t = scanned("reprice", PlanType.ANNUAL_COMMITMENT, renewal)
+        val id = release(t)
+        val date = today(t).plusDays(10)
+        assertThat(decide(t, id, """{"decision":"APPROVE","scheduledFor":"$date"}""").status).isEqualTo(200)
+        val approved = proposalRepo.find(t, id)!!
+        assertThat(approved.realisable).isEqualTo(Realisable.AT_RENEWAL)
+        val sku = approved.skuId!!
+        assertThat(getJson(t, "$base/proposals/$id")["currentFigure"].isNull).describedAs("no plan change, nothing to compare").isTrue()
+
+        // A price change alone holds nothing (ruling 609), and the plan change does; the figure stays the approved one meanwhile.
+        recompute.applyPriceOverride(t, sku, com.licencereclaim.money.Money(approved.monthlyMinor!! + 250, Currency.EUR), admin)
+        recompute.changePlan(t, PlanType.FLEXIBLE, null)
+        val held = getJson(t, "$base/proposals/$id")
+        assertThat(held["holdReason"].asText()).isEqualTo("PLAN_CHANGED")
+        assertThat(held["monthlyMinor"].asLong()).describedAs("what was approved").isEqualTo(approved.monthlyMinor)
+        assertThat(held["currentFigure"]["monthlyMinor"].asLong()).isEqualTo(approved.monthlyMinor + 250)
+        assertThat(held["currentFigure"]["currency"].asText()).isEqualTo("EUR")
+        assertThat(held["currentFigure"]["realisable"].asText()).isEqualTo("NOW")
+
+        assertThat(schedule(t, id, """{"scheduledFor":"$date"}""").status).isEqualTo(204)
+        val confirmed = proposalRepo.find(t, id)!!
+        assertThat(confirmed.holdReason).isNull()
+        assertThat(confirmed.schedule!!.plan).isEqualTo(PlanType.FLEXIBLE)
+        assertThat(confirmed.monthlyMinor).describedAs("the approval records the new figure").isEqualTo(approved.monthlyMinor + 250)
+        assertThat(confirmed.provenance).isEqualTo(PriceProvenance.ADMIN_DECLARED)
+        assertThat(confirmed.realisable).isEqualTo(Realisable.NOW)
+        assertThat(getJson(t, "$base/proposals/$id")["currentFigure"].isNull).isTrue()
+        assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
+    fun `approve-all with an explicit null scheduledFor approves now`() {
+        val t = scanned("all-null")
+        val a = release(t)
+        val r = approveAll(t, """{"ids":["$a"],"scheduledFor":null}""")
+        assertThat(r.status).isEqualTo(200)
+        assertThat(json(r.contentAsString)["approved"].map { it.asText() }).containsExactly(a.toString())
+        assertThat(proposalRepo.find(t, a)!!.schedule).isNull()
     }
 
     @Test

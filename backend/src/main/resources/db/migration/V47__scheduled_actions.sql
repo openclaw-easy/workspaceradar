@@ -21,10 +21,16 @@ alter table agent_proposal
     );
 create index agent_proposal_due_idx on agent_proposal (due_at) where state = 'APPROVED' and due_at is not null;
 
+-- When the admin chose Run now on a scheduled approval (ruling 657): the schedule is cleared (ruling 617), and this keeps the
+-- moment the date was overridden. Set only by a Run now; cleared when the approval is returned to a new admin.
+alter table agent_proposal add column run_now_at timestamptz;
+
 -- The schedule an action ran (or was skipped) under, copied by the claim, so the evidence keeps it after the proposal is pruned
 -- (Rule 8). Null for an immediate approval and for Run now (ruling 617).
 alter table action_evidence
     add column scheduled_for  date,
     add column scheduled_zone text,
     add column due_at         timestamptz,
-    add column scheduled_at   timestamptz;
+    add column scheduled_at   timestamptz,
+    -- The proposal's `run_now_at`, copied by the claim (ruling 657): the action ran at once on a date the admin overrode.
+    add column run_now_at     timestamptz;

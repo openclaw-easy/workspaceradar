@@ -1,5 +1,6 @@
 package com.licencereclaim.api.dto
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.annotation.JsonRawValue
 import com.licencereclaim.agent.ActionOutcome
 import com.licencereclaim.agent.ProposalKind
@@ -28,11 +29,16 @@ data class ActionDto(
     val scheduledZone: String? = null,
     val dueAt: Instant? = null,
     val scheduledAt: Instant? = null,
+    /** When the admin chose Run now on the approval's schedule (ruling 657): it ran at once, not on its date. */
+    val runNowAt: Instant? = null,
 )
 
 /** An approval's answer: the proposal as it now stands, and where to send the admin to grant a missing scope (else null). */
 data class ApprovalDto(val proposal: ProposalDto, val grantUrl: String?)
-/** [scheduledFor]: one date for the whole list (scheduled actions spec §6); null approves them to run now. */
-data class ApproveAllRequestDto(val ids: List<UUID> = emptyList(), val scheduledFor: LocalDate? = null)
+/**
+ * [scheduledFor]: one date for the whole list (scheduled actions spec §6), as an ISO date string; absent or JSON null approves
+ * them to run now. Read as JSON, not as a [LocalDate], because Jackson reads "" as null, an immediate approval (ruling 653).
+ */
+data class ApproveAllRequestDto(val ids: List<UUID> = emptyList(), val scheduledFor: JsonNode? = null)
 data class RefusedDto(val id: UUID, val reason: String)
 data class ApproveAllResponseDto(val approved: List<UUID>, val refused: List<RefusedDto>, val grantUrl: String?)

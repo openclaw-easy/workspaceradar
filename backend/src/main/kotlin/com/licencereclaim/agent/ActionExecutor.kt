@@ -1,6 +1,7 @@
 package com.licencereclaim.agent
 
 import com.licencereclaim.auth.OAuthScopes
+import com.licencereclaim.billing.Entitlement
 import com.licencereclaim.google.AddOnProducts
 import com.licencereclaim.google.AddOnTreatment
 import com.licencereclaim.google.write.GoogleCall
@@ -12,8 +13,10 @@ import com.licencereclaim.persistence.AddOnRepository
 import com.licencereclaim.persistence.CredentialRepository
 import com.licencereclaim.persistence.FindingRepository
 import com.licencereclaim.persistence.ProposalRepository
+import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
+import com.licencereclaim.persistence.SeatRecord
 import com.licencereclaim.persistence.SeatRepository
 import com.licencereclaim.persistence.Tenant
 import com.licencereclaim.persistence.TenantRepository
@@ -21,6 +24,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -32,6 +36,10 @@ import java.util.UUID
  * again: the row and the proposal finalised, unless the sweep reaped the claim meanwhile (then
  * neither is touched: the reaped row and the held proposal wait for the next scan). Nothing
  * here throws to its caller; a failure is a FAILED row the admin can see.
+ *
+ * A scheduled approval (scheduled actions spec §3) is claimed only from its `due_at` and never at or after its `run_by`; at
+ * the claim it is also judged on the plan it was scheduled under, and every approval but an undo on the plan being paid. A
+ * scan before its date judges it with the claim's own skip rule ([preflightScheduled]).
  */
 @Component
 class ActionExecutor(
@@ -49,6 +57,8 @@ class ActionExecutor(
     private val contexts: ProposalContexts,
     private val clock: Clock = Clock.systemUTC(),
     private val gates: FeatureGates = FeatureGates(props),
+    /** Spec §3.2 step 8 (ruling 610). Spring injects the billing service; the default is for constructions that predate it. */
+    private val entitlement: Entitlement = Entitlement.EVERYONE,
 ) {
     private val log = LoggerFactory.getLogger(ActionExecutor::class.java)
 
@@ -138,11 +148,17 @@ class ActionExecutor(
         return actions.find(tenant.id, claim.actionId)
     }
 
-    /** Under the lock: every check of spec §4.3 steps 1, 2 and 4, then the claim. */
+    /**
+     * Under the lock: every check of spec §4.3 steps 1, 2 and 4, then the claim, in the order of scheduled actions spec §3.2:
+     * not approved or held for a scan or the admin, expired, a review, a schedule past its window ([HoldReason.SCHEDULE_MISSED]),
+     * a stale scan, the skips ([judge]), a schedule whose plan changed ([HoldReason.PLAN_CHANGED]), not paid
+     * ([HoldReason.NOT_PAID]), the rate, the scope. A scheduled row not yet due is never claimed (ruling 629).
+     */
     private fun claim(tenant: Tenant, proposalId: UUID): Claim {
         val now = clock.instant()
         val p = proposals.find(tenant.id, proposalId) ?: return Claim.None
-        if (p.state != ProposalState.APPROVED || p.holdReason == HoldReason.UNKNOWN_OUTCOME) return Claim.None
+        // UNKNOWN_OUTCOME waits for a scan; SCHEDULE_MISSED and PLAN_CHANGED for the admin's new date (ruling 629).
+        if (p.state != ProposalState.APPROVED || p.holdReason in HoldReason.NOT_RUN_AGAIN) return Claim.None
         if (actions.hasUnknownOutcome(tenant.id, p.id)) {
             // An earlier attempt may have reached Google, and its hold never landed (a reaper from before the reap held in the
             // same statement, or a hand edit). Never sent again: held, so only the next scan's settleUnknown ends it (ruling 21).
@@ -156,7 +172,12 @@ class ActionExecutor(
             return Claim.None
         }
         if (p.kind == ProposalKind.REVIEW) return Claim.None
+        val schedule = p.schedule
+        // Never before its date: the runner's query leaves it out until due_at, and so does a direct call.
+        if (schedule != null && now.isBefore(schedule.dueAt)) return Claim.None
         fun hold(reason: HoldReason): Claim { proposals.setHold(tenant.id, p.id, reason); return Claim.None }
+        // Before the scan check: a missed date needs no scan to be missed (ruling 612). Never a late run (ruling 606).
+        if (schedule != null && !now.isBefore(schedule.runBy)) return hold(HoldReason.SCHEDULE_MISSED)
 
         // An undo rests on no finding and needs no fresh scan: it reads Google itself, and a domain whose plan lapsed has no
         // rescans, while undoing is never paid. It would otherwise wait for a scan that never comes, and expire.
@@ -164,6 +185,70 @@ class ActionExecutor(
         val job = jobs.latestFinished(tenant.id)
         if (!isUndo && job?.startedAt?.isBefore(now.minus(ActionRules.MAX_SCAN_AGE)) != false) return hold(HoldReason.SCAN_STALE)
 
+        val judged = judge(tenant, p, job, writeCheck(tenant, job, now))
+        val skip = judged.skip
+        // Only what would reach Google waits for the plan, the payment, the rate or a scope; a skip calls nothing, so it need not.
+        if (skip == null) {
+            // Ruling 609: the saving that was approved lands as approved only under the plan and renewal date it was scheduled under.
+            if (schedule != null && ScheduleRules.planChanged(schedule, tenants.find(tenant.id) ?: tenant)) return hold(HoldReason.PLAN_CHANGED)
+            // Ruling 610: approve checked paid at the click, which may be months before the run; an undo is never paid (ruling 16).
+            if (!isUndo && !entitlement.isPaid(tenant)) return hold(HoldReason.NOT_PAID)
+            if (actions.countSince(tenant.id, now.minus(Duration.ofDays(1))) >= ActionRules.MAX_PER_DAY) return hold(HoldReason.RATE_LIMITED)
+            if (ActionRules.needsDirectoryWrite(p.kind) && !OAuthScopes.hasDirectoryWrite(credentials.grantedScopes(tenant.id))) return hold(HoldReason.SCOPE_REQUIRED)
+            if (p.holdReason != null) proposals.setHold(tenant.id, p.id, null)
+        }
+        val actionId = actions.claim(tenant.id, p, judged.productId, p.decidedBy, p.decidedAt, now) ?: return Claim.None
+        if (skip != null) {
+            actions.finish(tenant.id, actionId, null, null, ActionOutcome.SKIPPED_CHANGED, skip, now)
+            proposals.finishExecution(tenant.id, p.id, ProposalState.SKIPPED_CHANGED, now)
+            return Claim.Skipped(actionId)
+        }
+        val seat = judged.seat!!
+        return Claim.Go(actionId, p, seat.primaryEmail, seat.googleUserId, judged.productId)
+    }
+
+    /**
+     * Scheduled actions spec §3.3 (ruling 611): every scheduled approval not yet claimed, due or not, held or not, judged on
+     * [job] by the claim's own skip rule ([judge]). A skip ends as the claim ends one: an evidence row (outcome SKIPPED_CHANGED,
+     * its reason, the schedule, no call) and the proposal SKIPPED_CHANGED. No Google call; the daily rate does not count it. A
+     * row still valid is left alone. The caller (the scan hook) holds the tenant lock. Nothing while actions are off. Returns
+     * how many were skipped.
+     */
+    fun preflightScheduled(tenant: Tenant, job: ScanJob, now: Instant): Int {
+        if (!props.actionsEnabled) return 0
+        val rows = proposals.scheduledWaiting(tenant.id)
+        if (rows.isEmpty()) return 0
+        val ctx = writeCheck(tenant, job, now)
+        var skipped = 0
+        for (p in rows) {
+            val judged = judge(tenant, p, job, ctx)
+            val reason = judged.skip ?: continue
+            val actionId = actions.claim(tenant.id, p, judged.productId, p.decidedBy, p.decidedAt, now) ?: continue
+            actions.finish(tenant.id, actionId, null, null, ActionOutcome.SKIPPED_CHANGED, reason, now)
+            proposals.finishExecution(tenant.id, p.id, ProposalState.SKIPPED_CHANGED, now)
+            log.info("tenant {}: scheduled proposal {} skipped before its date: {}", tenant.id, p.id, reason)
+            skipped++
+        }
+        return skipped
+    }
+
+    /**
+     * Spec §4.3 step 2 and the eligibility checks (scheduled actions spec §3.2 step 6): why [p] no longer describes the world on
+     * [job], or null. [ctx] is the write check's context, built from [now] when not given. The claim and [preflightScheduled]
+     * judge by this one function, so the two cannot drift (ruling 34's "one function", extended).
+     */
+    fun skipReason(tenant: Tenant, p: Proposal, job: ScanJob?, ctx: ProposalContext?, now: Instant): String? =
+        judge(tenant, p, job, ctx?.let(::lazyOf) ?: writeCheck(tenant, job, now)).skip
+
+    /** The write check's context on [job], built only when a seat needs judging (an undo, or a row with no seat, never reads it). */
+    private fun writeCheck(tenant: Tenant, job: ScanJob?, now: Instant): Lazy<ProposalContext> =
+        lazy { contexts.forWriteCheck(tenant, job!!, now, now.atZone(tenant.timeZone).toLocalDate()) }
+
+    /** What [judge] found: the product the claim records, the seat, and the skip reason (null: go on). */
+    private data class Judged(val productId: String?, val seat: SeatRecord?, val skip: String?)
+
+    private fun judge(tenant: Tenant, p: Proposal, job: ScanJob?, ctx: Lazy<ProposalContext>): Judged {
+        val isUndo = p.undoOfActionId != null
         val seat = p.subjectId?.let { seats.find(tenant.id, it) }
         val open = findings.byIds(tenant.id, p.findingIds)
         // An undo rests on no finding; anything else must still describe the world (spec §4.3 step 2).
@@ -184,9 +269,7 @@ class ActionExecutor(
         val addOnNotReleasable = addOnProduct != null && AddOnProducts.treatment(addOnProduct, p.skuId!!) != AddOnTreatment.RELEASABLE
         // Eligibility is judged again here, on the newest scan: a seat that became an admin, the connected admin, active or
         // not judgeable since the approval is never written to (spec §4.2). An undo puts back what this app changed: exempt.
-        val blocked = if (seat != null && !isUndo) {
-            ProposalRules.writeBlocker(seat.id, contexts.forWriteCheck(tenant, job!!, now, now.atZone(tenant.timeZone).toLocalDate()))
-        } else null
+        val blocked = if (seat != null && !isUndo) ProposalRules.writeBlocker(seat.id, ctx.value) else null
         val skip = when {
             ActionRules.needsDirectoryWrite(p.kind) && !gates.suspensions(tenant) -> "SUSPENSIONS_OFF"
             seat == null -> "SEAT_GONE"
@@ -196,19 +279,7 @@ class ActionExecutor(
             addOnNotReleasable -> "SEAT_NOT_ELIGIBLE"
             else -> null
         }
-        // Only what would reach Google waits for the rate or a scope; a skip calls nothing, so it need not.
-        if (skip == null) {
-            if (actions.countSince(tenant.id, now.minus(Duration.ofDays(1))) >= ActionRules.MAX_PER_DAY) return hold(HoldReason.RATE_LIMITED)
-            if (ActionRules.needsDirectoryWrite(p.kind) && !OAuthScopes.hasDirectoryWrite(credentials.grantedScopes(tenant.id))) return hold(HoldReason.SCOPE_REQUIRED)
-            if (p.holdReason != null) proposals.setHold(tenant.id, p.id, null)
-        }
-        val actionId = actions.claim(tenant.id, p, productId, p.decidedBy, p.decidedAt, now) ?: return Claim.None
-        if (skip != null) {
-            actions.finish(tenant.id, actionId, null, null, ActionOutcome.SKIPPED_CHANGED, skip, now)
-            proposals.finishExecution(tenant.id, p.id, ProposalState.SKIPPED_CHANGED, now)
-            return Claim.Skipped(actionId)
-        }
-        return Claim.Go(actionId, p, seat!!.primaryEmail, seat.googleUserId, productId)
+        return Judged(productId, seat, skip)
     }
 
     private data class Performed(val precheck: GoogleCall?, val write: GoogleCall?, val outcome: ActionOutcome, val reason: String?, val identity: GoogleCall? = null)

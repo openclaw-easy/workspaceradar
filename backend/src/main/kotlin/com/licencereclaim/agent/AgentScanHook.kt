@@ -36,6 +36,11 @@ class AgentScanHook(
     private val contexts: ProposalContexts,
     private val runner: ActionRunner,
     private val figures: OpenProposalFigures,
+    /**
+     * Judges each scheduled approval again on this scan ([ActionExecutor.preflightScheduled], ruling 611). Spring injects it;
+     * a construction without one (a test about something else) skips that step.
+     */
+    private val executor: ActionExecutor? = null,
     /** Routines hook in here (Task 10) without this class knowing them. */
     private val listeners: List<Listener> = emptyList(),
 ) : ScanFinishedListener {
@@ -107,6 +112,9 @@ class AgentScanHook(
             // An approval that waits is judged by the executor, in the run below.
             val adminSeats = ctx.adminSeats + setOfNotNull(ctx.connectedAdminSeat)
             proposals.skipProposedOnSeats(tenantId, adminSeats + ctx.activeSeats + ctx.degradedSeats, now)
+            // Scheduled actions spec §3.3: the two skips above leave scheduled rows alone; they are judged here by the claim's own
+            // rule, so a schedule that will not happen ends now, with an evidence row, not on its date. No Google call.
+            executor?.preflightScheduled(locked, job, now)
             // Spec 2026-11-19 (admin log) §4.1: a seat that now holds an Archived User licence is past the review's question, and
             // one that became an admin or the connected admin is never to be archived (ruling 270); active and degraded keep
             // theirs (ruling 264).

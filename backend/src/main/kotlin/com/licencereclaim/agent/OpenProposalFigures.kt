@@ -21,6 +21,10 @@ import java.util.UUID
  * propose only what has a figure, and `SKIPPED_CHANGED` carries no cool-down, so a later scan proposes it again once it
  * has one. One the admin made stays, without a figure, saying so, as it would have been made. An APPROVED row is left:
  * it records what the admin approved.
+ *
+ * A scheduled approval is the one exception (scheduled actions spec §3.4, ruling 609): its figure stays, but a plan type, or an
+ * annual renewal date, other than the one it was scheduled under holds it PLAN_CHANGED at once, so Home and the briefing say so
+ * before the date. A currency or price change does not.
  */
 @Component
 class OpenProposalFigures(
@@ -34,7 +38,10 @@ class OpenProposalFigures(
     private val clock: Clock = Clock.systemUTC(),
 ) : FiguresChangedListener {
 
+    /** The caller holds the tenant lock, with the plan already written (`SavingsRecomputeService`). */
     override fun figuresChanged(tenantId: UUID) {
+        // Before the enabled check: a hold only keeps a schedule from running, which is always the safe side.
+        tenants.find(tenantId)?.let { proposals.holdPlanChanged(tenantId, it.planType, it.renewalDate) }
         if (props.enabled) refresh(tenantId)
     }
 

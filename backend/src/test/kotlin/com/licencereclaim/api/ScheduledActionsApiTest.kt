@@ -1,0 +1,405 @@
+package com.licencereclaim.api
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.licencereclaim.agent.ActionsTestBase
+import com.licencereclaim.agent.AgentTestBase
+import com.licencereclaim.agent.DecisionChannel
+import com.licencereclaim.agent.ProposalCandidate
+import com.licencereclaim.agent.ProposalDecisionService
+import com.licencereclaim.agent.ProposalKind
+import com.licencereclaim.agent.ProposalState
+import com.licencereclaim.agent.Realisable
+import com.licencereclaim.agent.ScheduleRules
+import com.licencereclaim.agent.SubjectType
+import com.licencereclaim.auth.OAuthController
+import com.licencereclaim.billing.Entitlement
+import com.licencereclaim.google.FixtureDomain
+import com.licencereclaim.money.Currency
+import com.licencereclaim.persistence.CredentialRepository
+import com.licencereclaim.persistence.ProposalRepository
+import com.licencereclaim.pricing.PriceProvenance
+import com.licencereclaim.savings.PlanType
+import com.licencereclaim.signedIn
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.MediaType
+import org.springframework.test.util.AopTestUtils
+import org.springframework.test.util.ReflectionTestUtils
+import org.springframework.test.web.servlet.MockHttpServletRequestDsl
+import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
+import org.springframework.test.web.servlet.put
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.util.UUID
+
+/**
+ * Scheduled approved actions through the HTTP surface (spec §4.1, §5.4, §5.5, §6, §8): approve with a date, approve-all with a
+ * date, `PUT /proposals/{id}/schedule`, `GET /schedule-options`, the schedule on proposals and actions, and both CSVs. Actions on,
+ * Google's writes going to the scripted fake.
+ */
+class ScheduledActionsApiTest : ActionsTestBase() {
+    @Autowired lateinit var credentials: CredentialRepository
+    @Autowired lateinit var proposalRepo: ProposalRepository
+    @Autowired lateinit var decisions: ProposalDecisionService
+
+    private val base = "/api/v1/agent"
+    private val admin = "admin@agent.test"
+    private val berlin = ZoneId.of("Europe/Berlin")
+
+    private fun scanned(tag: String, plan: PlanType? = null, renewal: LocalDate? = null): UUID {
+        seedPrices()
+        val tenant = tenants.create("C-sched-api-$tag", "sched-api-$tag.test")
+        if (plan != null) tenants.updatePlan(tenant.id, plan, renewal)
+        credentials.save(tenant.id, admin, "refresh-$tag", listOf("scope"))
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+        return tenant.id
+    }
+
+    private fun today(t: UUID): LocalDate = ScheduleRules.today(tenants.find(t)!!, Instant.now())
+
+    private fun json(body: String): JsonNode = objectMapper.readTree(body)
+
+    private fun MockHttpServletRequestDsl.admin(tenantId: UUID) {
+        signedIn(tenantId)
+        sessionAttr(OAuthController.ADMIN_EMAIL_ATTRIBUTE, admin)
+    }
+
+    private fun getJson(t: UUID, path: String): JsonNode =
+        json(mockMvc.get(path) { admin(t) }.andExpect { status { isOk() } }.andReturn().response.contentAsString)
+
+    private fun decide(t: UUID, id: Any, body: String) = mockMvc.post("$base/proposals/$id/decision") {
+        admin(t); contentType = MediaType.APPLICATION_JSON; content = body
+    }.andReturn().response
+
+    private fun schedule(t: UUID, id: Any, body: String, crossSite: Boolean = false) = mockMvc.put("$base/proposals/$id/schedule") {
+        admin(t); contentType = MediaType.APPLICATION_JSON; content = body
+        if (crossSite) header("Sec-Fetch-Site", "cross-site")
+    }.andReturn().response
+
+    private fun approveAll(t: UUID, body: String) = mockMvc.post("$base/proposals/approve-all") {
+        admin(t); contentType = MediaType.APPLICATION_JSON; content = body
+    }.andReturn().response
+
+    private fun release(t: UUID, prefix: String = "bs-dormant-0@"): UUID {
+        val seat = seatIdByEmailPrefix(t, prefix)
+        return proposalRepo.openForSeat(t, seat).first { it.kind == ProposalKind.RELEASE_LICENCE }.id
+    }
+
+    private fun review(t: UUID): UUID = proposalRepo.insertAll(
+        t, listOf(ProposalCandidate(ProposalKind.REVIEW, SubjectType.SEAT, seatIdByEmailPrefix(t, "bs-active-0@"), null, emptyList(), null, null, null, Realisable.NONE, "check", "https://admin.google.com/ac/users")),
+        Instant.now(), Instant.now().plus(Duration.ofDays(14)),
+    ).single()
+
+    private fun dueAt(date: LocalDate): Instant = ZonedDateTime.of(date, LocalTime.of(6, 0), berlin).toInstant()
+
+    /** Moves a waiting schedule's window around now (the check wants `run_by > due_at`), as the clock reaching its date would. */
+    private fun makeDue(t: UUID, id: UUID) {
+        val now = Instant.now()
+        jdbc.sql("update agent_proposal set due_at = ?, run_by = ? where tenant_id = ? and id = ?")
+            .params(java.sql.Timestamp.from(now.minusSeconds(60)), java.sql.Timestamp.from(now.plus(Duration.ofHours(71))), t, id).update()
+    }
+
+    /** Swaps the decision service's entitlement for one that says the tenant is not paid, for [block]. */
+    private fun unpaid(block: () -> Unit) {
+        val target = AopTestUtils.getUltimateTargetObject<ProposalDecisionService>(decisions)
+        val original = ReflectionTestUtils.getField(target, "entitlement")
+        ReflectionTestUtils.setField(target, "entitlement", Entitlement { false })
+        try { block() } finally { ReflectionTestUtils.setField(target, "entitlement", original) }
+    }
+
+    @Test
+    fun `approve with a date answers the scheduled proposal, writes nothing, and lists it with its schedule`() {
+        val t = scanned("approve")
+        val id = release(t)
+        val date = today(t).plusDays(10)
+        val r = decide(t, id, """{"decision":"APPROVE","scheduledFor":"$date"}""")
+        assertThat(r.status).isEqualTo(200)
+        val dto = json(r.contentAsString)["proposal"]
+        assertThat(dto["state"].asText()).isEqualTo("APPROVED")
+        assertThat(dto["holdReason"].isNull).isTrue()
+        assertThat(dto["schedule"]["scheduledFor"].asText()).isEqualTo(date.toString())
+        assertThat(dto["schedule"]["zone"].asText()).isEqualTo("Europe/Berlin")
+        assertThat(Instant.parse(dto["schedule"]["dueAt"].asText())).isEqualTo(dueAt(date))
+        assertThat(Instant.parse(dto["schedule"]["runBy"].asText())).isEqualTo(dueAt(date).plus(Duration.ofHours(72)))
+        assertThat(dto["withdrawable"].asBoolean()).isTrue()
+        assertThat(writer.calls).describedAs("nothing reaches Google before the date").isEmpty()
+
+        val listed = getJson(t, "$base/proposals?state=APPROVED").single { it["id"].asText() == id.toString() }
+        assertThat(listed["schedule"]["scheduledFor"].asText()).isEqualTo(date.toString())
+        assertThat(getJson(t, "$base/proposals/$id")["schedule"]["scheduledFor"].asText()).isEqualTo(date.toString())
+
+        // Parity: an approval without a date runs now and carries no schedule.
+        val now = json(decide(t, release(t, "bs-dormant-2@"), """{"decision":"APPROVE"}""").contentAsString)["proposal"]
+        assertThat(now["state"].asText()).isEqualTo("EXECUTED")
+        assertThat(now["schedule"].isNull).isTrue()
+        // The date is read with APPROVE only.
+        val declined = release(t, "bs-dormant-3@")
+        assertThat(decide(t, declined, """{"decision":"DECLINE","scheduledFor":"$date"}""").status).isEqualTo(204)
+        assertThat(proposalRepo.find(t, declined)!!.let { it.state to it.schedule }).isEqualTo(ProposalState.DECLINED to null)
+    }
+
+    @Test
+    fun `a withdrawn scheduled approval keeps its columns but is no longer shown as scheduled`() {
+        val t = scanned("withdrawn")
+        val id = release(t)
+        assertThat(decide(t, id, """{"decision":"APPROVE","scheduledFor":"${today(t).plusDays(10)}"}""").status).isEqualTo(200)
+        assertThat(decide(t, id, """{"decision":"DECLINE"}""").status).isEqualTo(204)
+        val dto = getJson(t, "$base/proposals/$id")
+        assertThat(dto["state"].asText()).isEqualTo("DECLINED")
+        assertThat(dto["schedule"].isNull).describedAs("never chipped Scheduled once it is no longer an approval").isTrue()
+    }
+
+    @Test
+    fun `a date outside the window is a 400 and a full date or a review is a 409, and nothing is approved`() {
+        val t = scanned("refused")
+        val id = release(t)
+        for (date in listOf(today(t), today(t).minusDays(1), today(t).plusDays(91))) {
+            val r = decide(t, id, """{"decision":"APPROVE","scheduledFor":"$date"}""")
+            assertThat(r.status).describedAs("$date").isEqualTo(400)
+            assertThat(json(r.contentAsString)["error"].asText()).isEqualTo("DATE_OUT_OF_RANGE")
+        }
+        assertThat(proposalRepo.find(t, id)!!.state).isEqualTo(ProposalState.PROPOSED)
+
+        val full = today(t).plusDays(5)
+        val s = ScheduleRules.schedule(full, tenants.find(t)!!, Instant.now())
+        repeat(ScheduleRules.MAX_PER_DATE) {
+            val c = ProposalCandidate(ProposalKind.RELEASE_LICENCE, SubjectType.SEAT, seatIdByEmailPrefix(t, "bs-dormant-4@"), "fill-$it-${UUID.randomUUID()}", emptyList(), 100, Currency.EUR, PriceProvenance.LIST_PRICE_ESTIMATE, Realisable.NOW, "x")
+            val fill = proposalRepo.insertAll(t, listOf(c), Instant.now(), Instant.now().plus(Duration.ofDays(14))).single()
+            assertThat(proposalRepo.approveScheduled(t, fill, admin, DecisionChannel.APP, Instant.now(), s, ScheduleRules.expiresAt(s))).isTrue()
+        }
+        val r = decide(t, id, """{"decision":"APPROVE","scheduledFor":"$full"}""")
+        assertThat(r.status).isEqualTo(409)
+        assertThat(json(r.contentAsString)["reason"].asText()).isEqualTo("SCHEDULE_FULL")
+        assertThat(decide(t, id, """{"decision":"APPROVE","scheduledFor":"${full.plusDays(1)}"}""").status).describedAs("the next day has room").isEqualTo(200)
+
+        val rev = decide(t, review(t), """{"decision":"APPROVE","scheduledFor":"$full"}""")
+        assertThat(rev.status).isEqualTo(409)
+        assertThat(json(rev.contentAsString)["reason"].asText()).isEqualTo("NOT_SCHEDULABLE")
+        assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
+    fun `changing the date answers 204 and re-dates the row, and Run now runs it with no schedule on its evidence`() {
+        val t = scanned("reschedule")
+        val id = release(t)
+        val first = today(t).plusDays(10)
+        assertThat(decide(t, id, """{"decision":"APPROVE","scheduledFor":"$first"}""").status).isEqualTo(200)
+        val later = first.plusDays(3)
+        val moved = schedule(t, id, """{"scheduledFor":"$later"}""")
+        assertThat(moved.status).isEqualTo(204)
+        assertThat(moved.contentAsString).isEmpty()
+        val dto = getJson(t, "$base/proposals/$id")
+        assertThat(dto["schedule"]["scheduledFor"].asText()).isEqualTo(later.toString())
+        assertThat(Instant.parse(dto["schedule"]["dueAt"].asText())).isEqualTo(dueAt(later))
+        assertThat(dto["state"].asText()).isEqualTo("APPROVED")
+        assertThat(writer.calls).isEmpty()
+
+        val out = schedule(t, id, """{"scheduledFor":"${today(t).plusDays(91)}"}""")
+        assertThat(out.status).isEqualTo(400)
+        assertThat(json(out.contentAsString)["error"].asText()).isEqualTo("DATE_OUT_OF_RANGE")
+        assertThat(proposalRepo.find(t, id)!!.schedule!!.scheduledFor).isEqualTo(later)
+
+        assertThat(schedule(t, id, """{"scheduledFor":null}""").status).isEqualTo(204)
+        val ran = getJson(t, "$base/proposals/$id")
+        assertThat(ran["state"].asText()).isEqualTo("EXECUTED")
+        assertThat(ran["schedule"].isNull).describedAs("ruling 617: what ran was an immediate approval").isTrue()
+        assertThat(writer.writes).hasSize(1)
+        val action = getJson(t, "$base/actions").single { it["proposalId"].asText() == id.toString() }
+        assertThat(action["scheduledFor"].isNull).isTrue()
+        assertThat(action["dueAt"].isNull).isTrue()
+
+        val again = schedule(t, id, """{"scheduledFor":"$later"}""")
+        assertThat(again.status).describedAs("an executed row has nothing to re-date").isEqualTo(409)
+        assertThat(json(again.contentAsString)["reason"].asText()).isEqualTo("ALREADY_DECIDED")
+    }
+
+    @Test
+    fun `the schedule body must name the date or an explicit null, and the row must be this tenant's scheduled approval`() {
+        val t = scanned("body")
+        val id = release(t)
+        val date = today(t).plusDays(10)
+        assertThat(decide(t, id, """{"decision":"APPROVE","scheduledFor":"$date"}""").status).isEqualTo(200)
+        for (body in listOf("{}", """{"scheduledFor":5}""", """{"scheduledFor":"15 December"}""", "[]", """{"other":null}""")) {
+            val r = schedule(t, id, body)
+            assertThat(r.status).describedAs(body).isEqualTo(400)
+            assertThat(json(r.contentAsString)["error"].asText()).isEqualTo(AgentController.SCHEDULED_FOR_REQUIRED)
+        }
+        assertThat(proposalRepo.find(t, id)!!.let { it.state to it.schedule?.scheduledFor }).describedAs("an empty body never means Run now")
+            .isEqualTo(ProposalState.APPROVED to date)
+        assertThat(writer.calls).isEmpty()
+
+        // Another tenant's id, or none, is 404; nothing changes on either side.
+        val other = scanned("body-other")
+        assertThat(schedule(other, id, """{"scheduledFor":null}""").status).isEqualTo(404)
+        assertThat(schedule(t, UUID.randomUUID(), """{"scheduledFor":null}""").status).isEqualTo(404)
+        assertThat(proposalRepo.find(t, id)!!.state).isEqualTo(ProposalState.APPROVED)
+
+        // Only a row that has a schedule can be re-dated (ruling 618).
+        val immediate = release(t, "bs-dormant-2@")
+        assertThat(proposalRepo.decide(t, immediate, ProposalState.APPROVED, admin, DecisionChannel.APP, null, null, Instant.now())).isTrue()
+        val r = schedule(t, immediate, """{"scheduledFor":"$date"}""")
+        assertThat(r.status).isEqualTo(409)
+        assertThat(json(r.contentAsString)["reason"].asText()).isEqualTo("NOT_SCHEDULED")
+
+        // CSRF: a cross-site write is refused before the handler, as every other write.
+        assertThat(schedule(t, id, """{"scheduledFor":null}""", crossSite = true).status).isEqualTo(403)
+        assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
+    fun `an unpaid domain is a 402 for approving with a date and for changing one, and nothing changes`() {
+        val t = scanned("unpaid")
+        val id = release(t)
+        val date = today(t).plusDays(10)
+        assertThat(decide(t, id, """{"decision":"APPROVE","scheduledFor":"$date"}""").status).isEqualTo(200)
+        val other = release(t, "bs-dormant-2@")
+        unpaid {
+            val r = schedule(t, id, """{"scheduledFor":null}""")
+            assertThat(r.status).isEqualTo(402)
+            assertThat(json(r.contentAsString)["reason"].asText()).isEqualTo("PAID_FEATURE")
+            assertThat(decide(t, other, """{"decision":"APPROVE","scheduledFor":"$date"}""").status).isEqualTo(402)
+            assertThat(approveAll(t, """{"ids":["$other"],"scheduledFor":"$date"}""").status).isEqualTo(402)
+        }
+        assertThat(proposalRepo.find(t, id)!!.schedule!!.scheduledFor).isEqualTo(date)
+        assertThat(proposalRepo.find(t, other)!!.state).isEqualTo(ProposalState.PROPOSED)
+        assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
+    fun `approve-all with a date schedules each, refuses a review per id, and a date outside the window is a 400 for the call`() {
+        val t = scanned("all")
+        val a = release(t)
+        val b = release(t, "bs-dormant-2@")
+        val rev = review(t)
+        val out = approveAll(t, """{"ids":["$a","$b"],"scheduledFor":"${today(t)}"}""")
+        assertThat(out.status).isEqualTo(400)
+        assertThat(json(out.contentAsString)["error"].asText()).isEqualTo("DATE_OUT_OF_RANGE")
+        assertThat(listOf(a, b).map { proposalRepo.find(t, it)!!.state }).containsOnly(ProposalState.PROPOSED)
+
+        val date = today(t).plusDays(7)
+        val r = approveAll(t, """{"ids":["$a","$b","$rev"],"scheduledFor":"$date"}""")
+        assertThat(r.status).isEqualTo(200)
+        val body = json(r.contentAsString)
+        assertThat(body["approved"].map { it.asText() }).containsExactly(a.toString(), b.toString())
+        assertThat(body["refused"].single()["id"].asText()).isEqualTo(rev.toString())
+        assertThat(body["refused"].single()["reason"].asText()).isEqualTo("NOT_SCHEDULABLE")
+        assertThat(listOf(a, b).map { proposalRepo.find(t, it)!!.schedule!!.scheduledFor }).containsOnly(date)
+        assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
+    fun `a scheduled run carries its schedule on the action and as the last column of the action log`() {
+        val t = scanned("evidence")
+        val id = release(t)
+        val date = today(t).plusDays(3)
+        assertThat(decide(t, id, """{"decision":"APPROVE","scheduledFor":"$date"}""").status).isEqualTo(200)
+        makeDue(t, id)
+        executor.runPending(t)
+        assertThat(writer.writes).hasSize(1)
+
+        val action = getJson(t, "$base/actions").single { it["proposalId"].asText() == id.toString() }
+        assertThat(action["outcome"].asText()).isEqualTo("DONE")
+        assertThat(action["scheduledFor"].asText()).isEqualTo(date.toString())
+        assertThat(action["scheduledZone"].asText()).isEqualTo("Europe/Berlin")
+        assertThat(action["dueAt"].isNull).isFalse()
+        assertThat(action["scheduledAt"].isNull).isFalse()
+        assertThat(getJson(t, "$base/actions/${action["id"].asText()}")["scheduledFor"].asText()).isEqualTo(date.toString())
+
+        // An immediate one beside it: the column is empty.
+        val now = release(t, "bs-dormant-2@")
+        assertThat(decide(t, now, """{"decision":"APPROVE"}""").status).isEqualTo(200)
+        val csv = String(mockMvc.get("$base/actions.csv") { admin(t) }.andReturn().response.contentAsByteArray, Charsets.UTF_8).split("\r\n")
+        assertThat(csv[1]).endsWith(",proposal_id,scheduled_for")
+        assertThat(csv.single { it.contains(",$id,") || it.endsWith(",$id,$date") }).endsWith(",$id,$date")
+        assertThat(csv.single { it.contains(",$now") }).endsWith(",$now,")
+    }
+
+    @Test
+    fun `the options follow the plan - ninety days, the day before an annual renewal with its week-before, or a year`() {
+        val unknown = scanned("opt-unknown")
+        val o = getJson(unknown, "$base/schedule-options")
+        val day = today(unknown)
+        assertThat(o["today"].asText()).isEqualTo(day.toString())
+        assertThat(o["earliest"].asText()).isEqualTo(day.plusDays(1).toString())
+        assertThat(o["latest"].asText()).isEqualTo(day.plusDays(90).toString())
+        assertThat(o["latestReason"].asText()).isEqualTo("NINETY_DAYS")
+        assertThat(o["beforeRenewal"].isNull).isTrue()
+        assertThat(o["zone"].asText()).isEqualTo("Europe/Berlin")
+        assertThat(o["dueTime"].asText()).isEqualTo("06:00")
+
+        val flexible = scanned("opt-flex", PlanType.FLEXIBLE, day.plusDays(30))
+        assertThat(getJson(flexible, "$base/schedule-options").let { it["latestReason"].asText() to it["beforeRenewal"].isNull }).isEqualTo("NINETY_DAYS" to true)
+
+        val renewal = day.plusDays(30)
+        val annual = scanned("opt-annual", PlanType.ANNUAL_COMMITMENT, renewal)
+        val a = getJson(annual, "$base/schedule-options")
+        assertThat(a["latest"].asText()).isEqualTo(renewal.minusDays(1).toString())
+        assertThat(a["latestReason"].asText()).isEqualTo("RENEWAL")
+        assertThat(a["beforeRenewal"].asText()).isEqualTo(renewal.minusDays(7).toString())
+
+        val far = scanned("opt-far", PlanType.ANNUAL_COMMITMENT, day.plusDays(500))
+        val f = getJson(far, "$base/schedule-options")
+        assertThat(f["latest"].asText()).isEqualTo(day.plusDays(366).toString())
+        assertThat(f["latestReason"].asText()).isEqualTo("YEAR")
+        assertThat(f["beforeRenewal"].isNull).describedAs("ruling 626: never a date the approval would refuse").isTrue()
+
+        val noDate = scanned("opt-nodate", PlanType.ANNUAL_COMMITMENT, null)
+        assertThat(getJson(noDate, "$base/schedule-options").let { it["latestReason"].asText() to it["beforeRenewal"].isNull }).isEqualTo("NINETY_DAYS" to true)
+
+        assertThat(mockMvc.get("$base/schedule-options").andReturn().response.status).describedAs("no session").isEqualTo(401)
+    }
+
+    @Test
+    fun `the renewal plan and its CSV say when a seat's release is scheduled`() {
+        val renewal = LocalDate.now(berlin).plusDays(40)
+        val t = scanned("renewal", PlanType.ANNUAL_COMMITMENT, renewal)
+        val seat = seatIdByEmailPrefix(t, "bs-dormant-0@")
+        val email = seats.emails(t)[seat]!!
+        val date = renewal.minusDays(7)
+        assertThat(decide(t, release(t), """{"decision":"APPROVE","scheduledFor":"$date"}""").status).isEqualTo(200)
+        val job = jobs.latestFinished(t)!!.id
+
+        val plan = getJson(t, "/api/v1/scans/$job/renewal-plan")
+        assertThat(plan["state"].asText()).isEqualTo("READY")
+        val rows = plan["seats"].toList()
+        assertThat(rows.single { it["seatId"].asText() == seat.toString() }["scheduledFor"].asText()).isEqualTo(date.toString())
+        assertThat(rows.filter { it["seatId"].asText() != seat.toString() }).allMatch { it["scheduledFor"].isNull }
+
+        val csv = mockMvc.get("/api/v1/scans/$job/renewal-plan.csv") { admin(t) }.andReturn().response.contentAsString.trimEnd().lines()
+        assertThat(csv[1]).endsWith(",suspended,scheduled_for")
+        assertThat(csv.single { it.contains(email) }).endsWith(",$date")
+        assertThat(csv.drop(2).filterNot { it.contains(email) }).allMatch { it.endsWith(",") }
+    }
+}
+
+/** With the agent on and actions off, the schedule endpoints do not exist (spec §11), as `/actions` does not. */
+class ScheduledActionsOffApiTest : AgentTestBase() {
+    @Autowired lateinit var proposalRepo: ProposalRepository
+
+    @Test
+    fun `with actions off the schedule endpoints are 404 and an approval with a date is refused`() {
+        seedPrices()
+        val tenant = tenants.create("C-sched-off", "sched-off.test")
+        orchestrator.runNow(tenant.id, FixtureDomain.THRESHOLD_DAYS, FixtureDomain.client, FixtureDomain.TODAY)
+        val seat = seatIdByEmailPrefix(tenant.id, "bs-dormant-0@")
+        val id = proposalRepo.openForSeat(tenant.id, seat).first { it.kind == ProposalKind.RELEASE_LICENCE }.id
+        assertThat(mockMvc.get("/api/v1/agent/schedule-options") { signedIn(tenant.id) }.andReturn().response.status).isEqualTo(404)
+        assertThat(
+            mockMvc.put("/api/v1/agent/proposals/$id/schedule") { signedIn(tenant.id); contentType = MediaType.APPLICATION_JSON; content = """{"scheduledFor":null}""" }
+                .andReturn().response.status,
+        ).isEqualTo(404)
+        val date = ScheduleRules.today(tenants.find(tenant.id)!!, Instant.now()).plusDays(5)
+        val r = mockMvc.post("/api/v1/agent/proposals/$id/decision") {
+            signedIn(tenant.id); contentType = MediaType.APPLICATION_JSON; content = """{"decision":"APPROVE","scheduledFor":"$date"}"""
+        }.andReturn().response
+        assertThat(r.status).isEqualTo(409)
+        assertThat(objectMapper.readTree(r.contentAsString)["reason"].asText()).isEqualTo("ACTIONS_UNAVAILABLE")
+        assertThat(proposalRepo.find(tenant.id, id)!!.state).isEqualTo(ProposalState.PROPOSED)
+    }
+}

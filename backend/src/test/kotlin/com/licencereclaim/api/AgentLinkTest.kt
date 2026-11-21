@@ -284,6 +284,44 @@ class AgentLinkTest : ActionsTestBase() {
         post(token, "DECLINE").andExpect { status { isBadRequest() } }
     }
 
+    /** Scheduled actions spec §5.7: a proposal scheduled in the app since the email went says so; the page offers no date (ruling 616). */
+    @Test
+    fun `a since-scheduled proposal's page says already approved for its date, and the click changes nothing`() {
+        val s = staged("scheduled")
+        val (token, id) = oneLink(s)
+        val t = tenants.find(s.tenantId)!!
+        val date = com.licencereclaim.agent.ScheduleRules.today(t, Instant.now()).plusDays(10)
+        assertThat(decisions.approve(t, id, s.recipient, DecisionChannel.APP, scheduledFor = date)).isInstanceOf(com.licencereclaim.agent.ApproveOutcome.Approved::class.java)
+        val words = "Already approved for ${date.format(com.licencereclaim.savings.SavingsLabels.longDate)}. Change the date in the app."
+        val page = get(token).andExpect { status { isOk() } }.body()
+        assertThat(page).contains("<title>Already approved</title>").contains(words).contains("href=\"/home\"").contains(address(s.tenantId, id))
+            .doesNotContain("<form").doesNotContain("Release this licence")
+        val clicked = post(token).andExpect { status { isOk() } }.body()
+        assertThat(clicked).contains(words)
+        val stored = proposalsRepo.find(s.tenantId, id)!!
+        assertThat(stored.state to stored.schedule?.scheduledFor).describedAs("still scheduled for its own date").isEqualTo(ProposalState.APPROVED to date)
+        assertThat(writer.calls).isEmpty()
+    }
+
+    @Test
+    fun `the batch reports a since-scheduled row as not approved, with its date, and approves the rest now`() {
+        val s = staged("batch-scheduled")
+        val token = batchLink(s)
+        val three = proposalsRepo.open(s.tenantId, Instant.now(), FixtureDomain.TODAY).filter { it.kind == ProposalKind.RELEASE_LICENCE }.take(3).map { it.id }
+        jdbc.sql("update agent_message set batch_proposal_ids = ? where id = ?").params(three.toTypedArray(), s.messageId).update()
+        val t = tenants.find(s.tenantId)!!
+        val date = com.licencereclaim.agent.ScheduleRules.today(t, Instant.now()).plusDays(10)
+        decisions.approve(t, three[0], s.recipient, DecisionChannel.APP, scheduledFor = date)
+        val longDate = date.format(com.licencereclaim.savings.SavingsLabels.longDate)
+
+        assertThat(get(token).andExpect { status { isOk() } }.body()).contains("Release these 2 licences").contains("scheduled for $longDate")
+        val after = post(token).andExpect { status { isOk() } }.body()
+        assertThat(after).contains("Not approved").contains("${address(s.tenantId, three[0])} — already scheduled for $longDate")
+        assertThat(three.drop(1).map { state(s.tenantId, it) }).containsOnly(ProposalState.EXECUTED)
+        assertThat(proposalsRepo.find(s.tenantId, three[0])!!.schedule?.scheduledFor).isEqualTo(date)
+        assertThat(writer.writes).hasSize(2)
+    }
+
     @Test
     fun `a link stops working when names are switched off`() {
         val s = staged("namesoff")

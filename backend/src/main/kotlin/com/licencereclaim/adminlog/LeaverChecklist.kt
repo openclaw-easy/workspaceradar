@@ -22,7 +22,11 @@ data class ChecklistLink(val label: String, val url: String)
 data class ChecklistStep(val step: LeaverStep, val title: String, val status: StepStatus, val lines: List<String>, val links: List<ChecklistLink> = emptyList())
 data class LeaverSummary(val seen: Int, val total: Int, val unknown: Int, val logRead: Boolean)
 
-data class LeaverEntry(val seatId: UUID, val kind: LeaverKind, val steps: List<ChecklistStep>, val logRead: Boolean) {
+/**
+ * [suspendedOn]: for a suspended leaver, the day (in the tenant's zone) of the latest `SUSPEND_USER` the scan's view shows for
+ * the seat, the date its Suspended step says; null when the log does not show one (scheduled actions spec §2, ruling 607).
+ */
+data class LeaverEntry(val seatId: UUID, val kind: LeaverKind, val steps: List<ChecklistStep>, val logRead: Boolean, val suspendedOn: LocalDate? = null) {
     /** Ruling 221: the four steps the admin log can show ("{k} of 4"). */
     val summary: LeaverSummary get() {
         val counted = steps.filter { it.step in LeaverChecklist.LOG_STEPS }
@@ -80,6 +84,7 @@ object LeaverChecklist {
         }
 
         val steps = mutableListOf<ChecklistStep>()
+        val suspendedOn = if (input.kind == LeaverKind.SUSPENDED) latest(setOf("SUSPEND_USER"))?.occurredAt?.atZone(zone)?.toLocalDate() else null
         if (input.kind == LeaverKind.SUSPENDED) {
             // Spec 2026-11-20 §4.3: Google's own disablement, when its sign-in log shows one, replaces the guess that it may have.
             val disabled = input.googleDisabled
@@ -124,7 +129,7 @@ object LeaverChecklist {
             // Spec §3.2: Groups, Devices and Data transfers are linked only once their console paths are checked live.
             listOf(ChecklistLink("Users", ProposalRules.CONSOLE_USERS)),
         )
-        return LeaverEntry(input.seatId, input.kind, steps, logRead)
+        return LeaverEntry(input.seatId, input.kind, steps, logRead, suspendedOn)
     }
 
     /**

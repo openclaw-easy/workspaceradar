@@ -29,12 +29,16 @@ class ActionCsvTest {
         )
         assertThat(lines[1]).isEqualTo(
             "started_at,finished_at,action,account,licence,monthly_amount,currency,outcome,reason,approved_by,approved_at," +
-                "google_precheck_status,google_write_status,undo_of_action_id,undone_by_action_id,action_id,proposal_id",
+                "google_precheck_status,google_write_status,undo_of_action_id,undone_by_action_id,action_id,proposal_id,scheduled_for",
         )
         assertThat(lines[2]).isEqualTo(
             "2026-11-03T09:30:00Z,2026-11-03T09:30:02Z,Released the plain licence,plain@x.test,plain,12.60,EUR,DONE,HTTP_403,plain,2026-11-03T09:29:00Z," +
-                "200,204,,00000000-0000-0000-0000-000000000002,00000000-0000-0000-0000-000000000003,00000000-0000-0000-0000-000000000004",
+                "200,204,,00000000-0000-0000-0000-000000000002,00000000-0000-0000-0000-000000000003,00000000-0000-0000-0000-000000000004,",
         )
+        // Scheduled actions spec §5.4: the last column is the ISO date an approval was scheduled for, empty when it was not.
+        assertThat(ActionCsv.render("example.com", exported, listOf(row().copy(scheduledFor = java.time.LocalDate.of(2026, 12, 15))), 1).split("\r\n")[2])
+            .endsWith(",00000000-0000-0000-0000-000000000004,2026-12-15")
+        assertThat(ActionCsv.COLUMNS.last()).isEqualTo("scheduled_for")
         assertThat(lines.last()).describedAs("every line ends in CRLF").isEmpty()
         assertThat(csv.removePrefix("\uFEFF").replace("\r\n", "")).doesNotContain("\n").doesNotContain("\r")
         assertThat(ActionCsv.render("example.com", exported, listOf(row(minor = 5)), 1).split("\r\n")[2]).contains(",0.05,EUR,")

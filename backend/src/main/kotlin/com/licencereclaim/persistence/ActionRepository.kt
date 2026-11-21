@@ -11,6 +11,7 @@ import org.springframework.stereotype.Repository
 import java.sql.ResultSet
 import java.sql.Timestamp
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 
@@ -38,6 +39,8 @@ data class ActionExportRow(
     val finishedAt: Instant?,
     val precheckStatus: Int?,
     val writeStatus: Int?,
+    /** The date the approval was scheduled for (V47), kept on the evidence row; null for an immediate one. */
+    val scheduledFor: LocalDate? = null,
 )
 
 @Repository
@@ -98,7 +101,7 @@ class ActionRepository(private val jdbc: JdbcClient) {
     fun export(tenantId: UUID, limit: Int): List<ActionExportRow> =
         jdbc.sql(
             """select id, proposal_id, kind, subject_id, sku_id, outcome, reason, approved_by, approved_at, undo_of_action_id,
-                      started_at, finished_at, precheck_status, write_status
+                      started_at, finished_at, precheck_status, write_status, scheduled_for
                from action_evidence where tenant_id = ? order by started_at desc, id limit ?""",
         ).params(tenantId, limit).query { rs, _ ->
             fun status(col: String) = rs.getInt(col).let { if (rs.wasNull()) null else it }
@@ -117,6 +120,7 @@ class ActionRepository(private val jdbc: JdbcClient) {
                 finishedAt = rs.getTimestamp("finished_at")?.toInstant(),
                 precheckStatus = status("precheck_status"),
                 writeStatus = status("write_status"),
+                scheduledFor = rs.getObject("scheduled_for", LocalDate::class.java),
             )
         }.list()
 

@@ -76,7 +76,11 @@ class LeaverChecklistService(
 
     /** The one-line summary of each leaver among [seats] on [job], by seat; none without a finished scan. */
     fun summaries(tenant: Tenant, job: ScanJob?, seats: Set<UUID>): Map<UUID, LeaverSummary> =
-        job?.let { forScan(tenant, it, seats).associate { v -> v.entry.seatId to v.entry.summary } }.orEmpty()
+        entries(tenant, job, seats).mapValues { it.value.summary }
+
+    /** Each leaver among [seats] on [job], by seat: its summary and, for a suspended one, its suspension date; none without a finished scan. */
+    fun entries(tenant: Tenant, job: ScanJob?, seats: Set<UUID>): Map<UUID, LeaverEntry> =
+        job?.let { forScan(tenant, it, seats).associate { v -> v.entry.seatId to v.entry } }.orEmpty()
 
     companion object {
         val KINDS = setOf(FindingKind.SUSPENDED_STILL_LICENSED, FindingKind.USER_GONE)

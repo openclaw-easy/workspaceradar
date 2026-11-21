@@ -5,6 +5,7 @@ import com.licencereclaim.agent.ActionOutcome
 import com.licencereclaim.agent.ProposalKind
 import com.licencereclaim.money.Currency
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 /** One Google call, verbatim (Rule 8): `request` and `response` are the stored JSON, not re-serialised. */
@@ -22,10 +23,16 @@ data class ActionDto(
     val precheck: ActionCallDto?, val write: ActionCallDto?,
     /** The Directory read before a licence write: the user, by Google's id. Null on an action with none. */
     val identity: ActionCallDto? = null,
+    /** Scheduled actions spec §8: the schedule the approval ran (or was skipped) under, kept on the evidence row; null for an immediate one. */
+    val scheduledFor: LocalDate? = null,
+    val scheduledZone: String? = null,
+    val dueAt: Instant? = null,
+    val scheduledAt: Instant? = null,
 )
 
 /** An approval's answer: the proposal as it now stands, and where to send the admin to grant a missing scope (else null). */
 data class ApprovalDto(val proposal: ProposalDto, val grantUrl: String?)
-data class ApproveAllRequestDto(val ids: List<UUID> = emptyList())
+/** [scheduledFor]: one date for the whole list (scheduled actions spec §6); null approves them to run now. */
+data class ApproveAllRequestDto(val ids: List<UUID> = emptyList(), val scheduledFor: LocalDate? = null)
 data class RefusedDto(val id: UUID, val reason: String)
 data class ApproveAllResponseDto(val approved: List<UUID>, val refused: List<RefusedDto>, val grantUrl: String?)

@@ -328,6 +328,9 @@ describe("routines in words", () => {
     expect(routineWhat("RENEWAL_COUNTDOWN")).toContain("90, 30 and 16 days before your renewal");
     expect(routineWhat("ADMIN_ALERT")).toContain("At most one email a day.");
     expect(routineLabel("ADMIN_ALERT")).toBe("Same-day security alerts");
+    expect(routineWhat("ADMIN_ALERT")).toContain("a possible government-backed attack");
+    expect(routineUnavailableText("WEEKLY_RESCANS_OFF")).toContain("Needs weekly rescans");
+    expect(routineUnavailableText("AUDIT_SCOPE_MISSING")).toContain("Reconnect and allow it");
     expect(isOfferedRoutine("MONTHLY_SAVINGS_STATEMENT")).toBe(false);
     // Activity may still list a message of any kind by name.
     expect(routineLabel("MONTHLY_SAVINGS_STATEMENT")).toBe("Monthly savings statement");

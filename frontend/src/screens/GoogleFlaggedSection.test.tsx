@@ -2,7 +2,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GoogleFlaggedDto } from "../api/types";
 import { act, render, screen, within } from "../test/render";
-import { SINCE_SCAN_HEADING, SINCE_SCAN_PARTLY, sinceScanCaption } from "./AdminLogCopy";
+import { SINCE_SCAN_FLAGGED_LABEL, SINCE_SCAN_LATEST_FAILED, SINCE_SCAN_PARTLY, sinceScanCaption } from "./AdminLogCopy";
 import GoogleFlaggedSection from "./GoogleFlaggedSection";
 
 function json(status: number, body: unknown): Response {
@@ -123,9 +123,17 @@ describe("GoogleFlaggedSection", () => {
       ),
     );
     await show();
-    const since = screen.getByRole("region", { name: SINCE_SCAN_HEADING });
+    const since = screen.getByRole("region", { name: SINCE_SCAN_FLAGGED_LABEL });
     expect(within(since).getByText(/Google disabled carol@example.com as hijacked/)).toBeInTheDocument();
     expect(within(since).getByText(SINCE_SCAN_PARTLY)).toBeInTheDocument();
     expect(within(since).getByText(sinceScanCaption("20 November 2026", "07:00"))).toBeInTheDocument();
+  });
+
+  it("draws no empty list when the daily check has only a note", async () => {
+    route(() => json(200, flagged({ sinceScan: { checkedAt: "x", checkedOn: "2026-11-20", checkedTime: "07:00", incomplete: true, rows: [], latestCheckFailed: true } })));
+    await show();
+    const since = screen.getByRole("region", { name: SINCE_SCAN_FLAGGED_LABEL });
+    expect(within(since).queryByRole("list")).toBeNull();
+    expect(within(since).getByText(SINCE_SCAN_LATEST_FAILED)).toBeInTheDocument();
   });
 });

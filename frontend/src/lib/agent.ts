@@ -473,7 +473,7 @@ const ROUTINE_WHAT: Record<OfferedRoutine, string> = {
   RENEWAL_COUNTDOWN:
     "90, 30 and 16 days before your renewal, at 07:00: the date, what you could save and the step that lowers the bill, above the usual briefing.",
   ADMIN_ALERT:
-    "After the daily check at 07:00, when Google's logs show a new admin, 2-step verification turned off for an admin, an email monitor, a mailbox export, an app given domain-wide access, or an account Google disabled as hijacked or after a password leak. At most one email a day.",
+    "After the daily check at 07:00, when Google's logs show a new admin, 2-step verification turned off for an admin, an email monitor, a mailbox export, an app given domain-wide access, an account Google disabled as hijacked or after a password leak, or a possible government-backed attack. At most one email a day.",
 };
 
 export function routineLabel(kind: RoutineKind): string {
@@ -494,6 +494,10 @@ export function routineUnavailableText(reason: string | null | undefined): strin
       return "Needs your renewal date: declare it under Your Workspace plan.";
     case "RENEWAL_DATE_PASSED":
       return "Your declared renewal date has passed: update it under Your Workspace plan.";
+    case "WEEKLY_RESCANS_OFF":
+      return "Needs weekly rescans: the daily check runs only while they are on. Turn them on on the History screen.";
+    case "AUDIT_SCOPE_MISSING":
+      return "Needs the audit log permission, which was not allowed when you connected. Reconnect and allow it.";
     case "PAID_FEATURE":
       return `Part of ${PAID_PLAN_NAME}.`;
     case "SIGN_IN_AGAIN":

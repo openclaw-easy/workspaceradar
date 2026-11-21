@@ -86,7 +86,11 @@ export function AgentLines({ home }: { home: HomeDto }) {
   // sends it only with the daily read on, and only until the next scan reads it all.
   const daily = home.dailyCheckLine;
   if (daily) {
-    changes.push({ key: "DAILY_CHECK", text: daily, href: null, after: { label: "See admin changes", href: "/security#admin-changes" } });
+    // Ruling 891: the line names the admin log when it has admin changes; otherwise it holds Google's warnings alone.
+    const after = daily.includes("in Google's admin log")
+      ? { label: "See admin changes", href: "/security#admin-changes" }
+      : { label: "See Google's warnings", href: "/security#flagged-by-google" };
+    changes.push({ key: "DAILY_CHECK", text: daily, href: null, after });
   }
   const drive = home.driveLine;
   if (drive && !home.lead?.text.includes(drive)) {

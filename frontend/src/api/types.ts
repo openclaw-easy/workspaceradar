@@ -853,6 +853,8 @@ export interface GoogleFlaggedSinceDto {
   checkedTime: string;
   incomplete: boolean;
   rows: GoogleFlaggedRowDto[];
+  /** A later day's check did not finish: these rows are from the last one that did. */
+  latestCheckFailed?: boolean;
 }
 
 /** One warning: the day in the tenant's zone, the server's sentence (naming the account as People does), Google's event name. */
@@ -982,6 +984,10 @@ export interface AdminLogSinceDto {
   checkedTime: string;
   unreadGroups: AdminLogGroup[];
   days: AdminLogDayDto[];
+  /** More rows than are shown. */
+  truncated?: boolean;
+  /** A later day's check did not finish: these rows are from the last one that did. */
+  latestCheckFailed?: boolean;
 }
 
 export interface ForwardingEventDto {

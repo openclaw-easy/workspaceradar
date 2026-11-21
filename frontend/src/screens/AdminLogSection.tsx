@@ -27,7 +27,10 @@ import {
   SETTINGS_KEPT,
   SHOW_FULL,
   SHOW_FULL_LABEL,
+  SINCE_SCAN_ADMIN_LABEL,
   SINCE_SCAN_HEADING,
+  SINCE_SCAN_LATEST_FAILED,
+  SINCE_SCAN_NOTHING,
   SINCE_SCAN_PARTLY,
   sinceScanCaption,
   TRUNCATED,
@@ -117,9 +120,12 @@ export default function AdminLogSection({ jobId, scanStatus = null }: { jobId: s
         </Typography>
       )}
       {data.state === "UNAVAILABLE" ? (
-        <Alert severity="warning" variant="outlined">
-          {ADMIN_LOG_NOT_READ}
-        </Alert>
+        <>
+          <Alert severity="warning" variant="outlined" sx={{ mb: data.sinceScan ? 1.5 : 0 }}>
+            {ADMIN_LOG_NOT_READ}
+          </Alert>
+          {data.sinceScan && Array.isArray(data.sinceScan.days) && <SinceScan since={data.sinceScan} />}
+        </>
       ) : (
         <>
           {data.unreadGroups.length > 0 && (
@@ -191,16 +197,26 @@ export default function AdminLogSection({ jobId, scanStatus = null }: { jobId: s
 /** Spec 2026-11-21 §4.1: what the daily check found after this scan, above the scan's own list and set apart from it. */
 function SinceScan({ since }: { since: AdminLogSinceDto }) {
   return (
-    <Box component="section" aria-labelledby="admin-log-since-heading" sx={{ mb: 2, pl: 1.5, borderLeft: 3, borderColor: "info.main" }}>
-      <Typography id="admin-log-since-heading" variant="h4" component="h3" sx={{ mb: 0.25 }}>
+    <Box component="section" aria-label={SINCE_SCAN_ADMIN_LABEL} sx={{ mb: 2, pl: 1.5, borderLeft: 3, borderColor: "info.main" }}>
+      <Typography variant="h4" component="h3" sx={{ mb: 0.25 }}>
         {SINCE_SCAN_HEADING}
       </Typography>
       <Typography component="p" variant="caption" sx={{ display: "block", color: "text.secondary", mb: 1 }}>
         {sinceScanCaption(formatLongDate(since.checkedOn), since.checkedTime)}
       </Typography>
+      {since.latestCheckFailed && (
+        <Typography component="p" variant="body2" sx={{ mb: 1 }}>
+          {SINCE_SCAN_LATEST_FAILED}
+        </Typography>
+      )}
       {since.unreadGroups.length > 0 && (
         <Typography component="p" variant="body2" sx={{ mb: 1 }}>
           {SINCE_SCAN_PARTLY}
+        </Typography>
+      )}
+      {since.days.length === 0 && since.unreadGroups.length === 0 && (
+        <Typography component="p" variant="body2">
+          {SINCE_SCAN_NOTHING}
         </Typography>
       )}
       {since.days.map((d) => (
@@ -215,6 +231,11 @@ function SinceScan({ since }: { since: AdminLogSinceDto }) {
           </Box>
         </Box>
       ))}
+      {since.truncated && (
+        <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
+          {TRUNCATED}
+        </Typography>
+      )}
     </Box>
   );
 }

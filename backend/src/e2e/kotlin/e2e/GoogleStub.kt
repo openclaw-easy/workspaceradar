@@ -307,6 +307,13 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
 
     /** Directory under a customer: `orgunits.list`, `roles.list` and `roleAssignments.list`, read-only. */
     private fun customerDirectory(req: Req, parts: List<String>): Reply {
+        // Mobile devices spec §2 (ruling 1017): the list, read-only; any single device's path, an action or a delete is refused.
+        if (parts.size >= 6 && parts[5] == "devices") {
+            if (req.method != "GET") unrecognised(req, "the app never approves, blocks, wipes or deletes a device")
+            if (parts.size != 7 || parts[6] != "mobile") unrecognised(req, "the app reads the mobile device list only, never one device or an action")
+            if (parts[4] != "my_customer") unrecognised(req, "the app reads devices as my_customer")
+            return mobileDevices(req)
+        }
         if (req.method != "GET") unrecognised(req, "the app reads org units and admin roles, it never writes them")
         if (parts.size != 6) unrecognised(req, "no such Directory route")
         if (parts[4] != "my_customer" && parts[4] != StubDomain.CUSTOMER_ID) throw Refused(404, errorBody(404, "Resource Not Found: customer", "notFound"))
@@ -319,6 +326,40 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
     }
 
     private fun refusedRead(): Nothing = throw Refused(403, errorBody(403, "Not Authorized to access this resource/api", "forbidden"))
+
+    /**
+     * Mobile devices spec §2, §8: `mobiledevices.list` with the device scope, `projection=FULL`, at most 100 a page and exactly the
+     * spec's mask, which the stub applies as Google does unless `devices-ignore-mask` says otherwise.
+     */
+    private fun mobileDevices(req: Req): Reply {
+        requireScope(req, com.licencereclaim.auth.OAuthScopes.DEVICES_READ)
+        requireQuery(req, setOf("projection", "maxResults", "fields", "pageToken"), "projection", "maxResults", "fields")
+        if (req.query["projection"] != "FULL") unrecognised(req, "the app asks for projection=FULL with a mask (ruling 1002)")
+        if (req.query["fields"] != DEVICE_FIELDS) unrecognised(req, "the device read asks for exactly the spec's mask (§2), not ${req.query["fields"]}")
+        if (state.devicesRefused) refusedRead()
+        val all = if (state.devicesEmpty) emptyList() else state.devices + if (state.devicesFlood) state.devicesFloodList else emptyList()
+        val (rows, next) = page(req, all, 1..100)
+        val body = mapOf("kind" to "admin#directory#mobiledevices", "etag" to "\"stub\"").let { if (rows.isEmpty()) it else it + ("mobiledevices" to rows.map(::deviceItem)) }.withNext(next)
+        return if (state.devicesIgnoreMask) Reply(200, json.valueToTree(body)) else masked(req, body)
+    }
+
+    /** Google's shape (MobileDevice), with every identifier Radar must never ask for, keep or record. */
+    private fun deviceItem(d: StubDevice): Map<String, Any?> = buildMap {
+        put("kind", "admin#directory#mobiledevice"); put("etag", "\"stub-${d.id}\"")
+        put("resourceId", "${StubDomain.DEVICE_CANARY_RESOURCE}${d.id}")
+        put("deviceId", "${StubDomain.DEVICE_CANARY_DEVICE_ID}-${d.id}")
+        put("name", d.emails.map { it.substringBefore('@') })
+        put("email", d.emails)
+        put("model", d.model); put("os", d.os); put("type", d.type); put("status", d.status)
+        d.lastSync?.let { put("firstSync", it.minus(400, ChronoUnit.DAYS).toString()); put("lastSync", it.toString()) }
+        put("userAgent", "Google Apps Device Policy 4.14")
+        put("hardwareId", StubDomain.DEVICE_CANARY_IMEI); put("imei", StubDomain.DEVICE_CANARY_IMEI); put("meid", StubDomain.DEVICE_CANARY_IMEI)
+        put("serialNumber", StubDomain.DEVICE_CANARY_SERIAL); put("wifiMacAddress", "aa:bb:cc:dd:ee:${d.id.takeLast(2)}")
+        put("networkOperator", StubDomain.DEVICE_CANARY_CARRIER); put("otherAccountsInfo", listOf(StubDomain.DEVICE_CANARY_ACCOUNT))
+        d.compromised?.let { put("deviceCompromisedStatus", it) }
+        d.encryption?.let { put("encryptionStatus", it) }
+        put("applications", listOf(mapOf("packageName" to "com.canary.app", "displayName" to "Canary App", "versionName" to "1", "versionCode" to 1, "permission" to listOf("CAMERA"))))
+    }
 
     private fun orgUnits(req: Req): Reply {
         requireScope(req, com.licencereclaim.auth.OAuthScopes.ORG_UNITS_READ)
@@ -1015,6 +1056,10 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             method == "POST" && path == "/__stub/scenario/token-refused" -> { state.tokenRefused = true; state.label += ", token log refused"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/token-flood" -> { state.tokenFlood = true; state.label += ", token log grants flood"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/token-unknown-event" -> { state.tokenUnknown = true; state.label += ", one token event name refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/devices-refused" -> { state.devicesRefused = true; state.label += ", device list refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/devices-empty" -> { state.devicesEmpty = true; state.label += ", no device listed"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/devices-flood" -> { state.devicesFlood = true; state.label += ", device list flood"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/devices-ignore-mask" -> { state.devicesIgnoreMask = true; state.label += ", device mask ignored"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/admin-log-accepted" -> { state.adminLogRefused = false; state.label += ", admin log accepted"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/admin-log-poll" -> { state.dailyCheckEvents(clock.instant()); mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/reset" -> { state = StubDomain.State(); mapOf("scenario" to state.label) }
@@ -1048,6 +1093,8 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         val GOOGLE_TIME: java.time.format.DateTimeFormatter = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
         /** Drive sharing spec §2.2, verbatim: what both Drive requests must ask for, and nothing beyond. */
         /** Token log spec §2, verbatim: what the token read must ask for, and nothing beyond. */
+        /** Mobile devices spec §2: the device read's mask, written out here so the stub checks the app against the spec, not itself. */
+        const val DEVICE_FIELDS = "nextPageToken,mobiledevices(resourceId,email,model,os,type,status,lastSync,deviceCompromisedStatus,encryptionStatus)"
         const val TOKEN_FIELDS = "nextPageToken,items(id(time,uniqueQualifier),actor(email,callerType),events(type,name,parameters(name,value)))"
         const val DRIVE_FIELDS = "nextPageToken,items(id(time,uniqueQualifier),actor(email,callerType),events(type,name,parameters(name,value,boolValue,multiValue)))"
         const val ADMIN = "admin.googleapis.com"

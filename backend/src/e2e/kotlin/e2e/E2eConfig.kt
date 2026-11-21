@@ -210,6 +210,9 @@ class E2eController(
         "driveSecretStored" to driveSecretStored(),
         // Token log spec §7: must be false. The canary scope anywhere, or any address in the token tables or the token evidence.
         "tokenSecretStored" to tokenSecretStored(),
+        // Mobile devices spec §8: must be false. A device's IMEI, serial, device id, resource id, carrier or other account, or the
+        // outside address, anywhere; or any address in the device tables.
+        "deviceSecretStored" to deviceSecretStored(),
         "dnsQueries" to dns.queries.size,
         "dnsUnrecognised" to dns.unrecognised,
     )
@@ -235,6 +238,25 @@ class E2eController(
      * shared prefix of each), the shared drive's name, and the three outside people's addresses (only their domains may be kept).
      * Radar keeps no file name, id or shared drive name anywhere (Drive sharing spec §4.1), and the evidence rows are tables too.
      */
+    private fun deviceSecretStored(): Boolean {
+        val tables = jdbc.sql(
+            "select table_name from information_schema.tables where table_schema = current_schema() and table_type = 'BASE TABLE'",
+        ).query(String::class.java).list()
+        val needles = listOf(
+            StubDomain.DEVICE_CANARY_IMEI, StubDomain.DEVICE_CANARY_SERIAL, StubDomain.DEVICE_CANARY_DEVICE_ID, StubDomain.DEVICE_CANARY_RESOURCE,
+            StubDomain.DEVICE_CANARY_CARRIER, StubDomain.DEVICE_CANARY_ACCOUNT, StubDomain.DEVICE_OUTSIDE, "com.canary.app",
+        ).map { "%$it%" }
+        val clause = needles.joinToString(" or ") { "r::text ilike ?" }
+        val anywhere = tables.any { table ->
+            jdbc.sql("""select exists (select 1 from "${table.replace("\"", "\"\"")}" r where $clause)""")
+                .params(needles).query(Boolean::class.java).single()
+        }
+        val addressInTables = listOf("mobile_device_scan", "mobile_device_seen").filter { it in tables }.any { table ->
+            jdbc.sql("select exists (select 1 from $table r where r::text like '%@%')").query(Boolean::class.java).single()
+        }
+        return anywhere || addressInTables
+    }
+
     private fun driveSecretStored(): Boolean {
         val tables = jdbc.sql(
             "select table_name from information_schema.tables where table_schema = current_schema() and table_type = 'BASE TABLE'",

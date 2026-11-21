@@ -63,8 +63,8 @@ class MobileDevicesControllerTest : DevicesOnTestBase() {
         assertThat(dto["state"].asText()).isEqualTo("READ")
         assertThat(dto["readOn"].asText()).isEqualTo("2026-11-21")
         val c = dto["counts"]
-        assertThat(listOf("devices", "people", "onLeavers", "compromised", "pending", "stale", "notEncrypted", "unmatched").map { c[it].asInt() })
-            .containsExactly(4, 3, 1, 1, 1, 1, 1, 2)
+        assertThat(listOf("devices", "devicesSeen", "people", "onLeavers", "compromised", "pending", "stale", "notEncrypted", "unmatched").map { c[it].asInt() })
+            .containsExactly(4, 6, 3, 1, 1, 1, 1, 1, 2)
         assertThat(c["atLeast"].asBoolean()).isFalse()
         val rows = dto["devices"].toList()
         assertThat(rows.map { it["seatId"].asText() }).containsExactly(leaver.toString(), ann.toString(), ben.toString(), ben.toString())
@@ -77,6 +77,7 @@ class MobileDevicesControllerTest : DevicesOnTestBase() {
         assertThat(rows[2]["stale"].asBoolean()).describedAs("no last sync is not known, never stale").isFalse()
         assertThat(rows[3]["stale"].asBoolean()).isTrue()
         assertThat(rows[3]["reviewId"].isNull).isTrue()
+        assertThat(rows[2]["reviewId"].isNull).describedAs("ben has no finding").isTrue()
         assertThat(dto.toString()).doesNotContain("resourceId", "imei", "serial")
 
         // People: the count per seat, only seats with one, and the read's state.
@@ -84,6 +85,50 @@ class MobileDevicesControllerTest : DevicesOnTestBase() {
         assertThat(pages).allSatisfy { assertThat(it["devicesRead"].asText()).isEqualTo("READ") }
         val counts = pages.flatMap { p -> p["devices"].properties().map { it.key to it.value.asInt() } }.toMap()
         assertThat(counts).isEqualTo(mapOf(ben.toString() to 2, leaver.toString() to 1, ann.toString() to 1))
+        // Review M-3 (ruling 1032): the leaver's checklist says what the read saw, and no longer that devices are not read.
+        val leaverEntry = pages.first()["leavers"].single { it["seatId"].asText() == leaver.toString() }
+        val notVisible = leaverEntry["steps"].single { it["step"].asText() == "NOT_VISIBLE" }["lines"].map { it.asText() }
+        assertThat(notVisible).containsExactly(
+            "Google lists 1 phone or tablet for this account that was not wiped.", com.licencereclaim.adminlog.LeaverChecklist.NOT_VISIBLE_DEVICES_READ_LINE,
+        )
+    }
+
+    @Test
+    fun `review I-1 - devices listed but none matched, zero rows with devicesSeen above zero, and a healthy second phone carries no review`() {
+        val (t, j) = runFixtureScan("md-api-unmatched")
+        grant(t, held = true)
+        seedDevices(t, j, emptyList(), unmatched = 3)
+        val dto = get(t, j)
+        assertThat(dto["state"].asText()).isEqualTo("READ")
+        assertThat(dto["counts"]["devices"].asInt()).isZero()
+        assertThat(dto["counts"]["devicesSeen"].asInt()).isEqualTo(3)
+        assertThat(dto["counts"]["unmatched"].asInt()).isEqualTo(3)
+
+        val ann = ReclamationCalculator.seatIdFor(t, "bs-active-0")
+        seedDevices(t, j, listOf(row(ann, compromised = DeviceCompromised.COMPROMISED, model = "Rooted"), row(ann, model = "Fine")))
+        hook.afterScan(t, jobs.find(t, j)!!)
+        val rows = get(t, j)["devices"].toList()
+        assertThat(rows.single { it["model"].asText() == "Rooted" }["reviewId"].isTextual).isTrue()
+        assertThat(rows.single { it["model"].asText() == "Fine" }["reviewId"].isNull).describedAs("review N-4").isTrue()
+    }
+
+    @Test
+    fun `review M-4 - Google's PERMISSION_DENIED offers the grant again even with the scope on record`() {
+        val (t, j) = runFixtureScan("md-api-denied")
+        grant(t, held = true)
+        seedDevices(t, j, emptyList(), status = MobileDeviceScanStatus.REFUSED, reason = "PERMISSION_DENIED")
+        assertThat(get(t, j)["grantUrl"].asText()).contains("feature=DEVICES_READ")
+    }
+
+    @Test
+    fun `review N-3 - People's count leaves out wiped devices`() {
+        val (t, j) = runFixtureScan("md-api-wiped")
+        grant(t, held = true)
+        val leaver = ReclamationCalculator.seatIdFor(t, "bs-suspended-0")
+        seedDevices(t, j, listOf(row(leaver, DeviceAccountState.SUSPENDED, status = DeviceStatus.WIPED), row(leaver, DeviceAccountState.SUSPENDED, status = DeviceStatus.WIPING)))
+        val pages = (0..1).map { n -> objectMapper.readTree(mockMvc.get("/api/v1/scans/$j/seats?size=200&page=$n") { signedIn(t) }.andReturn().response.contentAsString) }
+        assertThat(pages.filter { it.has("devices") }).isEmpty()
+        assertThat(pages.first()["devicesRead"].asText()).isEqualTo("READ")
     }
 
     @Test
@@ -123,7 +168,7 @@ class MobileDevicesControllerTest : DevicesOnTestBase() {
         }
         val page = objectMapper.readTree(mockMvc.get("/api/v1/scans/$j/seats") { signedIn(t) }.andReturn().response.contentAsString)
         assertThat(page["devicesRead"].asText()).isEqualTo("FAILED")
-        assertThat(page["devices"]).isEmpty()
+        assertThat(page.has("devices")).describedAs("no count from a failed read, and no empty key").isFalse()
 
         val running = jobs.create(t, 90)
         assertThat(get(t, running.id)["state"].asText()).isEqualTo("PENDING")

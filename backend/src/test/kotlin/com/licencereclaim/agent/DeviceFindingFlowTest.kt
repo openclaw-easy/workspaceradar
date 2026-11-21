@@ -73,6 +73,20 @@ class DeviceFindingFlowTest : DevicesOnTestBase() {
         assertThat(open(t, FindingKind.DEVICE_COMPROMISED).map { it.subjectId }).containsExactly(ann)
         assertThat(reviews(t).single { it.subjectId == leaver }.explanation).contains("at least 2 phones or tablets (Pixel 8, iPad)")
 
+        // Review M-1 (ruling 1030): a full read where the leaver's device status and ann's flag are not known resolves neither.
+        val j3b = scanAgain(t)
+        seedDevices(t, j3b, listOf(row(leaver, DeviceAccountState.SUSPENDED, status = DeviceStatus.UNKNOWN), row(ann, compromised = DeviceCompromised.UNKNOWN), row(ben)))
+        hook.afterScan(t, jobs.find(t, j3b)!!)
+        assertThat(open(t, FindingKind.DEVICE_ON_LEAVER)).hasSize(1)
+        assertThat(open(t, FindingKind.DEVICE_COMPROMISED)).hasSize(1)
+
+        // Review I-1 (ruling 1029): a full read in which no device matched a seat resolves nothing.
+        val j3c = scanAgain(t)
+        seedDevices(t, j3c, emptyList(), unmatched = 4)
+        hook.afterScan(t, jobs.find(t, j3c)!!)
+        assertThat(open(t, FindingKind.DEVICE_ON_LEAVER)).hasSize(1)
+        assertThat(open(t, FindingKind.DEVICE_COMPROMISED)).hasSize(1)
+
         // A full read: the leaver's device wiped, ann's no longer compromised. Both resolve, and their reviews go with them.
         val j4 = scanAgain(t)
         seedDevices(t, j4, listOf(row(leaver, DeviceAccountState.SUSPENDED, status = DeviceStatus.WIPED), row(ann)))

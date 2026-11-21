@@ -10,6 +10,8 @@ import {
   filtered,
   initialFilter,
   lastSyncText,
+  noneMatchedText,
+  partialText,
   refusedText,
   seatDevicesText,
   statusText,
@@ -67,6 +69,13 @@ describe("mobile devices copy", () => {
     expect(initialFilter([device()])).toBe("all");
     expect(filterEmpty("all")).toMatch(/not proof/);
     expect(filterEmpty("leavers")).toMatch(/suspended or archived/);
+  });
+
+  it("the partial note by reason, and the none-matched line (review M-2, I-1)", () => {
+    expect(partialText("PAGE_CAP")).toMatch(/^Google's list was longer/);
+    expect(partialText("TIME_BUDGET")).toMatch(/^Radar could not read all/);
+    expect(partialText(null)).toMatch(/^Radar could not read all/);
+    expect(noneMatchedText(1, false)).toBe("Google lists 1 phone or tablet. None belongs to an address in your directory, so Radar cannot say whose it is.");
   });
 
   it("refusals by code, and People's line", () => {

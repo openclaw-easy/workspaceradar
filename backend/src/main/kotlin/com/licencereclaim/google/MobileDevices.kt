@@ -143,7 +143,8 @@ object MobileDeviceParsing {
     /** One item; every field optional (ruling 1009). */
     fun device(node: JsonNode): MobileDevice = MobileDevice(
         resourceId = node["resourceId"].str()?.takeIf { it.isNotBlank() },
-        emails = node["email"]?.takeIf { it.isArray }?.mapNotNull { it.str()?.trim()?.lowercase()?.takeIf { e -> e.isNotEmpty() } }?.distinct().orEmpty(),
+        emails = node["email"].let { e -> if (e != null && e.isTextual) listOf(e) else e?.takeIf { it.isArray }?.toList().orEmpty() }
+            .mapNotNull { it.str()?.trim()?.lowercase()?.takeIf { e -> e.isNotEmpty() } }.distinct(),
         type = type(node["type"].str()),
         model = text(node["model"].str()),
         os = text(node["os"].str()),
@@ -153,10 +154,13 @@ object MobileDeviceParsing {
         encryption = encryption(node["encryptionStatus"].str()),
     )
 
-    /** Ruling 1028: an address that is not one of [own] (lower-cased) is kept only as `***@domain`. */
+    /**
+     * Ruling 1028: an address that is not one of [own] (lower-cased) is kept only as `***@domain`; one of [own] is kept as Google wrote
+     * it, trimmed (review N-8).
+     */
     fun maskAddress(raw: String, own: Set<String>): String {
-        val a = raw.trim().lowercase()
-        return if (a in own) a else "***@" + a.substringAfterLast('@', "")
+        val a = raw.trim()
+        return if (a.lowercase() in own) a else "***@" + a.lowercase().substringAfterLast('@', "")
     }
 
     /**
@@ -175,12 +179,15 @@ object MobileDeviceParsing {
             for (item in items) {
                 if (!item.isObject) continue
                 val kept: ObjectNode = arr.addObject()
+                // Review M-6: by type as well as by name. `email` only as strings (a lone string is one address), each masked; the
+                // other seven only when textual. Anything else Google might send is left out, never copied whole.
                 for (f in MobileDeviceRead.RECORDED_FIELDS) {
                     val v = item[f] ?: continue
-                    if (f == "email" && v.isArray) {
-                        val list = kept.putArray("email")
-                        v.forEach { e -> if (e.isTextual) list.add(maskAddress(e.asText(), own)) }
-                    } else kept.set<JsonNode>(f, v.deepCopy())
+                    when {
+                        f == "email" && v.isArray -> kept.putArray("email").also { list -> v.forEach { e -> if (e.isTextual) list.add(maskAddress(e.asText(), own)) } }
+                        f == "email" && v.isTextual -> kept.putArray("email").add(maskAddress(v.asText(), own))
+                        f != "email" && v.isTextual -> kept.put(f, v.asText())
+                    }
                 }
             }
         }

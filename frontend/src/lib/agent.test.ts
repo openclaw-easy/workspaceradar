@@ -118,9 +118,9 @@ describe("agent labels", () => {
   });
 
   it("names the device kinds plainly and sends them to Security's phones (mobile devices spec §5)", () => {
-    expect(findingCountLabel("DEVICE_ON_LEAVER", 1)).toBe("1 suspended account still on a phone");
-    expect(findingCountLabel("DEVICE_ON_LEAVER", 2)).toBe("2 suspended accounts still on a phone");
-    expect(findingCountLabel("DEVICE_COMPROMISED", 1)).toBe("1 person with a compromised phone");
+    expect(findingCountLabel("DEVICE_ON_LEAVER", 1)).toBe("1 suspended or archived account still on a phone or tablet");
+    expect(findingCountLabel("DEVICE_ON_LEAVER", 2)).toBe("2 suspended or archived accounts still on a phone or tablet");
+    expect(findingCountLabel("DEVICE_COMPROMISED", 1)).toBe("1 person with a compromised phone or tablet");
     for (const k of DEVICE_FINDING_KINDS) {
       expect(findingHref(k)).toBe("/security#phones");
       expect(FINDING_ORDER).toContain(k);

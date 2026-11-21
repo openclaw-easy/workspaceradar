@@ -822,7 +822,7 @@ object ProposalText {
     fun deviceOnLeaver(d: DeviceFindingDetails, address: String): String {
         val least = if (d.atLeast) "at least " else ""
         val one = d.devices == 1 && !d.atLeast
-        val what = if (one) "1 phone or tablet" else "$least${d.devices} phones or tablets"
+        val what = "$least${d.devices} " + if (d.devices == 1) "phone or tablet" else "phones or tablets"
         val state = if (d.state == "ARCHIVED") "an archived account" else "a suspended account"
         val models = d.models.takeIf { it.isNotEmpty() }?.let { " (${it.joinToString(", ")})" } ?: ""
         val sync = d.lastSyncOn?.let { " ${if (one) "It" else "The latest"} last synced on ${it.format(SavingsLabels.longDate)}." } ?: ""
@@ -837,7 +837,7 @@ object ProposalText {
     fun deviceCompromised(d: DeviceFindingDetails, address: String): String {
         val least = if (d.atLeast) "at least " else ""
         val one = d.devices == 1 && !d.atLeast
-        val what = if (one) "1 device" else "$least${d.devices} devices"
+        val what = "$least${d.devices} " + if (d.devices == 1) "device" else "devices"
         val models = d.models.takeIf { it.isNotEmpty() }?.let { " (${it.joinToString(", ")})" } ?: ""
         val sync = d.lastSyncOn?.let { " ${if (one) "It" else "The latest"} last synced on ${it.format(SavingsLabels.longDate)}." } ?: ""
         return "Google reports $what$models of $address as compromised: rooted or jailbroken, so the phone's own protections may be off.$sync " +

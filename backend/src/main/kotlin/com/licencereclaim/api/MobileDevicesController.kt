@@ -62,7 +62,9 @@ class MobileDevicesController(
         val scan = if (finished) repo.scan(tenantId, jobId) else null
         val zone = tenant.timeZone
         val state = state(scan, finished, held)
-        val grant = GRANT_URL.takeIf { !held && (state == MobileDevicesState.OFFER || state == MobileDevicesState.REFUSED) }
+        // Review M-4 (ruling 1031): Google's PERMISSION_DENIED offers the grant again even when Radar's record says the scope is held.
+        val permissionDenied = state == MobileDevicesState.REFUSED && scan?.reason == MobileDeviceRead.PERMISSION_DENIED
+        val grant = GRANT_URL.takeIf { (!held && (state == MobileDevicesState.OFFER || state == MobileDevicesState.REFUSED)) || permissionDenied }
         if (state != MobileDevicesState.READ && state != MobileDevicesState.PARTIAL) {
             return ResponseEntity.ok(
                 MobileDevicesDto(
@@ -80,7 +82,13 @@ class MobileDevicesController(
         }
         fun stale(r: MobileDeviceRow) = isStale(r, read)
         val listed = rows.map { r ->
-            val review = FindingKind.DEVICE_KINDS.firstNotNullOfOrNull { reviews[ProposalKey.of(ProposalKind.REVIEW, r.seatId, null, it)] }
+            // Review N-4: a seat's review sits only on the rows its finding counts, not on a healthy second phone.
+            val about = when {
+                onLeaver(r) -> FindingKind.DEVICE_ON_LEAVER
+                countedCompromised(r) -> FindingKind.DEVICE_COMPROMISED
+                else -> null
+            }
+            val review = about?.let { reviews[ProposalKey.of(ProposalKind.REVIEW, r.seatId, null, it)] }
             MobileDeviceDto(
                 seatId = r.seatId.toString(), email = emails[r.seatId], accountState = r.accountState, type = r.type, model = r.model,
                 os = r.os, status = r.status, lastSyncOn = r.lastSyncAt?.atZone(zone)?.toLocalDate(), compromised = r.compromised,
@@ -89,6 +97,7 @@ class MobileDevicesController(
         }.sortedWith(ORDER)
         val counts = MobileDeviceCountsDto(
             devices = rows.size,
+            devicesSeen = read.devicesSeen,
             people = rows.map { it.seatId }.distinct().size,
             onLeavers = rows.count(::onLeaver),
             compromised = rows.count { it.compromised == DeviceCompromised.COMPROMISED },
@@ -122,6 +131,11 @@ class MobileDevicesController(
         /** The finding's own predicate (ruling 1012): a leaver's device of known status, not wiped or being wiped. */
         fun onLeaver(r: MobileDeviceRow): Boolean =
             r.accountState != DeviceAccountState.ACTIVE && r.status !in setOf(DeviceStatus.WIPING, DeviceStatus.WIPED, DeviceStatus.UNKNOWN)
+
+        /** The compromised finding's own predicate (ruling 1013): an active seat's device Google calls compromised, of known status, not wiped. */
+        fun countedCompromised(r: MobileDeviceRow): Boolean =
+            r.accountState == DeviceAccountState.ACTIVE && r.compromised == DeviceCompromised.COMPROMISED &&
+                r.status !in setOf(DeviceStatus.WIPING, DeviceStatus.WIPED, DeviceStatus.UNKNOWN)
 
         /** Ruling 1027: a last sync older than 90 days at the read; no last sync is not known, never stale. */
         fun isStale(r: MobileDeviceRow, scan: MobileDeviceScanRecord): Boolean =

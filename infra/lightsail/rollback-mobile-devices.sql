@@ -14,7 +14,8 @@ delete from agent_proposal where kind = 'REVIEW' and split_part(proposal_key, '|
 -- 2. The device findings.
 delete from agent_finding where kind in ('DEVICE_ON_LEAVER', 'DEVICE_COMPROMISED');
 
--- 3. Pending grant marks that name the device grant (Java serialisation writes an enum constant's name as UTF-8 text). Deleting
--- the attribute only drops a grant someone has not finished; other sessions and marks stay.
+-- 3. Pending grant marks that name the device grant (Java serialisation writes an enum constant's name as UTF-8 text). This deletes
+-- the session's whole `oauth_grants` attribute, so any other grant pending in that same session goes too: it only drops grants
+-- someone has not finished (they start it again). Other sessions stay.
 delete from spring_session_attributes
  where attribute_name = 'oauth_grants' and position(convert_to('DEVICES_READ', 'UTF8') in attribute_bytes) > 0;

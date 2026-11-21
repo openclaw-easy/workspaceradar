@@ -117,10 +117,26 @@ describe("MobileDevicesSection", () => {
     expect(within(screen.getByRole("table", { name: "Phones and tablets" })).getAllByRole("row")).toHaveLength(31);
   });
 
+  it("review I-1: devices listed but none matched is never 'Google lists none'", async () => {
+    route(() => json(200, dto({ counts: counts({ devicesSeen: 3, unmatched: 3 }) })));
+    await show();
+    expect(screen.getByText("Google lists 3 phones or tablets. None belongs to an address in your directory, so Radar cannot say whose they are.")).toBeVisible();
+    expect(screen.queryByText(/Google lists no phones or tablets/)).toBeNull();
+  });
+
+  it("review I-1: a partial read with no matched row is never 'Google lists none' either, and says why it stopped", async () => {
+    route(() => json(200, dto({ state: "PARTIAL", reason: "TRANSIENT_ERROR", counts: counts({ devicesSeen: 1, unmatched: 1, atLeast: true }) })));
+    await show();
+    expect(screen.getByText(/^Google lists at least 1 phone or tablet\. None belongs/)).toBeVisible();
+    expect(screen.getByText("Radar could not read all of Google's list on this scan, so these are some of your devices, not all.")).toBeVisible();
+    expect(screen.queryByText(/Google lists no phones or tablets/)).toBeNull();
+  });
+
   it("PARTIAL says at least and that the list is not all", async () => {
-    route(() => json(200, dto({ state: "PARTIAL", counts: counts({ devices: 1, people: 1, atLeast: true, compromised: 1 }), devices: [device({ compromised: "COMPROMISED" })] })));
+    route(() => json(200, dto({ state: "PARTIAL", reason: "PAGE_CAP", counts: counts({ devices: 1, people: 1, atLeast: true, compromised: 1 }), devices: [device({ compromised: "COMPROMISED" })] })));
     await show();
     expect(screen.getByText(/these are some of your devices, not all/)).toBeVisible();
+    expect(screen.getByText(/^Google's list was longer than Radar reads in one scan/)).toBeVisible();
     expect(screen.getByText(/^At least 1 phone or tablet for 1 person/)).toBeVisible();
     expect(screen.getByText("At least 1 device is marked compromised by Google (rooted or jailbroken).")).toBeVisible();
   });

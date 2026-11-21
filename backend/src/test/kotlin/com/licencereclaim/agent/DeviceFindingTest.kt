@@ -94,6 +94,9 @@ class DeviceFindingTest {
         assertThat(FindingProducers.devicesUnavailable(scan())).isFalse()
         // Ruling 1008: a full read that lists nothing (mobile management off empties the list) cannot resolve either.
         assertThat(FindingProducers.devicesUnavailable(scan().copy(devicesSeen = 0))).isTrue()
+        // Review I-1 (ruling 1029): devices listed, none matched a seat (no `email`, or only outside addresses): nobody's were seen.
+        assertThat(FindingProducers.devicesUnavailable(scan().copy(devicesSeen = 3, unmatchedDevices = 3))).isTrue()
+        assertThat(FindingProducers.devicesUnavailable(scan().copy(devicesSeen = 3, unmatchedDevices = 2))).isFalse()
         assertThat(found(inputs(scan(MobileDeviceScanStatus.PARTIAL), rows)).single().details["atLeast"]).isEqualTo(true)
     }
 
@@ -144,6 +147,27 @@ class DeviceFindingTest {
         assertThat(ProposalRules.propose(ctx(both, raised = mapOf(key to setOf(both.first { it.subjectId == leaver }.id)))).map { it.subjectId }).containsExactly(active)
         val stranger = both.first().copy(subjectId = UUID.randomUUID())
         assertThat(ProposalRules.deviceReviews(ctx(listOf(stranger)))).isEmpty()
+    }
+
+    @Test
+    fun `review M-1 (ruling 1030) - a seat with a device not known either way cannot resolve that kind`() {
+        val unknown = FindingProducers.deviceUnknownSeats(listOf(
+            row(leaver, DeviceAccountState.SUSPENDED, status = DeviceStatus.UNKNOWN),
+            row(archived, DeviceAccountState.ARCHIVED, status = DeviceStatus.WIPED),
+            row(active, DeviceAccountState.ACTIVE, compromised = DeviceCompromised.UNKNOWN),
+        ))
+        assertThat(unknown[FindingKind.DEVICE_ON_LEAVER]).containsExactly(leaver)
+        assertThat(unknown[FindingKind.DEVICE_COMPROMISED]).containsExactly(active)
+        val statusUnknown = FindingProducers.deviceUnknownSeats(listOf(row(active, DeviceAccountState.ACTIVE, status = DeviceStatus.UNKNOWN)))
+        assertThat(statusUnknown[FindingKind.DEVICE_COMPROMISED]).containsExactly(active)
+        assertThat(FindingProducers.deviceUnknownSeats(listOf(row(active, DeviceAccountState.ACTIVE))).values.flatten()).isEmpty()
+    }
+
+    @Test
+    fun `review N-1 - one device on a partial read is still singular`() {
+        val one = DeviceFindingDetails(1, emptyList(), null, "SUSPENDED", atLeast = true)
+        assertThat(ProposalText.deviceOnLeaver(one, "x@y.test")).startsWith("Google still lists at least 1 phone or tablet for x@y.test")
+        assertThat(ProposalText.deviceCompromised(one.copy(state = "ACTIVE"), "x@y.test")).startsWith("Google reports at least 1 device of x@y.test")
     }
 
     @Test

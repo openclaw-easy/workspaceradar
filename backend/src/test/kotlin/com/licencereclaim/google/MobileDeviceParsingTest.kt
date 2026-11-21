@@ -63,13 +63,23 @@ class MobileDeviceParsingTest {
 
     @Test
     fun `a device with fields of the wrong kind reads as unknown, never throws`() {
-        val node = ObjectMapper().readTree("""{"resourceId":5,"email":"a@b","model":{"x":1},"status":["APPROVED"],"lastSync":7}""")
+        val node = ObjectMapper().readTree("""{"resourceId":5,"email":7,"model":{"x":1},"status":["APPROVED"],"lastSync":7}""")
         val d = MobileDeviceParsing.device(node)
         assertThat(d.resourceId).isNull()
         assertThat(d.emails).isEmpty()
         assertThat(d.model).isNull()
         assertThat(d.status).isEqualTo(DeviceStatus.UNKNOWN)
         assertThat(d.lastSyncAt).isNull()
+    }
+
+    @Test
+    fun `review M-6 and N-8 - the record keeps fields by type, a lone address as one, objects never, own addresses as Google wrote them`() {
+        val body = """{"mobiledevices":[{"email":"Lone@Outside.example","model":{"imei":"X-SECRET"},"os":["a","b"],"type":"ANDROID"},
+            {"email":["Ann@D.example",{"x":1},"bob@other.example"],"status":"APPROVED"}]}"""
+        val out = MobileDeviceParsing.forRecord(ObjectMapper(), body, setOf("ann@d.example"))
+        assertThat(out).contains("\"***@outside.example\"", "\"Ann@D.example\"", "\"***@other.example\"", "\"type\":\"ANDROID\"", "\"status\":\"APPROVED\"")
+            .doesNotContain("X-SECRET", "Lone", "\"os\"", "\"model\"", "\"x\"")
+        assertThat(MobileDeviceParsing.device(ObjectMapper().readTree("""{"email":" Lone@Outside.example "}""")).emails).containsExactly("lone@outside.example")
     }
 
     @Test

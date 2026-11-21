@@ -1935,6 +1935,8 @@ export type DeviceAccountState = "ACTIVE" | "SUSPENDED" | "ARCHIVED";
 /** `api/dto/MobileDevicesDto.kt`: over every row of the scan. `atLeast`: the read stopped early. */
 export interface MobileDeviceCountsDto {
   devices: number;
+  /** The devices Google listed on this read, matched or not (review I-1). Absent from an older server: read as `devices`. */
+  devicesSeen?: number;
   people: number;
   onLeavers: number;
   compromised: number;

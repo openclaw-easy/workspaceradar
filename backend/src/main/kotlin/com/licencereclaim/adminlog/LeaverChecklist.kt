@@ -48,7 +48,15 @@ data class LeaverInput(
     val forwarding: ForwardingFact?,
     /** Spec 2026-11-20 §4.3: Google's `account_disabled_*` warnings in the scan's view (only those matched to this seat count). */
     val googleDisabled: List<AdminLogEventRow> = emptyList(),
+    /**
+     * Mobile devices review M-3 (ruling 1032): what this scan's device read saw for the seat, only when the read is on and was made
+     * (READ or PARTIAL); null otherwise, and the checklist then says devices are not in what Radar reads, as before.
+     */
+    val devices: LeaverDevices? = null,
 )
+
+/** [notWiped]: the seat's devices of known status not wiped or being wiped; [atLeast]: the read stopped early. */
+data class LeaverDevices(val notWiped: Int, val atLeast: Boolean)
 
 /**
  * Spec 2026-11-19 (admin log) §3.2: each offboarding step Seen (with its date), Not seen (saying what the log cannot see), or
@@ -61,6 +69,15 @@ object LeaverChecklist {
     val LOG_STEPS = setOf(LeaverStep.SUSPENDED, LeaverStep.DELETED, LeaverStep.DATA_TRANSFER, LeaverStep.MAIL, LeaverStep.APP_ACCESS)
     const val UNKNOWN_LINE = "Could not check on this scan."
     const val NOT_VISIBLE_LINE = "Groups, devices, Gmail delegates and files shared with others are not in what Radar reads. Check them in the Admin console:"
+
+    /** Ruling 1032: the same with the device read made; devices are on Security, and the rest is still the console's. */
+    const val NOT_VISIBLE_DEVICES_READ_LINE =
+        "Groups, Gmail delegates and files shared with others are not in what Radar reads. Phones and tablets are on the Security screen. Check the rest in the Admin console:"
+
+    /** Ruling 1032: only a positive claim; no device is never said as "none" (an empty list is not proof, ruling 1008). */
+    fun devicesLine(d: LeaverDevices): String? = d.notWiped.takeIf { it > 0 }?.let { n ->
+        "Google ${if (d.atLeast) "lists at least" else "lists"} $n ${if (n == 1) "phone or tablet" else "phones or tablets"} for this account that ${if (n == 1) "was" else "were"} not wiped."
+    }
     private val ROUTING = setOf("MAIL_ROUTING_DESTINATION_ADDED", "MAIL_ROUTING_DESTINATION_REMOVED")
 
     fun build(input: LeaverInput, scan: AdminLogScanRecord?, labels: AdminLogLabels, zone: ZoneId, today: LocalDate): LeaverEntry {
@@ -124,8 +141,9 @@ object LeaverChecklist {
         if (input.kind == LeaverKind.SUSPENDED) steps += storage(input)
         if (deletion != null) steps += restore(deletion.occurredAt.atZone(zone).toLocalDate(), today)
         mailAccess(events, ::day, zone)?.let { steps += it }
+        val visibleLines = input.devices?.let { d -> listOfNotNull(devicesLine(d), NOT_VISIBLE_DEVICES_READ_LINE) } ?: listOf(NOT_VISIBLE_LINE)
         steps += ChecklistStep(
-            LeaverStep.NOT_VISIBLE, "Not visible to Radar", StepStatus.INFO, listOf(NOT_VISIBLE_LINE),
+            LeaverStep.NOT_VISIBLE, "Not visible to Radar", StepStatus.INFO, visibleLines,
             // Spec §3.2: Groups, Devices and Data transfers are linked only once their console paths are checked live.
             listOf(ChecklistLink("Users", ProposalRules.CONSOLE_USERS)),
         )

@@ -101,11 +101,15 @@ class MobileDeviceRepository(private val jdbc: JdbcClient, private val jdbcTempl
             )
         }.list()
 
-    /** People's count (ruling 1018): devices per seat among [seatIds], for this scan. A seat with none is absent. */
+    /**
+     * People's count (ruling 1018, review N-3): devices per seat among [seatIds], for this scan, leaving out devices whose account was
+     * wiped or is being wiped, so the line never reads "still on a phone" for them. A seat with none is absent.
+     */
     fun countsBySeat(tenantId: UUID, jobId: UUID, seatIds: Collection<UUID>): Map<UUID, Int> =
         if (seatIds.isEmpty()) emptyMap()
         else jdbc.sql(
-            "select seat_id, count(*) as n from mobile_device_seen where tenant_id = ? and scan_job_id = ? and seat_id = any(?) group by seat_id",
+            """select seat_id, count(*) as n from mobile_device_seen
+               where tenant_id = ? and scan_job_id = ? and seat_id = any(?) and status not in ('WIPED', 'WIPING') group by seat_id""",
         ).params(tenantId, jobId, seatIds.toTypedArray()).query { rs, _ -> rs.getObject("seat_id", UUID::class.java) to rs.getInt("n") }.list().toMap()
 
     companion object {

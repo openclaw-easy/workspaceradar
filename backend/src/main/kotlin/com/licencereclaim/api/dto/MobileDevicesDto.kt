@@ -25,12 +25,15 @@ data class MobileDevicesDto(
 )
 
 /**
- * [devices]: rows (a device listed under two people counts twice); [people]: distinct seats; [onLeavers]: devices of suspended or
- * archived seats not wiped; [compromised], [pending], [stale] (no sync for 90 days at the read, or never), [notEncrypted]; [unmatched]:
- * devices whose addresses matched nobody in the directory, counted only. [atLeast]: a PARTIAL read.
+ * [devices]: rows (a device listed under two people counts twice); [devicesSeen]: the devices Google listed on this read, matched
+ * or not (review I-1: zero rows with [devicesSeen] above zero is "none of them is your users'", never "Google lists none");
+ * [people]: distinct seats; [onLeavers]: devices of suspended or archived seats not wiped; [compromised], [pending], [stale] (a last
+ * sync more than 90 days before the read; no last sync is never stale, ruling 1027), [notEncrypted]; [unmatched]: devices whose
+ * addresses matched nobody in the directory, counted only. [atLeast]: a PARTIAL read.
  */
 data class MobileDeviceCountsDto(
     val devices: Int,
+    val devicesSeen: Int,
     val people: Int,
     val onLeavers: Int,
     val compromised: Int,

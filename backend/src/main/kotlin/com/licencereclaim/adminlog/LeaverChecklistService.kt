@@ -31,6 +31,9 @@ class LeaverChecklistService(
     private val forwarding: ForwardingRepository,
     private val leaverStorage: LeaverStorageRepository,
     private val clock: Clock = Clock.systemUTC(),
+    /** Mobile devices review M-3 (ruling 1032): what the device read saw for each leaver; null (a test), the line as before. */
+    private val gates: com.licencereclaim.config.FeatureGates? = null,
+    private val mobileDevices: com.licencereclaim.persistence.MobileDeviceRepository? = null,
 ) {
     /**
      * Ruling 220, 285: the leaver set of [jobId]: open `SUSPENDED_STILL_LICENSED` and `USER_GONE` findings last seen on it, one per
@@ -63,15 +66,38 @@ class LeaverChecklistService(
         val reportDate = leaverStorage.reportDate(tenant.id, job.id)
         val labels = AdminLogLabels(emails)
         val today = clock.instant().atZone(tenant.timeZone).toLocalDate()
+        val devices = deviceFacts(tenant, job)
         return leavers.mapNotNull { f ->
             val seat = f.subjectId ?: return@mapNotNull null
             val email = emails[seat] ?: return@mapNotNull null
             val kind = if (f.kind == FindingKind.USER_GONE) LeaverKind.GONE else LeaverKind.SUSPENDED
             val fwd = forwards.filter { it.actorEmail.equals(email, ignoreCase = true) }.maxByOrNull { it.turnedOnAt }
                 ?.let { ForwardingFact(it.destinationDomain, it.turnedOnAt) }
-            val input = LeaverInput(seat, kind, bySeat[seat].orEmpty(), ProposalText.goneAfter(f), storage[seat], reportDate, fwd, disabled[seat].orEmpty())
+            val input = LeaverInput(
+                seat, kind, bySeat[seat].orEmpty(), ProposalText.goneAfter(f), storage[seat], reportDate, fwd, disabled[seat].orEmpty(),
+                devices = devices?.let { (bySeatCount, atLeast) -> LeaverDevices(bySeatCount[seat] ?: 0, atLeast) },
+            )
             LeaverView(LeaverChecklist.build(input, scan, labels, tenant.timeZone, today), email)
         }.sortedBy { it.email }
+    }
+
+    /**
+     * Ruling 1032: per seat, devices of known status not wiped, and whether the read stopped early; null when the read is off for the
+     * tenant, was not made on [job], or cannot be read now (optional, as the rest of the checklist's inputs).
+     */
+    private fun deviceFacts(tenant: Tenant, job: ScanJob): Pair<Map<UUID, Int>, Boolean>? {
+        val repo = mobileDevices ?: return null
+        if (gates?.mobileDevices(tenant) != true) return null
+        return try {
+            val scan = repo.scan(tenant.id, job.id)?.takeIf { it.shown } ?: return null
+            val gone = setOf(com.licencereclaim.google.DeviceStatus.WIPING, com.licencereclaim.google.DeviceStatus.WIPED, com.licencereclaim.google.DeviceStatus.UNKNOWN)
+            repo.devices(tenant.id, job.id).filter { it.status !in gone }.groupingBy { it.seatId }.eachCount() to
+                (scan.status == com.licencereclaim.persistence.MobileDeviceScanStatus.PARTIAL)
+        } catch (e: Exception) {
+            org.slf4j.LoggerFactory.getLogger(LeaverChecklistService::class.java)
+                .warn("Device rows could not be read for the leaver checklist, tenant {}: {}", tenant.id, e.javaClass.name)
+            null
+        }
     }
 
     /** The one-line summary of each leaver among [seats] on [job], by seat; none without a finished scan. */

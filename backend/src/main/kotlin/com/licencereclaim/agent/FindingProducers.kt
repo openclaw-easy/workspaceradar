@@ -140,6 +140,8 @@ data class FindingInputs(
     val devices: com.licencereclaim.persistence.MobileDeviceScanRecord? = null,
     /** The scan's device rows, read only when [devices] was READ or PARTIAL. */
     val deviceRows: List<com.licencereclaim.persistence.MobileDeviceRow> = emptyList(),
+    /** Ruling 1030: per device kind, seats whose finding this scan cannot resolve ([FindingProducers.deviceUnknownSeats]). */
+    val deviceUnknownSeats: Map<FindingKind, Set<UUID>> = emptyMap(),
 )
 
 /**
@@ -444,7 +446,27 @@ object FindingProducers {
      * list is not proof that a leaver's phone was wiped.
      */
     fun devicesUnavailable(scan: com.licencereclaim.persistence.MobileDeviceScanRecord?): Boolean =
-        scan?.status != com.licencereclaim.persistence.MobileDeviceScanStatus.READ || scan.devicesSeen == 0
+        scan?.status != com.licencereclaim.persistence.MobileDeviceScanStatus.READ || scan.devicesSeen == 0 ||
+            // Review I-1 (ruling 1029): Google listed devices but none matched a seat (no `email`, or only outside addresses).
+            // Radar saw nobody's devices, so it cannot say any were wiped.
+            scan.unmatchedDevices >= scan.devicesSeen
+
+    /**
+     * Review M-1 (ruling 1030): per kind, the seats whose device finding this scan cannot resolve though the read was full, because
+     * one of their devices is not known either way: for `DEVICE_ON_LEAVER` a suspended or archived seat with a device of UNKNOWN
+     * status; for `DEVICE_COMPROMISED` an active seat with a device whose compromised flag or status is UNKNOWN. A spelling Radar
+     * stops recognising is never "wiped" or "fine" (ruling 1009).
+     */
+    fun deviceUnknownSeats(rows: List<com.licencereclaim.persistence.MobileDeviceRow>): Map<FindingKind, Set<UUID>> {
+        val unknownStatus = com.licencereclaim.google.DeviceStatus.UNKNOWN
+        val active = com.licencereclaim.persistence.DeviceAccountState.ACTIVE
+        return mapOf(
+            FindingKind.DEVICE_ON_LEAVER to rows.filter { it.accountState != active && it.status == unknownStatus }.map { it.seatId }.toSet(),
+            FindingKind.DEVICE_COMPROMISED to rows.filter {
+                it.accountState == active && (it.status == unknownStatus || it.compromised == com.licencereclaim.google.DeviceCompromised.UNKNOWN)
+            }.map { it.seatId }.toSet(),
+        )
+    }
 
     const val MAX_DEVICE_MODELS = 3
 

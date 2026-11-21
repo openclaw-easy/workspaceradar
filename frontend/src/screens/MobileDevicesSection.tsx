@@ -43,6 +43,8 @@ import {
   FILTERS,
   initialFilter,
   lastSyncText,
+  noneMatchedText,
+  partialText,
   PHONES_ALLOW,
   PHONES_ALLOW_AGAIN,
   PHONES_EMPTY,
@@ -51,7 +53,6 @@ import {
   PHONES_INTRO,
   PHONES_LOAD_FAILED,
   PHONES_OFFER,
-  PHONES_PARTIAL,
   PHONES_PENDING,
   PHONES_SECTION_ID,
   PHONES_TABLE,
@@ -198,15 +199,18 @@ function Devices({ data }: { data: MobileDevicesDto }) {
   const [filter, setFilter] = useState<PhoneFilter>(() => initialFilter(data.devices));
   const [showAll, setShowAll] = useState(false);
   if (data.devices.length === 0 && counts.devices === 0) {
+    // Review I-1: "Google lists none" only for a full read in which Google listed nothing at all.
+    const seen = counts.devicesSeen ?? counts.devices;
+    const empty = data.state === "READ" && seen === 0;
     return (
       <>
         {data.state === "PARTIAL" && (
           <Alert severity="info" variant="outlined" sx={{ mb: 1.5 }}>
-            {PHONES_PARTIAL}
+            {partialText(data.reason)}
           </Alert>
         )}
         <Typography component="p" variant="body2">
-          {PHONES_EMPTY}
+          {empty ? PHONES_EMPTY : noneMatchedText(seen, data.state === "PARTIAL")}
         </Typography>
         {factLines(counts).map((l) => (
           <Typography key={l} component="p" variant="body2" sx={{ mt: 0.5 }}>
@@ -222,7 +226,7 @@ function Devices({ data }: { data: MobileDevicesDto }) {
     <>
       {data.state === "PARTIAL" && (
         <Alert severity="info" variant="outlined" sx={{ mb: 1.5 }}>
-          {PHONES_PARTIAL}
+          {partialText(data.reason)}
         </Alert>
       )}
       <Typography component="p" variant="body2" sx={{ mb: 0.5, fontWeight: 500 }}>

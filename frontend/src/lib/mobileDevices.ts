@@ -29,6 +29,21 @@ export const PHONES_ALLOW_AGAIN = "Allow again";
 export const PHONES_EMPTY =
   "Google lists no phones or tablets for your domain. Google lists a device only while mobile management is on in the Admin console (basic management is on by default), so this is not proof that no phone syncs work data.";
 export const PHONES_PARTIAL = "Google's list was longer than Radar reads in one scan, so these are some of your devices, not all.";
+/** Review M-2: a partial read for any other reason (a later page failed, the time ran out). */
+export const PHONES_PARTIAL_OTHER = "Radar could not read all of Google's list on this scan, so these are some of your devices, not all.";
+
+export function partialText(reason: string | null): string {
+  return reason === "PAGE_CAP" ? PHONES_PARTIAL : PHONES_PARTIAL_OTHER;
+}
+
+/**
+ * Review I-1: Google listed devices, but none belongs to an address in the directory (a contractor, a deleted account, or a list
+ * without addresses). Never "Google lists none".
+ */
+export function noneMatchedText(seen: number, atLeast: boolean): string {
+  const n = `${atLeast ? "at least " : ""}${seen} ${seen === 1 ? "phone or tablet" : "phones or tablets"}`;
+  return `Google lists ${n}. None belongs to an address in your directory, so Radar cannot say whose ${seen === 1 ? "it is" : "they are"}.`;
+}
 export const PHONES_TABLE = "Phones and tablets";
 export const COL_PERSON = "Person";
 export const COL_DEVICE = "Device";

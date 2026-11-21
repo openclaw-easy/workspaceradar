@@ -36,8 +36,9 @@ class MobileDevicesOffTest : ApiTestBase() {
             signedIn(t); sessionAttr(OAuthController.ADMIN_EMAIL_ATTRIBUTE, "admin@x.test")
         }.andExpect { status { isNotFound() } }
         val page = objectMapper.readTree(mockMvc.get("/api/v1/scans/$j/seats") { signedIn(t) }.andReturn().response.contentAsString)
-        assertThat(page["devices"]).isEmpty()
-        assertThat(page["devicesRead"].isNull).isTrue()
+        // Review M-5: no new key on the seat page with the flag off.
+        assertThat(page.has("devices")).isFalse()
+        assertThat(page.has("devicesRead")).isFalse()
         MobileDeviceRepository.TABLES.forEach { table ->
             assertThat(jdbc.sql("select count(*) from $table where tenant_id = ?").param(t).query(Int::class.java).single()).describedAs(table).isZero()
         }

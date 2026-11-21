@@ -209,6 +209,7 @@ class FindingInputsLoader(
             driveUnknownSeats = driveUnknown,
             devices = deviceScan,
             deviceRows = deviceRows,
+            deviceUnknownSeats = FindingProducers.deviceUnknownSeats(deviceRows),
         )
     }
 

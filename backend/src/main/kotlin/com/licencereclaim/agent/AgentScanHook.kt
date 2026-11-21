@@ -93,6 +93,8 @@ class AgentScanHook(
                         (f.kind == FindingKind.SUPER_ADMIN_NO_RECOVERY && f.subjectId in inputs.recoveryUnknownSeats) ||
                         // Drive sharing spec §3.4, §6.1: an owner the log does not cover is never "no longer shared".
                         (f.kind == FindingKind.DRIVE_FILES_PUBLIC && f.subjectId in inputs.driveUnknownSeats) ||
+                        // Mobile devices ruling 1030: a seat with a device not known either way is never "wiped" or "fine".
+                        (f.kind in FindingKind.DEVICE_KINDS && f.subjectId in inputs.deviceUnknownSeats[f.kind].orEmpty()) ||
                         (f.kind == FindingKind.ADDON_ON_IDLE_SEAT && f.details["productId"] in inputs.addOnUnreadProducts)
                 }
                 // Batch B review 5 (ruling 724): for the Drive kind, keeping open only stops a resolution. A seat this scan found

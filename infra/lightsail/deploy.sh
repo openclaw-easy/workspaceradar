@@ -120,6 +120,9 @@ fi
 echo "$IMAGE did not start, or did not become healthy within 5 minutes." >&2
 if [[ -n "$PREVIOUS" && "$PREVIOUS" != "$IMAGE" ]]; then
   echo "==> Rolling back to $PREVIOUS" >&2
+  # Ruling 660: a build older than V47 (scheduled approved actions) runs every waiting schedule within a minute. The script
+  # cannot tell the two images' migrations apart, so it says so every time; the steps are in the README.
+  echo "If $PREVIOUS is older than V47 (scheduled actions), stop the app and run infra/lightsail/rollback-past-v47.sql now (infra/lightsail/README.md, \"Rolling back past V47\")." >&2
   if ! start "$PREVIOUS"; then
     echo "The rollback failed: docker compose up failed for $PREVIOUS." >&2
   elif healthy; then

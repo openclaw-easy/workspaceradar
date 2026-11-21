@@ -120,6 +120,8 @@ class ScanOrchestrator(
     @org.springframework.context.annotation.Lazy private val followUps: GrantScanStarter = GrantScanStarter.NONE,
     /** Drive sharing spec §7.1: the last stage, isolated like the rest; off for a tenant, never entered. Null: not wired (a test). */
     private val driveSharing: DriveSharingStage? = null,
+    /** Token log spec §6: after the security reads, before the Drive read; off for a tenant, never entered. Null: not wired (a test). */
+    private val tokenLog: TokenLogStage? = null,
 ) {
     private val log = LoggerFactory.getLogger(ScanOrchestrator::class.java)
 
@@ -537,6 +539,21 @@ class ScanOrchestrator(
                 } catch (e: Exception) {
                     log.warn("security reads for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
                     runCatching { securityReads.recordUnavailable(tenant, job) }
+                }
+            }
+
+            // Google's token log (token log spec 2026-11-21 §6, ruling 825): the same isolation; a failure is the whole read unknown,
+            // never "nobody asked". Only with the gate on: off, the stage is not entered and the scan is exactly what it was (ruling 817).
+            val token = tokenLog
+            if (token != null && runCatching { token.enabled(tenant) }.getOrDefault(false)) {
+                if (!stillInFlight("token log")) return
+                try {
+                    token.run(tenant, job, recording)
+                } catch (e: JobNoLongerInFlightException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.warn("token log for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
+                    runCatching { token.recordUnavailable(tenant, job, TokenLogStage.STAGE_ERROR) }
                 }
             }
 

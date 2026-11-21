@@ -1199,11 +1199,11 @@ class HttpGoogleWorkspaceClient(
         val read: DriveNameRead, val reason: String?, val events: List<DriveEvent>, val pages: Int, val stop: String? = null, val refused: String? = null,
     )
 
-    private class DriveBudgetSpent : RuntimeException("the Drive read's time budget is spent")
+    private class LogBudgetSpent : RuntimeException("the log read's time budget is spent")
 
-    private sealed interface DrivePage {
-        data class Body(val body: String) : DrivePage
-        data class Failed(val status: Int, val reasons: List<String>) : DrivePage
+    private sealed interface LogPage {
+        data class Body(val body: String) : LogPage
+        data class Failed(val status: Int, val reasons: List<String>) : LogPage
     }
 
     private fun spent(deadline: Instant): Boolean = !now().isBefore(deadline)
@@ -1237,8 +1237,8 @@ class HttpGoogleWorkspaceClient(
                 "eventName" to name, "startTime" to startTime, "maxResults" to DriveSharingRead.PAGE_SIZE, "pageToken" to pageToken,
             )
             val page = try {
-                fetchDrivePage(endpoint, requestParams, url, deadline) { DriveSharingEvidence.rebuild(it, name, refs, own, kept) }
-            } catch (e: DriveBudgetSpent) {
+                fetchLogPage(endpoint, requestParams, url, deadline) { DriveSharingEvidence.rebuild(it, name, refs, own, kept) }
+            } catch (e: LogBudgetSpent) {
                 return cut(DriveSharingRead.TIME_BUDGET, DriveSharingRead.TIME_BUDGET)
             } catch (e: RetryableGoogleException) {
                 val reason = if (spent(deadline)) DriveSharingRead.TIME_BUDGET else DriveSharingRead.TRANSIENT_ERROR
@@ -1247,7 +1247,7 @@ class HttpGoogleWorkspaceClient(
                 return cut(DriveSharingRead.UNREADABLE_RESPONSE)
             }
             when (page) {
-                is DrivePage.Failed -> {
+                is LogPage.Failed -> {
                     val scope = page.status == 401 || (page.status == 403 && page.reasons.any { it in SCOPE_REASONS })
                     return when {
                         scope -> cut(DriveSharingRead.PERMISSION_DENIED, DriveSharingRead.PERMISSION_DENIED)
@@ -1260,7 +1260,7 @@ class HttpGoogleWorkspaceClient(
                         else -> cut("HTTP_${page.status}")
                     }
                 }
-                is DrivePage.Body -> {
+                is LogPage.Body -> {
                     val root = runCatching { json.readTree(page.body) }.getOrNull()?.takeIf { it.isObject }
                         ?: return cut(DriveSharingRead.UNREADABLE_RESPONSE)
                     val parsed = runCatching { DriveSharingEvidence.events(root, name, refs) }.getOrNull()
@@ -1305,8 +1305,8 @@ class HttpGoogleWorkspaceClient(
                     }
                     val requestParams = requestParamsOf("userKey" to email, "startTime" to startTime, "maxResults" to DriveSharingRead.PROBE_RESULTS)
                     try {
-                        when (val page = fetchDrivePage("activities.list drive probe", requestParams, url, deadline) { DriveSharingEvidence.rebuildProbe(it, email) }) {
-                            is DrivePage.Body -> {
+                        when (val page = fetchLogPage("activities.list drive probe", requestParams, url, deadline) { DriveSharingEvidence.rebuildProbe(it, email) }) {
+                            is LogPage.Body -> {
                                 val root = runCatching { json.readTree(page.body) }.getOrNull()?.takeIf { it.isObject }
                                 val own = root?.let { DriveSharingEvidence.ownFileSeen(it, email) }
                                 when {
@@ -1317,12 +1317,12 @@ class HttpGoogleWorkspaceClient(
                                     else -> ProbeResult(true, false, null)
                                 }
                             }
-                            is DrivePage.Failed -> {
+                            is LogPage.Failed -> {
                                 if (page.status == 401 || page.status == 403) stop = DriveSharingRead.PERMISSION_DENIED
                                 ProbeResult.unread(if (page.status == 401 || page.status == 403) DriveSharingRead.PERMISSION_DENIED else "HTTP_${page.status}")
                             }
                         }
-                    } catch (e: DriveBudgetSpent) {
+                    } catch (e: LogBudgetSpent) {
                         stop = DriveSharingRead.TIME_BUDGET
                         ProbeResult.unread(DriveSharingRead.TIME_BUDGET)
                     } catch (e: RetryableGoogleException) {
@@ -1338,23 +1338,126 @@ class HttpGoogleWorkspaceClient(
     }
 
     /**
-     * One Drive page, retried as every optional read is, but inside the read's budget: no attempt starts past [deadline], and no
-     * wait runs past it. A 2xx body is recorded as [forRecord] rebuilds it; any other status as [DriveSharingEvidence.errorBody]
-     * keeps it (code, status and reasons only), so no echoed field reaches the evidence.
+     * Token log spec §2: the token read, the Drive read's pattern without its coverage probe. Each of [TokenLogEvents.NAMES] on
+     * its own, from [start] up to now, at most [TokenLogRead.MAX_PAGES_PER_NAME] pages a name and [TokenLogRead.MAX_PAGES] in
+     * all, no request started past [budget]. A cut-short name is PARTIAL with its events kept (ruling 805). Failures: ruling 806.
+     * Every recorded body is rebuilt first ([TokenLogEvidence]); addresses become per-call ordinals as each page is parsed, so
+     * none leaves this method; no Google body reaches an exception message or a log line.
      */
-    private fun fetchDrivePage(endpoint: String, requestParams: Map<String, Any?>, url: String, deadline: Instant, forRecord: (String) -> String): DrivePage =
+    override fun getTokenLogEvents(start: Instant, budget: Duration): TokenLogListing {
+        val deadline = now().plus(budget)
+        val startTime = start.truncatedTo(ChronoUnit.SECONDS).toString()
+        val people = HashMap<String, String>()
+        val events = mutableListOf<TokenEvent>()
+        val read = linkedMapOf<String, TokenNameRead>()
+        val reasons = linkedMapOf<String, String>()
+        val pagesByName = linkedMapOf<String, Int>()
+        var stop: String? = null
+        var totalPages = 0
+        for ((index, name) in TokenLogEvents.NAMES.withIndex()) {
+            val stopped = stop
+            if (stopped != null) {
+                read[name] = TokenNameRead.UNREAD
+                reasons[name] = stopped
+                continue
+            }
+            val outcome = readTokenName(name, startTime, deadline, people, first = index == 0, pagesLeft = TokenLogRead.MAX_PAGES - totalPages)
+            if (outcome.refused != null) {
+                TokenLogEvents.NAMES.forEach { read[it] = TokenNameRead.UNREAD; reasons[it] = TokenLogRead.REFUSED }
+                return TokenLogListing(emptyList(), read, reasons, outcome.refused, mapOf(name to 0))
+            }
+            events += outcome.events
+            totalPages += outcome.pages
+            pagesByName[name] = outcome.pages
+            read[name] = outcome.read
+            outcome.reason?.let { reasons[name] = it }
+            stop = outcome.stop
+        }
+        // Ruling 202's key: a page that repeats an event never counts it twice.
+        return TokenLogListing(events.distinctBy { it.key }, read, reasons, null, pagesByName)
+    }
+
+    private data class TokenNameOutcome(
+        val read: TokenNameRead, val reason: String?, val events: List<TokenEvent>, val pages: Int, val stop: String? = null, val refused: String? = null,
+    )
+
+    private fun readTokenName(name: String, startTime: String, deadline: Instant, people: MutableMap<String, String>, first: Boolean, pagesLeft: Int): TokenNameOutcome {
+        val endpoint = "activities.list token $name"
+        val out = mutableListOf<TokenEvent>()
+        val tokens = HashSet<String>()
+        var pageToken: String? = null
+        var pages = 0
+        fun cut(reason: String, stop: String? = null) =
+            TokenNameOutcome(if (pages > 0) TokenNameRead.PARTIAL else TokenNameRead.UNREAD, reason, out, pages, stop)
+        while (true) {
+            if (pages >= TokenLogRead.MAX_PAGES_PER_NAME) return cut(TokenLogRead.NAME_PAGE_CAP)
+            if (pages >= pagesLeft) return cut(TokenLogRead.PAGE_CAP, TokenLogRead.PAGE_CAP)
+            if (spent(deadline)) return cut(TokenLogRead.TIME_BUDGET, TokenLogRead.TIME_BUDGET)
+            val url = buildString {
+                append("$adminBaseUrl/admin/reports/v1/activity/users/all/applications/token")
+                append("?eventName=${queryValue(name)}&startTime=${queryValue(startTime)}&maxResults=${TokenLogRead.PAGE_SIZE}")
+                append("&fields=${queryValue(TokenLogRead.FIELDS)}")
+                if (pageToken != null) append("&pageToken=${queryValue(pageToken)}")
+            }
+            val requestParams = requestParamsOf(
+                "eventName" to name, "startTime" to startTime, "maxResults" to TokenLogRead.PAGE_SIZE, "pageToken" to pageToken,
+            )
+            val page = try {
+                fetchLogPage(endpoint, requestParams, url, deadline) { TokenLogEvidence.rebuild(it, name, people) }
+            } catch (e: LogBudgetSpent) {
+                return cut(TokenLogRead.TIME_BUDGET, TokenLogRead.TIME_BUDGET)
+            } catch (e: RetryableGoogleException) {
+                val reason = if (spent(deadline)) TokenLogRead.TIME_BUDGET else TokenLogRead.TRANSIENT_ERROR
+                return cut(reason, reason)
+            } catch (e: PermanentGoogleException) {
+                return cut(TokenLogRead.UNREADABLE_RESPONSE)
+            }
+            when (page) {
+                is LogPage.Failed -> {
+                    val scope = page.status == 401 || (page.status == 403 && page.reasons.any { it in SCOPE_REASONS })
+                    return when {
+                        scope -> cut(TokenLogRead.PERMISSION_DENIED, TokenLogRead.PERMISSION_DENIED)
+                        first && pages == 0 && page.status in REFUSING_STATUSES ->
+                            TokenNameOutcome(TokenNameRead.UNREAD, TokenLogRead.REFUSED, emptyList(), 0,
+                                refused = "HTTP_${page.status}" + (page.reasons.firstOrNull()?.let { ":$it" } ?: ""))
+                        page.status == 403 -> cut(TokenLogRead.PERMISSION_DENIED, TokenLogRead.PERMISSION_DENIED)
+                        pages == 0 && page.status in NOT_READABLE_STATUSES -> TokenNameOutcome(TokenNameRead.NOT_READABLE, "HTTP_${page.status}", out, 0)
+                        else -> cut("HTTP_${page.status}")
+                    }
+                }
+                is LogPage.Body -> {
+                    val root = runCatching { json.readTree(page.body) }.getOrNull()?.takeIf { it.isObject }
+                        ?: return cut(TokenLogRead.UNREADABLE_RESPONSE)
+                    val parsed = runCatching { TokenLogEvidence.events(root, name, people) }.getOrNull()
+                        ?: return cut(TokenLogRead.UNREADABLE_RESPONSE)
+                    out += parsed
+                    pages++
+                    val next = root["nextPageToken"].textOrNull() ?: return TokenNameOutcome(TokenNameRead.READ, null, out, pages)
+                    if (!tokens.add(next)) return cut(TokenLogRead.UNREADABLE_RESPONSE)
+                    pageToken = next
+                }
+            }
+        }
+    }
+
+    /**
+     * One audit-log page (the Drive and token reads, ruling 826), retried as every optional read is, but inside the read's budget:
+     * no attempt starts past [deadline], and no wait runs past it. A 2xx body is recorded as [forRecord] rebuilds it; any other
+     * status as [DriveSharingEvidence.errorBody] keeps it (code, status and reasons only), so no echoed field reaches the evidence.
+     */
+    private fun fetchLogPage(endpoint: String, requestParams: Map<String, Any?>, url: String, deadline: Instant, forRecord: (String) -> String): LogPage =
         GoogleRetry.withBackoff(
             maxAttempts, baseBackoffMs, maxBackoffMs, maxRetryAfterMs,
             totalWaitBudgetMs = Duration.between(now(), deadline).toMillis().coerceAtLeast(0),
         ) {
-            if (spent(deadline)) throw DriveBudgetSpent()
+            if (spent(deadline)) throw LogBudgetSpent()
             val raw = performGet(url)
             val ok = raw.status in 200..299
             recordRaw("reports", endpoint, requestParams, raw.copy(body = if (ok) forRecord(raw.body) else DriveSharingEvidence.errorBody(raw.body)))
             when {
-                ok -> DrivePage.Body(raw.body)
+                ok -> LogPage.Body(raw.body)
                 isRetryable(raw) -> throw RetryableGoogleException("Google reports.$endpoint returned ${raw.status}", retryAfterMs = raw.retryAfterMs)
-                else -> DrivePage.Failed(raw.status, DriveSharingEvidence.errorReasons(raw.body))
+                else -> LogPage.Failed(raw.status, DriveSharingEvidence.errorReasons(raw.body))
             }
         }
 

@@ -121,6 +121,18 @@ class RecordingGoogleWorkspaceClient(
             )
         }
 
+    /** Token log spec §4: the parsed view's codes and counts only, never an event, an app or a person. */
+    override fun getTokenLogEvents(start: Instant, budget: java.time.Duration): TokenLogListing =
+        delegate.getTokenLogEvents(start, budget).also { l ->
+            record(
+                "reports", "activities.list token", mapOf("startTime" to start.toString(), "names" to TokenLogEvents.NAMES),
+                mapOf(
+                    "readByName" to l.readByName.mapValues { it.value.name }, "reasonByName" to l.reasonByName, "refused" to l.refused,
+                    "eventsByName" to l.events.groupingBy { it.name }.eachCount(),
+                ),
+            )
+        }
+
     override fun usageAvailability(date: LocalDate, parameters: List<String>): UsageAvailability =
         delegate.usageAvailability(date, parameters)
             .also {

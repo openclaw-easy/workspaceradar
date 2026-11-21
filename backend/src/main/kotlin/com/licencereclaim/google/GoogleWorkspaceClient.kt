@@ -121,4 +121,10 @@ interface GoogleWorkspaceClient {
     fun getDriveSharingEvents(
         start: Instant, budget: Duration, probeEmails: (Set<String>) -> List<String>, ownDomains: Set<String>,
     ): DriveSharingListing = DriveSharingListing.unavailable(DriveSharingRead.NOT_SUPPORTED)
+
+    /**
+     * Token log spec (2026-11-21) §2: the three names of [TokenLogEvents], each read on its own from [start] up to now, inside
+     * [budget]. Optional: the default answers UNREAD `NOT_SUPPORTED` and never throws.
+     */
+    fun getTokenLogEvents(start: Instant, budget: Duration): TokenLogListing = TokenLogListing.unavailable(TokenLogRead.NOT_SUPPORTED)
 }

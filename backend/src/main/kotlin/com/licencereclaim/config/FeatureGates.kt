@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component
  *   their grant and their findings. `licencereclaim.security-reads.preview-customer-ids` turns them on for the listed Google
  *   customer ids only (comma-separated, trimmed), so the owner's own domain can be filmed before Google verifies the scopes.
  * - **Drive sharing** (`licencereclaim.drive-sharing.enabled`, default off): the Drive log read and everything built on it.
+ * - **Token log** (`licencereclaim.token-log.enabled`, default off): the token log read and its Security section.
  * - **Suspensions** (`agent.suspensions-enabled`, default off, ruling 91): unchanged in meaning. The archive action and the
  *   write preview list of the spec are not built (ruling 513, ruling 515).
  */
@@ -25,6 +26,7 @@ class FeatureGates(
     @Value("\${licencereclaim.security-reads.enabled:false}") private val securityReadsEnabled: Boolean = false,
     @Value("\${licencereclaim.security-reads.preview-customer-ids:}") securityReadsPreviewCustomerIds: String = "",
     @Value("\${licencereclaim.drive-sharing.enabled:false}") private val driveSharingEnabled: Boolean = false,
+    @Value("\${licencereclaim.token-log.enabled:false}") private val tokenLogEnabled: Boolean = false,
 ) {
     /** The Google customer ids the security reads are previewed for while the flag is off. */
     val securityReadsPreview: Set<String> = idSet(securityReadsPreviewCustomerIds)
@@ -38,6 +40,13 @@ class FeatureGates(
      */
     @Suppress("UNUSED_PARAMETER")
     fun driveSharing(t: Tenant): Boolean = driveSharingEnabled
+
+    /**
+     * Token log spec (2026-11-21) §6, ruling 817: the `token` log read and its Security section. No new scope (the held audit
+     * scope); the switch exists because the live payload is unseen until the owner's checks. Off: no request, no row, no surface.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun tokenLog(t: Tenant): Boolean = tokenLogEnabled
 
     /**
      * Ruling 542 and spec 2026-11-21 §7.2: the finding kinds (and the reviews about them) a tenant does not see while their gate

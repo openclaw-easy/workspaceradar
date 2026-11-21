@@ -176,7 +176,7 @@ class AgentController(
         val now = clock.instant()
         val today = today(tenant, now)
         val facts = job?.let { composer.factsFor(tenant, it, sample = false) }
-        val open = SettingsVisibility.proposals(proposals.open(tenant.id, now, today), gates.securityReads(tenant))
+        val open = SettingsVisibility.proposals(proposals.open(tenant.id, now, today), gates.hiddenKinds(tenant))
         val byId = open.associateBy { it.id }
         val top = facts?.proposals?.mapNotNull { byId[it.id] } ?: open.take(BriefingFactsBuilder.MAX_PROPOSALS)
         val releases = open.filter { it.kind == ProposalKind.RELEASE_LICENCE }
@@ -211,7 +211,7 @@ class AgentController(
                 currency = tenant.currency,
                 changes = facts?.let(::changeLines).orEmpty(),
                 watch = facts?.let(::watchLines).orEmpty() + addOnWatchLine(tenant),
-                findingCounts = findings.countsByKind(tenant.id) - SettingsVisibility.hiddenKinds(gates.securityReads(tenant)),
+                findingCounts = findings.countsByKind(tenant.id) - gates.hiddenKinds(tenant),
                 routines = supportedRoutines(tenant),
                 sampleSentAt = tenant.sampleBriefingSentAt,
                 recentActions = if (props.actionsEnabled) {
@@ -224,6 +224,8 @@ class AgentController(
                 adminLogLine = facts?.takeIf { BriefingPart.ADMIN_LOG in it.parts() }?.let { BriefingTemplate.lead(BriefingPart.ADMIN_LOG, it) },
                 // Ruling 490: Google's warnings beside the other parts, as the email says them (counts only, never an address).
                 flaggedLine = facts?.takeIf { BriefingPart.FLAGGED in it.parts() }?.let { BriefingTemplate.lead(BriefingPart.FLAGGED, it) },
+                // Drive sharing spec §6.4: the Drive lead beside the other parts, counts only, as the email says it.
+                driveLine = facts?.takeIf { BriefingPart.DRIVE_SHARING in it.parts() }?.let { BriefingTemplate.lead(BriefingPart.DRIVE_SHARING, it) },
                 ask = if (job != null) {
                     AskQuestionDto.chips({ entitlement.isPaid(tenant) }) { log.warn("home: the paid check for Ask Radar's chips failed, tenant {}: {}", tenant.id, it.javaClass.simpleName) }
                 } else emptyList(),
@@ -232,7 +234,7 @@ class AgentController(
     }
 
     /**
-     * The first part in the template's order (NUMBER, PROPOSE, CHANGES, WATCH, ADMIN_LOG, FLAGGED), in the briefing's
+     * The first part in the template's order (NUMBER, PROPOSE, CHANGES, WATCH, ADMIN_LOG, FLAGGED, DRIVE_SHARING), in the briefing's
      * words for this scan; never waits on the model ([BriefingService.storedOrTemplate]).
      */
     private fun lead(tenant: Tenant, job: ScanJob, facts: BriefingFacts): LeadDto {
@@ -300,7 +302,7 @@ class AgentController(
     ): ResponseEntity<List<ProposalDto>> {
         val tenant = tenant(http) ?: return unauthorized()
         val now = clock.instant()
-        val hidden = SettingsVisibility.hiddenKinds(gates.securityReads(tenant))
+        val hidden = gates.hiddenKinds(tenant)
         val rows = proposals.page(tenant.id, state, now, today(tenant, now), normalizedPage(page), normalizedSize(size), hidden)
         return ResponseEntity.ok(ProposalView(tenant.id).dtos(rows))
     }
@@ -340,7 +342,7 @@ class AgentController(
     @GetMapping("/proposals/{id}")
     fun proposal(@PathVariable id: UUID, http: HttpServletRequest): ResponseEntity<ProposalDto> {
         val tenant = tenant(http) ?: return unauthorized()
-        val p = proposals.find(tenant.id, id)?.takeUnless { SettingsVisibility.hidden(it, gates.securityReads(tenant)) }
+        val p = proposals.find(tenant.id, id)?.takeUnless { SettingsVisibility.hidden(it, gates.hiddenKinds(tenant)) }
             ?: return ResponseEntity.notFound().build()
         return ResponseEntity.ok(ProposalView(tenant.id).dtos(listOf(p)).single())
     }
@@ -430,7 +432,7 @@ class AgentController(
         http: HttpServletRequest,
     ): ResponseEntity<List<FindingDto>> {
         val tenant = tenant(http) ?: return unauthorized()
-        val hidden = SettingsVisibility.hiddenKinds(gates.securityReads(tenant))
+        val hidden = gates.hiddenKinds(tenant)
         val rows = findings.page(tenant.id, kind, includeResolved, seatId, normalizedPage(page), normalizedSize(size), hidden)
         val emails = if (rows.any { it.subjectId != null }) seats.emails(tenant.id) else emptyMap()
         return ResponseEntity.ok(rows.map { findingDto(it, emails) })
@@ -446,8 +448,8 @@ class AgentController(
         }
         val reason = body.reason?.trim()?.takeIf { it.isNotEmpty() }
         if (reason != null && reason.length > MAX_REASON) return badRequest("REASON_TOO_LONG")
-        // A finding hidden with the security reads off is not there to decide on (ruling 542).
-        if (findings.find(tenant.id, id)?.let { SettingsVisibility.hidden(it, gates.securityReads(tenant)) } == true) return ResponseEntity.notFound().build()
+        // A finding hidden with its gate off (the security reads, Drive sharing) is not there to decide on (ruling 542).
+        if (findings.find(tenant.id, id)?.let { SettingsVisibility.hidden(it, gates.hiddenKinds(tenant)) } == true) return ResponseEntity.notFound().build()
         if (!findings.setAdminState(tenant.id, id, body.state, body.until, reason)) return ResponseEntity.notFound().build()
         return ResponseEntity.noContent().build()
     }
@@ -691,9 +693,10 @@ class AgentController(
         /**
          * Home's lead: the first of these the briefing has, as the template picks its headline. ADMIN_LOG last (ruling 215):
          * alone, it pairs with its own headline "Admin changes on {domain}", never "Nothing needs your attention". FLAGGED after it
-         * (spec 2026-11-20 §4.2), with its own "Google's account warnings on {domain}".
+         * (spec 2026-11-20 §4.2), with its own "Google's account warnings on {domain}". DRIVE_SHARING after FLAGGED (spec 2026-11-21
+         * §6.4), with "Files shared outside {domain}".
          */
-        val LEAD_ORDER = listOf(BriefingPart.NUMBER, BriefingPart.PROPOSE, BriefingPart.CHANGES, BriefingPart.WATCH, BriefingPart.ADMIN_LOG, BriefingPart.FLAGGED)
+        val LEAD_ORDER = listOf(BriefingPart.NUMBER, BriefingPart.PROPOSE, BriefingPart.CHANGES, BriefingPart.WATCH, BriefingPart.ADMIN_LOG, BriefingPart.FLAGGED, BriefingPart.DRIVE_SHARING)
         const val ALREADY_SET = "ALREADY_SET"
         const val MAX_REASON = 200
         /** Most ids one approve-all takes. */

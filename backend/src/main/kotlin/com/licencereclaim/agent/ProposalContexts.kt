@@ -107,6 +107,8 @@ class ProposalContexts(
             today = today,
             suspensionsEnabled = gates.suspensions(tenant),
             securityReads = gates.securityReads(tenant),
+            driveSharing = gates.driveSharing(tenant),
+            seatEmails = emails,
         )
     }
 

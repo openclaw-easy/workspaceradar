@@ -131,7 +131,8 @@ class GoogleFlaggedTest {
         assertThat(withLog.parts()).containsExactly(BriefingPart.ADMIN_LOG, BriefingPart.FLAGGED)
         assertThat(BriefingTemplate.write(withLog).headline).isEqualTo("Admin changes on example.test")
         assertThat(BriefingPart.entries.indexOf(BriefingPart.FLAGGED)).isEqualTo(BriefingPart.entries.indexOf(BriefingPart.ADMIN_LOG) + 1)
-        assertThat(BriefingPart.entries.indexOf(BriefingPart.PROPOSE)).isEqualTo(BriefingPart.entries.indexOf(BriefingPart.FLAGGED) + 1)
+        // Drive sharing spec §6.3: DRIVE_SHARING sits between FLAGGED and PROPOSE.
+        assertThat(BriefingPart.entries.indexOf(BriefingPart.PROPOSE)).isEqualTo(BriefingPart.entries.indexOf(BriefingPart.FLAGGED) + 2)
         assertThat(BriefingTemplate.MODEL_PARTS).doesNotContain(BriefingPart.FLAGGED)
         assertThat(alone.stable().flagged).isEqualTo(BriefingFlagged.NONE)
         // The model's words for the other parts never carry this part: complete() adds the template's lead.

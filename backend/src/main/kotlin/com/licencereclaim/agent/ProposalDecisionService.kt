@@ -212,8 +212,8 @@ class ProposalDecisionService(
         return stored
     }
 
-    /** Ruling 542: a settings review hidden with the security reads off is not there to see, decide or approve. */
-    private fun visible(tenant: Tenant, p: Proposal?): Proposal? = p?.takeUnless { SettingsVisibility.hidden(it, gates.securityReads(tenant)) }
+    /** Ruling 542: a settings review hidden with the security reads off (or a Drive review with Drive sharing off) is not there to see, decide or approve. */
+    private fun visible(tenant: Tenant, p: Proposal?): Proposal? = p?.takeUnless { SettingsVisibility.hidden(it, gates.hiddenKinds(tenant)) }
 
     data class ApproveAllOutcome(val approved: List<UUID>, val refused: List<Pair<UUID, String>>, val needsGrant: Boolean)
 

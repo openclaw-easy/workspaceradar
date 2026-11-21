@@ -288,7 +288,7 @@ class SecurityReadApiTest : PostgresTestBase() {
         // Not resolved: the next scan still cannot see it, and it comes back as it stands if the reads are turned on.
         scan(off)
         assertThat(findings.open(off).map { it.id }).contains(f.id)
-        assertThat(com.licencereclaim.agent.SettingsVisibility.findings(findings.open(off), securityReads = true).map { it.id }).contains(f.id)
+        assertThat(com.licencereclaim.agent.SettingsVisibility.findings(findings.open(off), com.licencereclaim.agent.SettingsVisibility.hiddenKinds(securityReads = true, driveSharing = true)).map { it.id }).contains(f.id)
     }
 
     @Test

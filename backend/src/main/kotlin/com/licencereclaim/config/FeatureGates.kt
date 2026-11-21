@@ -39,6 +39,13 @@ class FeatureGates(
     @Suppress("UNUSED_PARAMETER")
     fun driveSharing(t: Tenant): Boolean = driveSharingEnabled
 
+    /**
+     * Ruling 542 and spec 2026-11-21 §7.2: the finding kinds (and the reviews about them) a tenant does not see while their gate
+     * is off. Neither resolved nor shown: every list, count, lookup and the briefing leave them out, in SQL for a paged list.
+     */
+    fun hiddenKinds(t: Tenant): Set<com.licencereclaim.agent.FindingKind> =
+        com.licencereclaim.agent.SettingsVisibility.hiddenKinds(securityReads(t), driveSharing(t))
+
     /** Suspending and unsuspending (the only use of `admin.directory.user` today). */
     @Suppress("UNUSED_PARAMETER")
     fun suspensions(t: Tenant): Boolean = agent.suspensionsEnabled

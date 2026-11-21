@@ -236,6 +236,40 @@ class DriveSharingPrivacyTest : ApiTestBase() {
         assertThat(responses.joinToString()).contains("activities.list drive publish_change", "radarFile", "***@partner-outside.example")
         responses += mockMvc.get("/api/v1/scans/${job.id}") { signedIn(tenant.id) }.andReturn().response.contentAsString
 
+        // The agent's side (Batch B carry): the briefing facts and their email, and the finding and review built from the rows.
+        val on = FeatureGates(agentProps, driveSharingEnabled = true)
+        val drive = com.licencereclaim.agent.DriveBriefingReader(repo, jobs, results, on).facts(tenants.find(tenant.id)!!, job)
+        assertThat(drive.empty).describedAs("the first read's news has something to brief").isFalse()
+        val facts = com.licencereclaim.agent.BriefingFixtures.priced().copy(drive = drive)
+        responses += objectMapper.writeValueAsString(facts)
+        val links = com.licencereclaim.agent.BriefingEmail.Links("https://app.test/home", { "https://app.test/p/$it" }, "https://app.test/u", "https://app.test/s")
+        val email = com.licencereclaim.agent.BriefingEmail.render(facts, com.licencereclaim.agent.BriefingTemplate.write(facts), emptyMap(), links, "Radar", "a@app.test")
+        responses += email.text
+        responses += email.html
+        listOf("@", "partner-outside", "agency-outside", "gmail", "other-company").forEach { leak ->
+            assertThat(email.text.replace("a@app.test", "")).describedAs("the email names nobody and no outside domain").doesNotContain(leak)
+        }
+        val candidates = com.licencereclaim.agent.FindingProducers.drivePublic(com.licencereclaim.agent.FindingInputs(
+            currency = com.licencereclaim.money.Currency.EUR, verdicts = emptyList(), savingsLines = emptyList(), activePricedLines = emptyList(),
+            neverUsedSeatSkus = emptyMap(), atRiskBeforeRenewalSeatIds = emptySet(), unusedAiAddons = emptyList(), hygiene = emptyList(),
+            hygieneFetched = false, forwardingBySeat = emptyMap(), sharedMailboxSeats = emptyList(), editionOversized = null, unassigned = null,
+            currentSeatIds = emptySet(), previousSeatIds = null, releasedLicenceValueBySeat = emptyMap(), previousAdminSeatIds = null,
+            previousForwardingSeatIds = null, unavailableKinds = emptySet(), drive = scan, driveOwners = rows,
+        ))
+        assertThat(candidates.map { it.subjectId }).contains(seat("bs-active-0"), seat("bs-active-1"))
+        candidates.forEach { c ->
+            responses += objectMapper.writeValueAsString(c.details)
+            val d = com.licencereclaim.agent.DriveFindingDetails.of(objectMapper.readValue(objectMapper.writeValueAsString(
+                mapOf("details" to c.details)), Map::class.java).let { m ->
+                com.licencereclaim.agent.Finding(
+                    UUID.randomUUID(), tenant.id, c.kind, c.subjectType, c.subjectId, null, c.key, null, null, null, c.confidence,
+                    @Suppress("UNCHECKED_CAST") (m["details"] as Map<String, Any?>), now, now, job.id, job.id, null, null,
+                    com.licencereclaim.agent.AdminState.OPEN, null, null,
+                )
+            })!!
+            responses += com.licencereclaim.agent.ProposalText.drivePublic(d, "owner@fixture.example", d.sharedDrive, settingsOpen = false)
+        }
+
         // Every table, every row, as text.
         val tables = jdbc.sql("select table_name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")
             .query(String::class.java).list()

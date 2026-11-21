@@ -81,6 +81,8 @@ data class HomeDto(
     val adminLogLine: String? = null,
     /** Ruling 490: the FLAGGED lead from the same facts as the email (counts, no names); null when there is no such part. */
     val flaggedLine: String? = null,
+    /** Drive sharing spec §6.4: the DRIVE_SHARING lead (counts only), or null. */
+    val driveLine: String? = null,
     /** Spec 2026-11-20 §3: Ask Radar's chips, their words from `AskText`; none before the first finished scan. */
     val ask: List<AskQuestionDto> = emptyList(),
 )

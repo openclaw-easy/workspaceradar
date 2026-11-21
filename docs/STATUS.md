@@ -11,8 +11,8 @@ This file is the **current state**. What happened each day, and why, is in
 ## 0. Where it stands
 
 **2026-11-21: token log built on branch `token-log-2026-11`, not merged, not deployed, behind `TOKEN_LOG_ENABLED` (off)** (research
-item #21; spec `docs/superpowers/specs/2026-11-21-token-log-design.md`, rulings 800 to 826 in
-`docs/decisions/2026-11-21-token-log-rulings.md`, FEATURES §25). Google's `token` audit log under the held, verified
+item #21; spec `docs/superpowers/specs/2026-11-21-token-log-design.md`, rulings 800 to 836 in
+`docs/decisions/2026-11-21-token-log-rulings.md`, 827 to 836 the review fix wave, FEATURES §25). Google's `token` audit log under the held, verified
 `admin.reports.audit.readonly` (`request`, `revoke`, `authorize`, 30 days): **no new scope, no consent-screen change, no Google
 write**. Security's "App requests and recent access changes", after the app list: apps people asked for (people, requests, last day,
 client ID) and access given or removed. Not a finding, not in the briefing (ruling 813). "Still pulling data" is not built: Google

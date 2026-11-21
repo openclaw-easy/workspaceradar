@@ -3,7 +3,7 @@
 Research item #21 of `reports/Competitor feature gap analysis.md`, "Token log: apps users asked for, apps still pulling data".
 It extends should-have #9, the app list on Security (`getAuthorizedApps`, spec 2026-11-20 §7). Design decisions are the
 owner's delegation to me; the bar is robustness and correctness, and where evidence is touched the conservative option wins.
-Branch `token-log-2026-11`. Rulings 800 to 849 (`docs/decisions/2026-11-21-token-log-rulings.md`). Nothing deploys without
+Branch `token-log-2026-11`. Amended by the fix wave of 2026-11-21 (rulings 827 to 836). Rulings 800 to 849 (`docs/decisions/2026-11-21-token-log-rulings.md`). Nothing deploys without
 the owner, and the flag stays off until the live checks in §8.
 
 **No new OAuth scope, no consent-screen change, no Google write.** The read is the Reports API `activities.list` for
@@ -64,9 +64,9 @@ the caps and the mask live in `google/TokenLogEvents.kt`.
   read counts ("at least"), and nothing is claimed absent for it. A name never started is UNREAD (`TIME_BUDGET`, `PAGE_CAP`).
 - **Failures, the Drive read's pattern (Drive rulings 655, 688):** a 401, or a 403 whose reason is `insufficientPermissions` or
   `ACCESS_TOKEN_SCOPE_INSUFFICIENT`, is the scope not granted: every remaining name UNREAD (`PERMISSION_DENIED`) without a
-  request. Any other 403, or a 400/404, on the **first** name's first page is **REFUSED**: Google's status and reason code are
-  kept, never the message; nothing else is asked. A later 403 is `PERMISSION_DENIED` from there on. A 400/404 on a later name's
-  first page is that name NOT_READABLE. A spent retry budget makes every later name UNREAD (`TRANSIENT_ERROR`). An item whose
+  request. Any other 403 on the **first** name's first page is **REFUSED**: Google's status and reason code are kept, never the
+  message; nothing else is asked. A later 403 is `PERMISSION_DENIED` from there on. A 400/404 on **any** name's first page, the
+  first included, is that name NOT_READABLE and the other names are still asked (amended by ruling 829). A spent retry budget makes every later name UNREAD (`TRANSIENT_ERROR`). An item whose
   `id.time` cannot be read makes the page unreadable, as in the admin log: the name is cut there.
 - The budgeted page fetch is the Drive read's, generalised (`fetchLogPage`): same retries, same error-body redaction.
 
@@ -74,21 +74,24 @@ the caps and the mask live in `google/TokenLogEvents.kt`.
 
 - **App key:** `client_id` when it is 1 to 200 characters of `[A-Za-z0-9._-]`, else the trimmed, lower-cased `app_name`, else
   none: an event with neither is counted in `unattributed_events` only.
-- **App name:** the latest event's non-empty `app_name`, cut to 200 characters (never splitting a surrogate pair).
+- **App name:** the latest event's non-empty `app_name`, any address in it reduced to `***@domain` (ruling 827), cut to 200
+  characters (never splitting a surrogate pair).
 - **Person:** `request`: `requester_email`, else `actor.email`; `authorize` and `revoke`: `actor.email`; lower-cased. Held
   in memory for one call, as a per-call ordinal (`p1`, `p2`, …) from the moment the page is parsed: the address never leaves
   the client.
-- Each Google event (`{id.time}|{id.uniqueQualifier}|{name}|{index}`) counts once, even if a page repeats.
+- Each Google event (`{id.time}|{id.uniqueQualifier}|{name}|{index}`) counts once, even if a page repeats. Without a
+  `uniqueQualifier`, the item's page and index stand in for it, so two events at one time are never collapsed (ruling 828).
 
 ### 2.2 Per app, stored
 
 | Column | From |
 |---|---|
-| `requests`, `requesters`, `last_requested_at` | `request` events, distinct people, the latest |
-| `grants`, `granters`, `last_granted_at` | `authorize` events, distinct people, the latest |
+| `requests`, `requesters`, `unidentified_requests`, `last_requested_at` | `request` events, distinct people, events naming nobody (then the people count is "at least", ruling 831), the latest |
+| `grants`, `granters`, `unidentified_grants`, `last_granted_at` | `authorize` events, distinct people, events naming nobody, the latest |
 | `revokes`, `last_revoked_at` | `revoke` events, the latest. **No people count**: the actor may be the admin (ruling 810) |
 
 Rows are ordered by requesters, then granters, then the latest date, and at most **200** are kept; `more_apps` counts the rest.
+Per scan, events that named no app are counted per name (`unattributed_requests`, `_grants`, `_revokes`, ruling 830).
 
 ## 3. Unknown is never "none"
 
@@ -99,15 +102,18 @@ Rows are ordered by requesters, then granters, then the latest date, and at most
 | `REFUSED` | the first name refused | "Google did not return its token log for your domain (Google's answer: {status} {reason}). … Radar cannot say whether anyone asked for an app." |
 | `UNREAD` | scope not granted, outage before any page, the stage threw (`TOKEN_LOG_STAGE_ERROR`), or no row | "Google's token log could not be read on this scan, so nothing is shown here. That does not mean nobody asked for an app." |
 | `OFF` | `TOKEN_LOG_ENABLED` false | no section; the endpoint answers `{state: OFF}` |
-| `WAITING` | the scan has not finished | "Checking Google's token log." |
+| `WAITING` | the scan has not finished | "The scan is still running. App requests appear when it finishes." |
 
-Each part has its own name state. "Nobody asked for an app in the last 30 days, as far as Google's token log shows." only
-when `request` was READ. "Nobody gave or removed access …" only when `authorize` and `revoke` were both READ. A part whose
+Each part has its own name state. "Nobody asked for an app from {start} to {end}, as far as Google's token log shows." only
+when `request` was READ **and no request event named no app**; otherwise "Google's token log has {n} requests that named no
+app, so Radar cannot say which apps were asked for." "Nobody gave or removed access …" only when `authorize` and `revoke` were
+both READ and none of their events named no app (ruling 830). The section names its days, the window's start to the scan's day
+(ruling 833). A part whose
 name was not read says so in words ("requests", "access given", "access removed"), never Google's event names.
 
 ## 4. Privacy: what is kept, and what never is
 
-- **Kept** (V49): per app, its client ID, its name, counts and three dates; per scan, states, reason codes, counts, the
+- **Kept** (V49): per app, its client ID, its name (addresses in it masked), counts (including events naming nobody) and three dates; per scan, states, reason codes, counts, the
   window. Retention: app rows 180 days after the scan's window end (what Google keeps), the scan row follows its scan,
   evidence 30 days, everything goes on disconnect (cascade from `tenant`).
 - **Never kept:** an address (requester, actor, admin), a scope, `scope_data`, an IP address, Google's error message.
@@ -126,9 +132,9 @@ name was not read says so in words ("requests", "access given", "access removed"
 - `GET /api/v1/scans/{jobId}/token-log`, the Security screen's entitlement (401 without a session, 404 for another tenant's
   scan, 409 on a FAILED one). Rows only for READ or PARTIAL. Dates are days in the tenant's zone.
 - The session DTO carries `tokenLogEnabled`; Security mounts the section only when it is true.
-- Copy, plain and short (`frontend/src/lib/tokenLog.ts`): the intro "From Google's token log, the last 30 days: apps people
-  in your domain asked to use, and apps people gave or removed access to. Radar never sees who asked, and changes no app
-  access."; under the requests, "Radar cannot see whether a request was answered. To answer one, open Security, then Access
+- Copy, plain and short (`frontend/src/lib/tokenLog.ts`): the intro "From Google's token log, the 30 days before this scan: apps
+  people in your domain asked to use, and apps people gave or removed access to. Radar never keeps or shows who asked, and
+  changes no app access." (ruling 834), then "From {start} to {end}, the day of this scan."; under the requests, "Radar cannot see whether a request was answered. To answer one, open Security, then Access
   and data control, then API controls in the Admin console, and look under Apps pending review."; under the changes, "This
   shows changes, not which apps are in use: Google's log of each app's calls exists only on some Enterprise and Education
   editions, and Radar does not read it." Light and dark through theme tokens only.
@@ -146,11 +152,13 @@ name was not read says so in words ("requests", "access given", "access removed"
 
 ## 7. Tests
 
-`TokenLogEvidenceTest` (whitelist, ordinals, no address or scope in the rebuilt body), `HttpGoogleWorkspaceClientTokenTest`
-(order, mask, window, caps, budget, every failure path), `TokenLogAggregatorTest`, `TokenLogStageTest`,
-`TokenLogRepositoryTest` + `V49MigrationTest`, `TokenLogControllerTest` (each state, tenant scope, 409), `TokenLogOffTest`
-(parity: no `applications/token` request, no row, OFF, session false), `TokenLogPrivacyTest` (a canary address and scope
-reach no table, log line or answer), retention, the frontend section in each state, and E2E step 16 flag on and off.
+`TokenLogEvidenceTest` (whitelist, ordinals, keys without a qualifier, masked app names, no address or scope in the rebuilt
+body), `HttpGoogleWorkspaceClientTokenTest` (order, mask, window, caps, budget, every failure path), `TokenLogAggregatorTest`
+(and the view's states), `TokenLogStageTest` (states as stored, isolation, flag-off parity), `TokenLogRepositoryTest` (save, cap,
+cleanup, retention, and V49 applied on a V48 schema with every check), `TokenLogControllerTest` (each state, per-part unattributed
+counts, tenant scope, 409), `TokenLogOffTest` (no row, OFF, session false), `TokenLogPrivacyTest` (canary addresses, scope, IP and
+an address in an app name reach no table, evidence row, log line at TRACE or answer), `FeatureGatesTest`, the frontend section in
+each state, and E2E step 16 flag on and off.
 
 ## 8. Live checks before the flag goes on (the owner's, in the APIs Explorer, on the owner's tenant)
 
@@ -160,7 +168,11 @@ reach no table, log line or answer), retention, the frontend section in each sta
    event a couple of hours later: who is `actor.email`, is `requester_email` set.
 3. Same with `eventName=revoke` after removing a test app's access in the Admin console: who is the actor.
 4. Whether `authorize` lists Google's own clients (phones, Drive for desktop): if it floods the table, a ruling decides a filter.
-5. The answers become rulings; only then `TOKEN_LOG_ENABLED=true` in the instance's `.env`.
+5. (ruling 829) With `eventName=request` on a domain that never used the request flow: 200 empty, or 400/404? Either reads right
+   now, but a 400 means the "Apps people asked for" part will always say it could not be read.
+6. (ruling 828) Whether every token item carries `id.uniqueQualifier`. If some do not, check that no page repeats an item.
+7. (ruling 827) Whether any `app_name` holds an address (a service account or a script). If so, it is shown masked.
+8. The answers become rulings; only then `TOKEN_LOG_ENABLED=true` in the instance's `.env`.
 
 ## Decided against
 

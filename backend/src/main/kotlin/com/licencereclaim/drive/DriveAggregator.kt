@@ -95,8 +95,11 @@ object DriveAggregator {
             moreFileDomains = 0,
             memberDomains = domains(DriveKind.MEMBER_OUTSIDE),
             moreMemberDomains = 0,
-            firstAt = exposures.minOf { it.event.at },
-            lastAt = exposures.maxOf { it.event.at },
+            // Final review 2: the row is dated by every change it counts, restrictions included; the finding by the open ones.
+            firstAt = list.minOf { it.event.at },
+            lastAt = list.maxOf { it.event.at },
+            openFirstAt = exposures.filter { it.classified.kind.openToAnyone }.minOfOrNull { it.event.at },
+            openLastAt = exposures.filter { it.classified.kind.openToAnyone }.maxOfOrNull { it.event.at },
             openFiles = openFiles.count { it !in restricted },
             openViaFolder = openExposures.count { (_, evs) -> evs.all { it.event.name in DriveLogEvents.HIERARCHY } },
             openFolders = openExposures.count { (_, evs) -> evs.any { it.event.docType == FOLDER } },

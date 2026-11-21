@@ -118,6 +118,17 @@ class DriveAggregatorTest {
     }
 
     @Test
+    fun `the row is dated by every counted change, restrictions included, and the open dates by the open-to-anyone ones only (final review 2)`() {
+        val r = row(listOf(shared("f1", 1, "a@partner.example", owner = "alice@x.test"), link("f2", 5), public("f3", 7), narrowed("f2", 9)))
+        assertThat(r.firstAt).isEqualTo(at(1))
+        assertThat(r.lastAt).describedAs("the restriction is a change the row counts").isEqualTo(at(9))
+        assertThat(r.openFirstAt).isEqualTo(at(5))
+        assertThat(r.openLastAt).isEqualTo(at(7))
+        val outsideOnly = row(listOf(shared("f9", 2, "a@partner.example", owner = "alice@x.test")))
+        assertThat(listOf(outsideOnly.openFirstAt, outsideOnly.openLastAt)).containsOnlyNulls()
+    }
+
+    @Test
     fun `a file made public, then link-shared, then restricted is no open file, though it counts in two kinds (Batch A review 2)`() {
         val r = row(listOf(public("f1", 1), link("f1", 2), narrowed("f1", 3)))
         assertThat(listOf(r.publicFiles, r.linkFiles, r.restrictedAgain)).containsExactly(1, 1, 1)

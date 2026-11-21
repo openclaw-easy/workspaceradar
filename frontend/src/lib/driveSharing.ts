@@ -152,9 +152,14 @@ export const fileDomainsText = (r: DriveOwnerDto) => (r.outsideFiles > 0 ? withD
 /** Files still open to anyone (ruling 738): a file restricted again, or counted under two kinds, is not "open" twice or at all. */
 export const hasOpenFiles = (r: DriveOwnerDto) => r.openFiles > 0;
 
-/** "{first} – {last}" in the tenant's zone, one date when they are the same day. */
+/**
+ * "Changes from {first} to {last}" in the tenant's zone, "Changes on {day}" when they are one day (ruling 749): the row's dates
+ * span every change it counts, restrictions included, so they are not called exposures.
+ */
 export function whenText(r: Pick<DriveOwnerDto, "firstOn" | "lastOn">): string {
-  return r.firstOn === r.lastOn ? formatLongDate(r.firstOn) : `${formatLongDate(r.firstOn)} – ${formatLongDate(r.lastOn)}`;
+  return r.firstOn === r.lastOn
+    ? `Changes on ${formatLongDate(r.firstOn)}`
+    : `Changes from ${formatLongDate(r.firstOn)} to ${formatLongDate(r.lastOn)}`;
 }
 
 export const SEE_REVIEW = "See the suggestion";

@@ -50,6 +50,9 @@ data class DriveOwnerRow(
     val openFiles: Int,
     val openViaFolder: Int,
     val openFolders: Int,
+    /** The earliest and latest open-to-anyone event (public, published or link), null when the row has none: the finding's dates. */
+    val openFirstAt: Instant? = null,
+    val openLastAt: Instant? = null,
 )
 
 /**
@@ -138,8 +141,8 @@ class DriveSharingRepository(private val jdbc: JdbcClient, private val jdbcTempl
             """insert into drive_sharing_owner (tenant_id, scan_job_id, owner_kind, seat_id, public_files, link_files, published_files,
                                                 outside_files, via_folder, folders, restricted_again, outside_members, outside_file_domains,
                                                 more_file_domains, member_domains, more_member_domains, first_at, last_at, open_files,
-                                                open_via_folder, open_folders)
-               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::text[], ?, ?::text[], ?, ?, ?, ?, ?, ?)""",
+                                                open_via_folder, open_folders, open_first_at, open_last_at)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::text[], ?, ?::text[], ?, ?, ?, ?, ?, ?, ?, ?)""",
             rows.map { r ->
                 val seat = if (r.kind == DriveOwnerKind.UNMATCHED) null else r.seatId
                 fun clean(list: List<String>) = list.map { it.trim().lowercase() }.filter { it.isNotEmpty() && it.length <= MAX_DOMAIN }.distinct().sorted()
@@ -151,6 +154,8 @@ class DriveSharingRepository(private val jdbc: JdbcClient, private val jdbcTempl
                     files.take(MAX_DOMAINS).toTypedArray(), r.moreFileDomains + (files.size - files.take(MAX_DOMAINS).size),
                     members.take(MAX_DOMAINS).toTypedArray(), r.moreMemberDomains + (members.size - members.take(MAX_DOMAINS).size),
                     Timestamp.from(minOf(r.firstAt, r.lastAt)), Timestamp.from(maxOf(r.firstAt, r.lastAt)), r.openFiles.coerceAtLeast(0), r.openViaFolder.coerceAtLeast(0), r.openFolders.coerceAtLeast(0),
+                    // Both or neither, the earlier first (the table's check).
+                    openDates(r)?.let { Timestamp.from(it.first) }, openDates(r)?.let { Timestamp.from(it.second) },
                 )
             },
         )
@@ -164,7 +169,8 @@ class DriveSharingRepository(private val jdbc: JdbcClient, private val jdbcTempl
     fun owners(tenantId: UUID, jobId: UUID): List<DriveOwnerRow> =
         jdbc.sql(
             """select owner_kind, seat_id, public_files, link_files, published_files, outside_files, via_folder, folders, restricted_again,
-                      outside_members, outside_file_domains, more_file_domains, member_domains, more_member_domains, first_at, last_at, open_files, open_via_folder, open_folders
+                      outside_members, outside_file_domains, more_file_domains, member_domains, more_member_domains, first_at, last_at, open_files, open_via_folder, open_folders,
+                      open_first_at, open_last_at
                from drive_sharing_owner where tenant_id = ? and scan_job_id = ? order by owner_kind, seat_id nulls last""",
         ).params(tenantId, jobId).query { rs, _ ->
             DriveOwnerRow(
@@ -174,6 +180,7 @@ class DriveSharingRepository(private val jdbc: JdbcClient, private val jdbcTempl
                 texts(rs, "outside_file_domains").toList(), rs.getInt("more_file_domains"),
                 texts(rs, "member_domains").toList(), rs.getInt("more_member_domains"),
                 rs.getTimestamp("first_at").toInstant(), rs.getTimestamp("last_at").toInstant(), rs.getInt("open_files"), rs.getInt("open_via_folder"), rs.getInt("open_folders"),
+                rs.getTimestamp("open_first_at")?.toInstant(), rs.getTimestamp("open_last_at")?.toInstant(),
             )
         }.list()
 
@@ -235,6 +242,13 @@ class DriveSharingRepository(private val jdbc: JdbcClient, private val jdbcTempl
         coverage = coverageOf(mapper.readTree(rs.getString("coverage"))), news = newsOf(mapper.readTree(rs.getString("news"))),
         boundaryKeys = texts(rs, "boundary_keys").sorted(), boundaryComplete = rs.getBoolean("boundary_complete"),
     )
+
+    /** A row's open dates as stored: both or neither, the earlier first. */
+    private fun openDates(r: DriveOwnerRow): Pair<Instant, Instant>? {
+        val a = r.openFirstAt ?: r.openLastAt ?: return null
+        val b = r.openLastAt ?: a
+        return minOf(a, b) to maxOf(a, b)
+    }
 
     private fun texts(rs: ResultSet, column: String): Set<String> =
         (rs.getArray(column)?.array as? Array<*>)?.map { it as String }?.toCollection(LinkedHashSet()).orEmpty()

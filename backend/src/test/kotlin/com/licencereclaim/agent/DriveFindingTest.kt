@@ -95,6 +95,28 @@ class DriveFindingTest {
     }
 
     @Test
+    fun `the finding and its review are dated by the open-to-anyone changes, not by outside shares on the same row (final review 2)`() {
+        // Alice shared a file outside on 3 November and made one shareable with anyone who has the link on 18 November.
+        fun ev(key: String, at: String, vararg params: Pair<String, String>) = com.licencereclaim.google.DriveEvent(
+            key, DriveLogEvents.USER_ACCESS.takeIf { "target_user" in params.toMap() } ?: DriveLogEvents.VISIBILITY, Instant.parse(at),
+            "alice@x.test", "USER", key, "document", "alice@x.test", false, params.toMap(),
+        )
+        val rows = com.licencereclaim.drive.DriveAggregator.owners(listOf(
+            ev("f1", "2026-11-03T09:00:00Z", "new_value" to "can_view", "target_user" to "client@partner.example"),
+            ev("f2", "2026-11-18T09:00:00Z", "new_value" to "people_with_link"),
+        ), mapOf("alice@x.test" to alice), setOf("x.test")).rows
+        assertThat(rows.single().firstAt).describedAs("the row keeps every change, for Security").isEqualTo(Instant.parse("2026-11-03T09:00:00Z"))
+        val found = drive(inputs(scan(), rows)).single()
+        assertThat(found.details).containsEntry("firstOn", "2026-11-18").containsEntry("lastOn", "2026-11-18")
+        val text = ProposalText.drivePublic(DriveFindingDetails.of(finding(found))!!, "alice@x.test", sharedDrive = false, settingsOpen = false)
+        assertThat(text).startsWith("Google's Drive log showed that on 18 November 2026 this account made 1 file shareable with anyone who has the link.")
+            .contains("filter by owner alice@x.test from 18 November 2026 to 18 November 2026").doesNotContain("3 November")
+        // Details stored before the open dates existed still read their row dates.
+        val old = drive(inputs(scan(), listOf(row(DriveOwnerKind.SEAT, alice, link = 1)))).single()
+        assertThat(old.details).containsEntry("firstOn", "2026-11-03").containsEntry("lastOn", "2026-11-18")
+    }
+
+    @Test
     fun `a partial read with the finding's names complete resolves as a full one, and one without them raises at least and keeps every one open`() {
         val othersPartial = scan(partial = setOf(DriveLogEvents.USER_ACCESS, DriveLogEvents.MEMBERSHIP))
         assertThat(FindingProducers.driveUnavailable(othersPartial)).isFalse()
@@ -153,7 +175,7 @@ class DriveFindingTest {
     fun `the review text is the spec's, word for word, for one public file`() {
         assertThat(ProposalText.drivePublic(details(public = 1), "alice@x.test", sharedDrive = false, settingsOpen = false)).isEqualTo(
             "Google's Drive log showed that from 3 November 2026 to 18 November 2026 this account made 1 file public on the web. Anyone with the link, or anyone on " +
-                "the web for a public or published file, can open it without signing in.$tail To find it, open Reporting, then Audit and " +
+                "the web for a public or published file, can open it without signing in, unless its sharing was changed since in a way the log did not show.$tail To find it, open Reporting, then Audit and " +
                 "investigation, then Drive log events in the Admin console, and filter by owner alice@x.test from 3 November 2026 to 18 November " +
                 "2026. If a file should not be open to anyone, ask its owner to set its sharing to Restricted, or change it yourself from the log's results.",
         )
@@ -165,7 +187,7 @@ class DriveFindingTest {
         assertThat(text).startsWith(
             "Google's Drive log showed that from 3 November 2026 to 18 November 2026 this account made at least 2 files public on the web, published at least 1 to " +
                 "the web and made at least 3 shareable with anyone who has the link (at least 2 of them through a folder). Anyone with the link, " +
-                "or anyone on the web for a public or published file, can open them without signing in. 1 was restricted again since.$tail To find them,",
+                "or anyone on the web for a public or published file, can open them without signing in, unless their sharing was changed since in a way the log did not show. 1 was restricted again since.$tail To find them,",
         )
         assertThat(text).endsWith(
             "from the log's results. Your Drive settings allow sharing with anyone who has the link in some organisational units (Security, Settings).",
@@ -183,10 +205,14 @@ class DriveFindingTest {
         val one = DriveFindingDetails(1, 1, 0, 1, 0, null, null, end, end, LocalDate.of(2026, 11, 3), LocalDate.of(2026, 11, 3), false, true, false)
         val text = ProposalText.drivePublic(one, "a@x.test", false, false)
         assertThat(text).startsWith("Google's Drive log showed that on 3 November 2026 this account made 1 file public on the web and made 1 shareable")
-            .contains("can open it without signing in.").contains("To find it,").doesNotContain("last 30 days")
-        assertThat(text).doesNotContain(ProposalText.DRIVE_NOT_SEEN_AGAIN)
+            .contains("can open it without signing in, unless its sharing").contains("To find it,").doesNotContain("last 30 days")
+        assertThat(text).doesNotContain("This scan could not check")
+        // Final review 3: one file still open is "it".
         assertThat(ProposalText.drivePublic(one, "a@x.test", false, false, notSeenAgain = true))
-            .contains("without signing in. This scan could not check this account's files again, so Radar cannot say whether they are still open. Radar never sees")
+            .contains("the log did not show. This scan could not check this account's files again, so Radar cannot say whether it is still open. Radar never sees")
+        assertThat(ProposalText.drivePublic(details(link = 2), "a@x.test", false, false, notSeenAgain = true))
+            .contains("the log did not show. This scan could not check this account's files again, so Radar cannot say whether they are still open. Radar never sees")
+        assertThat(ProposalText.driveNotSeenAgain(1)).isEqualTo("This scan could not check this account's files again, so Radar cannot say whether it is still open.")
     }
 
     @Test
@@ -223,8 +249,15 @@ class DriveFindingTest {
 
     @Test
     fun `the review says when this scan did not see the finding again (ruling 723)`() {
-        assertThat(ProposalRules.driveReviews(ctx(listOf(open), thisScan = open.lastScanJobId)).single().explanation).doesNotContain(ProposalText.DRIVE_NOT_SEEN_AGAIN)
-        assertThat(ProposalRules.driveReviews(ctx(listOf(open))).single().explanation).contains(ProposalText.DRIVE_NOT_SEEN_AGAIN)
+        val notSeen = ProposalText.driveNotSeenAgain(1)
+        assertThat(ProposalRules.driveReviews(ctx(listOf(open), thisScan = open.lastScanJobId)).single().explanation).doesNotContain(notSeen)
+        assertThat(ProposalRules.driveReviews(ctx(listOf(open))).single().explanation).contains(notSeen)
+        // Final review 5: only when the Drive read itself could not check the seat again, not when the finding is kept open for
+        // another reason (a DEGRADED verdict) by a read that covered the seat.
+        fun text(recheck: DriveRecheck) = ProposalRules.driveReviews(ctx(listOf(open)).copy(driveRecheck = recheck)).single().explanation
+        assertThat(text(DriveRecheck(readUnavailable = false, unknownSeats = emptySet()))).doesNotContain(notSeen)
+        assertThat(text(DriveRecheck(readUnavailable = false, unknownSeats = setOf(alice)))).contains(notSeen)
+        assertThat(text(DriveRecheck(readUnavailable = true, unknownSeats = emptySet()))).contains(notSeen)
     }
 
     @Test

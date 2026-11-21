@@ -42,6 +42,9 @@ create index drive_sharing_scan_tenant_idx on drive_sharing_scan (tenant_id);
 -- open_files: distinct files open to anyone (public, published or link) not seen restricted again: what DRIVE_FILES_PUBLIC
 -- tests (the per-kind columns count a file once per kind, so their sum less restricted_again can overcount).
 -- open_via_folder, open_folders: via_folder and folders over the files open to anyone only, for the review's folder clause.
+-- first_at, last_at: the earliest and latest counted event of the row, restrictions included (Security's dates).
+-- open_first_at, open_last_at: the earliest and latest open-to-anyone event (public, published or link), what the finding and its
+-- review are dated by; null when the row has none.
 create table drive_sharing_owner (
     tenant_id        uuid        not null references tenant(id) on delete cascade,
     scan_job_id      uuid        not null,
@@ -64,6 +67,8 @@ create table drive_sharing_owner (
     more_member_domains  int     not null default 0,
     first_at         timestamptz not null,
     last_at          timestamptz not null,
+    open_first_at    timestamptz,
+    open_last_at     timestamptz,
     constraint drive_sharing_owner_key unique nulls not distinct (tenant_id, scan_job_id, owner_kind, seat_id),
     constraint drive_sharing_owner_kind_ck check (owner_kind in ('SEAT', 'SHARED_DRIVE', 'UNMATCHED')),
     constraint drive_sharing_owner_seat_ck check ((owner_kind = 'SEAT') = (seat_id is not null) or owner_kind = 'SHARED_DRIVE'),
@@ -77,6 +82,9 @@ create table drive_sharing_owner (
         array_to_string(outside_file_domains, '|') !~ '[^|]{254}' and array_to_string(member_domains, '|') !~ '[^|]{254}'
     ),
     constraint drive_sharing_owner_dates_ck check (first_at <= last_at),
+    constraint drive_sharing_owner_open_dates_ck check (
+        (open_first_at is null) = (open_last_at is null) and (open_first_at is null or open_first_at <= open_last_at)
+    ),
     foreign key (tenant_id, scan_job_id) references scan_job (tenant_id, id) on delete cascade,
     foreign key (tenant_id, seat_id) references seat (tenant_id, id) on delete cascade
 );

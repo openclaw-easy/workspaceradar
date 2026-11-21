@@ -106,7 +106,7 @@ class AgentScanHook(
             proposals.skipReleasesOfLicencesGone(tenantId, job.id, now)
             job.startedAt?.let { started -> actions.closeUndoOfUnsuspended(tenantId, job.id, started, now) }
             val ctx = contexts.build(locked, job, findings.open(tenantId), inputs.verdicts, inputs.hygiene, now = now, today = today)
-                .copy(mailDnsLook = MailDnsLook(inputs.mailDns))
+                .copy(mailDnsLook = MailDnsLook(inputs.mailDns), driveRecheck = DriveRecheck(FindingKind.DRIVE_FILES_PUBLIC in inputs.unavailableKinds, inputs.driveUnknownSeats))
             // Eligibility is judged again on every scan: what was proposed on a seat that has since become an admin or the
             // connected admin, turned active, or that this scan could not judge is withdrawn, not left to be approved (spec §4.2).
             // An approval that waits is judged by the executor, in the run below.

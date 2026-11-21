@@ -354,8 +354,10 @@ object FindingProducers {
             val open = rows.sumOf { it.openFiles }
             if (open <= 0) return@mapNotNull null
             val exposed = rows.filter { it.openFiles > 0 }
-            val firstAt = rows.minOf { it.firstAt }
-            val lastAt = rows.maxOf { it.lastAt }
+            // Final review 2: dated by the open-to-anyone changes the finding counts, not by outside shares or restrictions on
+            // the same rows; a row without open dates (none stored) falls back to its own.
+            val firstAt = rows.mapNotNull { it.openFirstAt }.minOrNull() ?: rows.minOf { it.firstAt }
+            val lastAt = rows.mapNotNull { it.openLastAt }.maxOrNull() ?: rows.maxOf { it.lastAt }
             val d = DriveFindingDetails(
                 open = open,
                 public = rows.sumOf { it.publicFiles }, published = rows.sumOf { it.publishedFiles }, link = rows.sumOf { it.linkFiles },

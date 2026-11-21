@@ -45,10 +45,11 @@ class DriveSharingRepositoryTest(
         news = news, boundaryKeys = keys, boundaryComplete = complete,
     )
 
-    private fun owner(kind: DriveOwnerKind, seat: UUID?, domains: List<String> = emptyList(), public: Int = 1, members: List<String> = emptyList()) = DriveOwnerRow(
+    private fun owner(kind: DriveOwnerKind, seat: UUID?, domains: List<String> = emptyList(), public: Int = 1, members: List<String> = emptyList(), openDates: Boolean = true) = DriveOwnerRow(
         kind, seat, publicFiles = public, linkFiles = 2, publishedFiles = 0, outsideFiles = 3, viaFolder = 1, folders = 1, restrictedAgain = 0,
         outsideMembers = 0, outsideFileDomains = domains, moreFileDomains = 0, memberDomains = members, moreMemberDomains = 0, firstAt = end.minus(Duration.ofDays(5)), lastAt = end.minus(Duration.ofDays(1)),
         openFiles = public + 1, openViaFolder = 1, openFolders = 1,
+        openFirstAt = end.minus(Duration.ofDays(4)).takeIf { openDates }, openLastAt = end.minus(Duration.ofDays(2)).takeIf { openDates },
     )
 
     private fun count(table: String, job: UUID) = jdbc.sql("select count(*) from $table where scan_job_id = ?").param(job).query(Int::class.java).single()
@@ -60,7 +61,7 @@ class DriveSharingRepositoryTest(
         val actor = seat(t, "actor")
         val j = jobs.create(t, 90).id
         val many = (1..13).map { "d$it.example" } + "D1.EXAMPLE"
-        repo.save(t, j, record(), listOf(owner(DriveOwnerKind.SEAT, a, many, members = (1..12).map { "m$it.example" }), owner(DriveOwnerKind.SHARED_DRIVE, actor), owner(DriveOwnerKind.SHARED_DRIVE, null), owner(DriveOwnerKind.UNMATCHED, null)))
+        repo.save(t, j, record(), listOf(owner(DriveOwnerKind.SEAT, a, many, members = (1..12).map { "m$it.example" }), owner(DriveOwnerKind.SHARED_DRIVE, actor), owner(DriveOwnerKind.SHARED_DRIVE, null, openDates = false), owner(DriveOwnerKind.UNMATCHED, null)))
 
         val scan = repo.scan(t, j)!!
         assertThat(scan).isEqualTo(record().copy(boundaryKeys = listOf("k1", "k2")))
@@ -74,6 +75,8 @@ class DriveSharingRepositoryTest(
         assertThat(seatRow.memberDomains).describedAs("each list capped on its own").hasSize(10)
         assertThat(seatRow.moreMemberDomains).isEqualTo(2)
         assertThat(seatRow.copy(outsideFileDomains = emptyList(), moreFileDomains = 0, memberDomains = emptyList(), moreMemberDomains = 0)).isEqualTo(owner(DriveOwnerKind.SEAT, a))
+        // Final review 2: the open dates round-trip, and a row without any keeps none.
+        assertThat(rows.single { it.kind == DriveOwnerKind.SHARED_DRIVE && it.seatId == null }).isEqualTo(owner(DriveOwnerKind.SHARED_DRIVE, null, openDates = false))
 
         // A second save of the same job replaces both.
         repo.save(t, j, record(fetched = false, keys = emptyList()), emptyList())

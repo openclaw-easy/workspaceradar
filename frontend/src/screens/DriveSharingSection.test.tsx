@@ -125,10 +125,10 @@ describe("DriveSharingSection", () => {
     expect(cells[0]).toHaveTextContent("3+1 published");
     expect(cells[1]).toHaveTextContent(/^2$/);
     expect(cells[2]).toHaveTextContent("4with acme.com, gmail.com (personal Google accounts) and 2 more");
-    expect(cells[3]).toHaveTextContent("2 November 2026 – 18 November 2026");
+    expect(cells[3]).toHaveTextContent(/^Changes from 2 November 2026 to 18 November 2026$/);
     expect(ann.getByRole("link", { name: "See the suggestion: ann@example.com" })).toHaveAttribute("href", "/home?proposal=p-1");
 
-    expect(rowOf(/^Files in shared drives, changed by bob@example\.com/).getAllByRole("cell")[3]).toHaveTextContent(/^10 November 2026$/);
+    expect(rowOf(/^Files in shared drives, changed by bob@example\.com/).getAllByRole("cell")[3]).toHaveTextContent(/^Changes on 10 November 2026$/);
     expect(screen.getByRole("rowheader", { name: /^Files in shared drives, changed by someone outside your domain or not named/ })).toBeVisible();
     expect(rowOf(/^Accounts Radar has no record of/).getAllByRole("cell")[0]).toHaveTextContent(/^1$/);
     // A row with no review has no link.

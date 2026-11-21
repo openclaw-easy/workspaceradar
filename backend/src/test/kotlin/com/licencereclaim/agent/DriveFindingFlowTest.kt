@@ -80,8 +80,8 @@ class DriveFindingFlowTest : DriveOnTestBase() {
         assertThat(open(t).map { it.subjectId }).containsExactlyInAnyOrder(alice, actor, newcomer)
         assertThat(open(t).single { it.subjectId == alice }.details).containsEntry("open", 1).containsEntry("atLeast", true)
         assertThat(open(t).single { it.subjectId == actor }.details).containsEntry("open", 1).containsEntry("atLeast", false)
-        assertThat(reviewOf(alice)).contains("this account made at least 1 file public on the web.").doesNotContain(ProposalText.DRIVE_NOT_SEEN_AGAIN)
-        assertThat(reviewOf(actor)).contains(ProposalText.DRIVE_NOT_SEEN_AGAIN)
+        assertThat(reviewOf(alice)).contains("this account made at least 1 file public on the web.").doesNotContain("This scan could not check")
+        assertThat(reviewOf(actor)).contains(ProposalText.driveNotSeenAgain(1))
         assertThat(open(t).single { it.subjectId == newcomer }.details).containsEntry("atLeast", true)
         val open3 = proposalRepo.open(t, Instant.now(), LocalDate.now())
         assertThat(open3.single { it.subjectId == newcomer && ProposalKey.about(it.key) == FindingKind.DRIVE_FILES_PUBLIC }.explanation)
@@ -93,7 +93,7 @@ class DriveFindingFlowTest : DriveOnTestBase() {
         seedDrive(t, j4, coverage = allLogged + (FixtureDomain.SKU_STANDARD to SkuCoverage.SILENT))
         hook.afterScan(t, jobs.find(t, j4)!!)
         assertThat(open(t).map { it.subjectId }).containsExactlyInAnyOrder(alice, actor, newcomer)
-        assertThat(reviewOf(alice)).contains(ProposalText.DRIVE_NOT_SEEN_AGAIN)
+        assertThat(reviewOf(alice)).contains(ProposalText.driveNotSeenAgain(1))
 
         // SILENT again, but this time the read saw newcomer's file still open: updated in place, not "not seen again" (ruling 724).
         val j4b = scanAgain(t)

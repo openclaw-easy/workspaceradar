@@ -71,7 +71,17 @@ data class ProposalContext(
     val driveSharing: Boolean = false,
     /** Seat addresses, for the one review that names its owner's address so the admin can filter the Drive log by it (spec §6.2). */
     val seatEmails: Map<UUID, String> = emptyMap(),
+    /**
+     * Final review 5 (ruling 751): whether this scan's Drive read checked each seat again. Only the scan hook's context supplies it;
+     * null says "not checked again" of every open Drive finding this scan did not see.
+     */
+    val driveRecheck: DriveRecheck? = null,
 )
+
+/** This scan's Drive read: [readUnavailable] when it cannot resolve the finding for anyone; [unknownSeats] it does not cover. */
+data class DriveRecheck(val readUnavailable: Boolean, val unknownSeats: Set<UUID>) {
+    fun rechecked(seat: UUID): Boolean = !readUnavailable && seat !in unknownSeats
+}
 
 /** Pure (spec §4.2). Code decides what is proposed; the model never does. */
 object ProposalRules {
@@ -268,8 +278,10 @@ object ProposalRules {
                 val address = c.seatEmails[seat] ?: return@mapNotNull null
                 ProposalCandidate(
                     ProposalKind.REVIEW, SubjectType.SEAT, seat, null, listOf(f.id), null, null, null, Realisable.NONE,
-                    // Batch B review 1 (ruling 723): a finding this scan did not see again says so.
-                    ProposalText.drivePublic(d, address, d.sharedDrive, settingsOpen, notSeenAgain = f.lastScanJobId != c.thisScanJobId),
+                    // Batch B review 1 (ruling 723): a finding this scan did not see again says so, when the Drive read itself could
+                    // not check the seat again (final review 5, ruling 751); without [ProposalContext.driveRecheck], whenever not seen.
+                    ProposalText.drivePublic(d, address, d.sharedDrive, settingsOpen,
+                        notSeenAgain = f.lastScanJobId != c.thisScanJobId && c.driveRecheck?.rechecked(seat) != true),
                     CONSOLE_HOME, FindingKind.DRIVE_FILES_PUBLIC,
                 )
             }
@@ -724,6 +736,10 @@ object ProposalText {
     /** Ruling 723: said of an open finding whose owner this scan could not check again (its details are an earlier scan's). */
     const val DRIVE_NOT_SEEN_AGAIN = "This scan could not check this account's files again, so Radar cannot say whether they are still open."
 
+    /** [DRIVE_NOT_SEEN_AGAIN], "it" for one file still open (final review 3). */
+    fun driveNotSeenAgain(open: Int): String =
+        if (open == 1) "This scan could not check this account's files again, so Radar cannot say whether it is still open." else DRIVE_NOT_SEEN_AGAIN
+
     /**
      * Spec §6.2, verbatim but for rulings 706, 707 and 723. [address] is the owner's (or, for shared drive items, the actor's): the
      * admin filters the console's Drive log by it, where the file names are. Counts are files; [DriveFindingDetails.atLeast] puts
@@ -751,6 +767,7 @@ object ProposalText {
         }
         // Batch B review 3: what can still be opened, and what to find, are the files still open (open_files).
         val them = if (d.open == 1) "it" else "them"
+        val their = if (d.open == 1) "its" else "their"
         val restricted = d.restrictedAgain.takeIf { it > 0 }?.let { r -> " $r ${if (r == 1) "was" else "were"} restricted again since." } ?: ""
         val filter = when {
             sharedDrive && d.ownFiles -> "filter by owner, then by actor, $address"
@@ -758,12 +775,13 @@ object ProposalText {
             else -> "filter by owner $address"
         }
         val settings = if (settingsOpen) " Your Drive settings allow sharing with anyone who has the link in some organisational units (Security, Settings)." else ""
-        val stale = if (notSeenAgain) " $DRIVE_NOT_SEEN_AGAIN" else ""
+        val stale = if (notSeenAgain) " ${driveNotSeenAgain(d.open)}" else ""
         val first = d.firstOn.format(SavingsLabels.longDate)
         val last = d.lastOn.format(SavingsLabels.longDate)
         val span = if (d.firstOn == d.lastOn) "on $first" else "from $first to $last"
         return "Google's Drive log showed that $span $who $joined$folder. Anyone with the link, or anyone on the web for a public " +
-            "or published file, can open $them without signing in.$restricted$stale Radar never sees file names and changes no sharing. To find $them, " +
+            "or published file, can open $them without signing in, unless $their sharing was changed since in a way the log did not show." +
+            "$restricted$stale Radar never sees file names and changes no sharing. To find $them, " +
             "open Reporting, then Audit and investigation, then Drive log events in the Admin console, and $filter from " +
             "$first to $last. If a file should not be open to anyone, " +
             "ask its owner to set its sharing to Restricted, or change it yourself from the log's results.$settings"

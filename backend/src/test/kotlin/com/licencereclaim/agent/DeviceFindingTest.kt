@@ -150,17 +150,36 @@ class DeviceFindingTest {
     }
 
     @Test
-    fun `review M-1 (ruling 1030) - a seat with a device not known either way cannot resolve that kind`() {
+    fun `review M-1 (ruling 1030) - a leaver with a device of unknown status cannot resolve`() {
         val unknown = FindingProducers.deviceUnknownSeats(listOf(
             row(leaver, DeviceAccountState.SUSPENDED, status = DeviceStatus.UNKNOWN),
             row(archived, DeviceAccountState.ARCHIVED, status = DeviceStatus.WIPED),
             row(active, DeviceAccountState.ACTIVE, compromised = DeviceCompromised.UNKNOWN),
         ))
         assertThat(unknown[FindingKind.DEVICE_ON_LEAVER]).containsExactly(leaver)
-        assertThat(unknown[FindingKind.DEVICE_COMPROMISED]).containsExactly(active)
-        val statusUnknown = FindingProducers.deviceUnknownSeats(listOf(row(active, DeviceAccountState.ACTIVE, status = DeviceStatus.UNKNOWN)))
-        assertThat(statusUnknown[FindingKind.DEVICE_COMPROMISED]).containsExactly(active)
-        assertThat(FindingProducers.deviceUnknownSeats(listOf(row(active, DeviceAccountState.ACTIVE))).values.flatten()).isEmpty()
+        assertThat(unknown.keys).containsExactly(FindingKind.DEVICE_ON_LEAVER)
+    }
+
+    @Test
+    fun `re-review R-1 (ruling 1038) - a compromised finding stays open only when the unknown device could be one it counted`() {
+        val f = found(inputs(scan(), listOf(row(active, DeviceAccountState.ACTIVE, compromised = DeviceCompromised.COMPROMISED, model = "Galaxy S9"))))
+            .single().let { finding(it) }
+        fun mayBe(vararg rows: MobileDeviceRow) = FindingProducers.compromisedMayStillBe(f, rows.toList())
+        // The rooted Galaxy fixed; the iPhone beside it always "Undetected": the finding can resolve.
+        assertThat(mayBe(row(active, DeviceAccountState.ACTIVE, model = "Galaxy S9"), row(active, DeviceAccountState.ACTIVE, compromised = DeviceCompromised.UNKNOWN, model = "iPhone 15"))).isFalse()
+        // The Galaxy itself now unknown, by flag or by status: it may still be compromised.
+        assertThat(mayBe(row(active, DeviceAccountState.ACTIVE, compromised = DeviceCompromised.UNKNOWN, model = "Galaxy S9"))).isTrue()
+        assertThat(mayBe(row(active, DeviceAccountState.ACTIVE, status = DeviceStatus.UNKNOWN, model = "Galaxy S9"))).isTrue()
+        // An unknown device with no model could be it.
+        assertThat(mayBe(row(active, DeviceAccountState.ACTIVE, compromised = DeviceCompromised.UNKNOWN, model = null))).isTrue()
+        // Another seat's unknown device never counts; nothing unknown, nothing held.
+        assertThat(mayBe(row(leaver, DeviceAccountState.ACTIVE, compromised = DeviceCompromised.UNKNOWN, model = "Galaxy S9"))).isFalse()
+        assertThat(mayBe()).isFalse()
+        // A finding that stored no models, or as many as it keeps, may have counted any device.
+        assertThat(FindingProducers.compromisedMayStillBe(f.copy(details = f.details + ("models" to emptyList<String>())),
+            listOf(row(active, DeviceAccountState.ACTIVE, compromised = DeviceCompromised.UNKNOWN, model = "iPhone 15")))).isTrue()
+        assertThat(FindingProducers.compromisedMayStillBe(f.copy(details = f.details + ("models" to listOf("A", "B", "C"))),
+            listOf(row(active, DeviceAccountState.ACTIVE, compromised = DeviceCompromised.UNKNOWN, model = "iPhone 15")))).isTrue()
     }
 
     @Test

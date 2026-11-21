@@ -141,7 +141,9 @@ object LeaverChecklist {
         if (input.kind == LeaverKind.SUSPENDED) steps += storage(input)
         if (deletion != null) steps += restore(deletion.occurredAt.atZone(zone).toLocalDate(), today)
         mailAccess(events, ::day, zone)?.let { steps += it }
-        val visibleLines = input.devices?.let { d -> listOfNotNull(devicesLine(d), NOT_VISIBLE_DEVICES_READ_LINE) } ?: listOf(NOT_VISIBLE_LINE)
+        // Re-review R-2 (ruling 1039): a deleted account matches no seat, so its devices are not on Security: the line as before.
+        val visibleLines = input.devices?.takeIf { input.kind == LeaverKind.SUSPENDED }
+            ?.let { d -> listOfNotNull(devicesLine(d), NOT_VISIBLE_DEVICES_READ_LINE) } ?: listOf(NOT_VISIBLE_LINE)
         steps += ChecklistStep(
             LeaverStep.NOT_VISIBLE, "Not visible to Radar", StepStatus.INFO, visibleLines,
             // Spec §3.2: Groups, Devices and Data transfers are linked only once their console paths are checked live.

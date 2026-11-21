@@ -44,6 +44,9 @@ class LeaverChecklistTest {
         )
         assertThat(lines(LeaverDevices(2, atLeast = true)).first()).isEqualTo("Google lists at least 2 phones or tablets for this account that were not wiped.")
         assertThat(LeaverChecklist.NOT_VISIBLE_DEVICES_READ_LINE).doesNotContain("devices,")
+        // Re-review R-2 (ruling 1039): a deleted account's devices match no seat, so they are not on Security: the line as before.
+        val gone = build(input(LeaverKind.GONE, e("DELETE_USER", "2026-10-10T09:30:00Z")).copy(devices = LeaverDevices(0, atLeast = false)))
+        assertThat(gone.step(LeaverStep.NOT_VISIBLE).lines).containsExactly(LeaverChecklist.NOT_VISIBLE_LINE)
     }
 
     @Test

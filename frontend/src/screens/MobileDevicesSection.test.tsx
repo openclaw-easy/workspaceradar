@@ -132,6 +132,14 @@ describe("MobileDevicesSection", () => {
     expect(screen.queryByText(/Google lists no phones or tablets/)).toBeNull();
   });
 
+  it("re-review R-3: a partial read whose pages held no device never says 'at least 0'", async () => {
+    route(() => json(200, dto({ state: "PARTIAL", reason: "TIME_BUDGET", counts: counts({ devicesSeen: 0, atLeast: true }) })));
+    await show();
+    expect(screen.getByText("Radar could not read all of Google's list on this scan, so these are some of your devices, not all.")).toBeVisible();
+    expect(screen.queryByText(/at least 0/)).toBeNull();
+    expect(screen.queryByText(/Google lists no phones or tablets/)).toBeNull();
+  });
+
   it("PARTIAL says at least and that the list is not all", async () => {
     route(() => json(200, dto({ state: "PARTIAL", reason: "PAGE_CAP", counts: counts({ devices: 1, people: 1, atLeast: true, compromised: 1 }), devices: [device({ compromised: "COMPROMISED" })] })));
     await show();

@@ -452,20 +452,35 @@ object FindingProducers {
             scan.unmatchedDevices >= scan.devicesSeen
 
     /**
-     * Review M-1 (ruling 1030): per kind, the seats whose device finding this scan cannot resolve though the read was full, because
-     * one of their devices is not known either way: for `DEVICE_ON_LEAVER` a suspended or archived seat with a device of UNKNOWN
-     * status; for `DEVICE_COMPROMISED` an active seat with a device whose compromised flag or status is UNKNOWN. A spelling Radar
-     * stops recognising is never "wiped" or "fine" (ruling 1009).
+     * Review M-1 (ruling 1030): the seats whose `DEVICE_ON_LEAVER` this scan cannot resolve though the read was full, because one of
+     * their devices has an UNKNOWN status: a spelling Radar stops recognising is never "wiped" (ruling 1009). The compromised kind is
+     * judged per finding ([compromisedMayStillBe], ruling 1038).
      */
     fun deviceUnknownSeats(rows: List<com.licencereclaim.persistence.MobileDeviceRow>): Map<FindingKind, Set<UUID>> {
-        val unknownStatus = com.licencereclaim.google.DeviceStatus.UNKNOWN
         val active = com.licencereclaim.persistence.DeviceAccountState.ACTIVE
         return mapOf(
-            FindingKind.DEVICE_ON_LEAVER to rows.filter { it.accountState != active && it.status == unknownStatus }.map { it.seatId }.toSet(),
-            FindingKind.DEVICE_COMPROMISED to rows.filter {
-                it.accountState == active && (it.status == unknownStatus || it.compromised == com.licencereclaim.google.DeviceCompromised.UNKNOWN)
-            }.map { it.seatId }.toSet(),
+            FindingKind.DEVICE_ON_LEAVER to rows.filter { it.accountState != active && it.status == com.licencereclaim.google.DeviceStatus.UNKNOWN }
+                .map { it.seatId }.toSet(),
         )
+    }
+
+    /**
+     * Re-review R-1 (ruling 1038): whether open `DEVICE_COMPROMISED` [f] cannot be resolved on this full read because one of its
+     * seat's devices is not known either way (compromised flag or status UNKNOWN) and could be a device the finding counted. Radar
+     * keeps no device id (ruling 1004), so the key is the model: an unknown device could be it when its model is among the models
+     * the finding stored, when it reports no model, or when the finding stored no models or as many as it keeps (so it may have
+     * counted more). A second phone of another model that merely reads "Undetected" no longer holds the finding open.
+     */
+    fun compromisedMayStillBe(f: Finding, rows: List<com.licencereclaim.persistence.MobileDeviceRow>): Boolean {
+        val seat = f.subjectId ?: return false
+        val unknown = rows.filter {
+            it.seatId == seat && it.accountState == com.licencereclaim.persistence.DeviceAccountState.ACTIVE &&
+                (it.status == com.licencereclaim.google.DeviceStatus.UNKNOWN || it.compromised == com.licencereclaim.google.DeviceCompromised.UNKNOWN)
+        }
+        if (unknown.isEmpty()) return false
+        val models = DeviceFindingDetails.of(f)?.models.orEmpty()
+        if (models.isEmpty() || models.size >= MAX_DEVICE_MODELS) return true
+        return unknown.any { it.model == null || it.model in models }
     }
 
     const val MAX_DEVICE_MODELS = 3

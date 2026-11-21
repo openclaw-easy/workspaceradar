@@ -209,9 +209,12 @@ function Devices({ data }: { data: MobileDevicesDto }) {
             {partialText(data.reason)}
           </Alert>
         )}
-        <Typography component="p" variant="body2">
-          {empty ? PHONES_EMPTY : noneMatchedText(seen, data.state === "PARTIAL")}
-        </Typography>
+        {/* Re-review R-3: a partial read whose pages held no device says only that it could not read all (the note above). */}
+        {(empty || seen > 0) && (
+          <Typography component="p" variant="body2">
+            {empty ? PHONES_EMPTY : noneMatchedText(seen, data.state === "PARTIAL")}
+          </Typography>
+        )}
         {factLines(counts).map((l) => (
           <Typography key={l} component="p" variant="body2" sx={{ mt: 0.5 }}>
             {l}

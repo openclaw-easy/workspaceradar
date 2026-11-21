@@ -75,7 +75,7 @@ class DeviceFindingFlowTest : DevicesOnTestBase() {
 
         // Review M-1 (ruling 1030): a full read where the leaver's device status and ann's flag are not known resolves neither.
         val j3b = scanAgain(t)
-        seedDevices(t, j3b, listOf(row(leaver, DeviceAccountState.SUSPENDED, status = DeviceStatus.UNKNOWN), row(ann, compromised = DeviceCompromised.UNKNOWN), row(ben)))
+        seedDevices(t, j3b, listOf(row(leaver, DeviceAccountState.SUSPENDED, status = DeviceStatus.UNKNOWN), row(ann, compromised = DeviceCompromised.UNKNOWN, model = "Galaxy S9"), row(ben)))
         hook.afterScan(t, jobs.find(t, j3b)!!)
         assertThat(open(t, FindingKind.DEVICE_ON_LEAVER)).hasSize(1)
         assertThat(open(t, FindingKind.DEVICE_COMPROMISED)).hasSize(1)
@@ -87,9 +87,13 @@ class DeviceFindingFlowTest : DevicesOnTestBase() {
         assertThat(open(t, FindingKind.DEVICE_ON_LEAVER)).hasSize(1)
         assertThat(open(t, FindingKind.DEVICE_COMPROMISED)).hasSize(1)
 
-        // A full read: the leaver's device wiped, ann's no longer compromised. Both resolve, and their reviews go with them.
+        // Re-review R-1 (ruling 1038): ann's Galaxy is fixed and her iPhone reads "Undetected": a phone of another model cannot
+        // hold the compromised finding open. The leaver's device is wiped. Both resolve, and their reviews go with them.
         val j4 = scanAgain(t)
-        seedDevices(t, j4, listOf(row(leaver, DeviceAccountState.SUSPENDED, status = DeviceStatus.WIPED), row(ann)))
+        seedDevices(t, j4, listOf(
+            row(leaver, DeviceAccountState.SUSPENDED, status = DeviceStatus.WIPED), row(ann, model = "Galaxy S9"),
+            row(ann, compromised = DeviceCompromised.UNKNOWN, model = "iPhone 15", type = com.licencereclaim.google.DeviceType.IOS),
+        ))
         hook.afterScan(t, jobs.find(t, j4)!!)
         assertThat(open(t, FindingKind.DEVICE_ON_LEAVER)).isEmpty()
         assertThat(open(t, FindingKind.DEVICE_COMPROMISED)).isEmpty()

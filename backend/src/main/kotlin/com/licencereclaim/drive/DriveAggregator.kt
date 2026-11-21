@@ -142,11 +142,11 @@ object DriveAggregator {
     }
 
     /** Spec §2.5 and §6.3: tenant-wide counts of files, outside domains and outside people new on S. Counts only. */
-    fun news(counted: List<CountedEvent>, previous: DriveSharingScanRecord?, readNow: Set<String>, windowEnd: Instant): DriveNews {
+    fun news(counted: List<CountedEvent>, previous: DriveSharingScanRecord?, readNow: Set<String>, windowEnd: Instant, windowStart: Instant? = null): DriveNews {
         val new = counted.filter { it.classified.kind.exposure && isNew(it.event, previous, windowEnd) }
         fun files(kind: DriveKind) = new.filter { it.classified.kind == kind }.map { fileOf(it.event) }.toSet().size
         return DriveNews(
-            since = since(previous, windowEnd),
+            since = since(previous, windowEnd, windowStart),
             firstLook = previous == null,
             public = files(DriveKind.PUBLIC),
             link = files(DriveKind.LINK),
@@ -161,16 +161,17 @@ object DriveAggregator {
     /**
      * Batch A review 5 (ruling 702): where "new on S" starts, the earliest start any name was measured from, so "since {D}" never
      * claims less than was counted: P's end, or P's last hour with a complete boundary, for a name P read; 7 days before S's end
-     * for a name P did not read, and for every name on a first look.
+     * for a name P did not read, and for every name on a first look. Never before S's own [windowStart] (final review 6): a P older
+     * than 30 days would otherwise date "since" before anything S read.
      */
-    fun since(previous: DriveSharingScanRecord?, windowEnd: Instant): Instant = DriveLogEvents.NAMES.minOf { name ->
+    fun since(previous: DriveSharingScanRecord?, windowEnd: Instant, windowStart: Instant? = null): Instant = DriveLogEvents.NAMES.minOf { name ->
         val p = previous?.takeIf { name in it.read || name in it.partial }
         when {
             p == null -> windowEnd.minus(FIRST_LOOK)
             p.boundaryComplete -> p.windowEnd.minus(BOUNDARY)
             else -> p.windowEnd
         }
-    }
+    }.let { if (windowStart != null && it.isBefore(windowStart)) windowStart else it }
 
     /**
      * Spec §2.5, ruling 669: the keys of the counted exposures in S's last hour (at most 1,000), so the next scan says each once.

@@ -97,6 +97,17 @@ class DriveNewsTest {
     }
 
     @Test
+    fun `since never reaches before S's own window, when the previous read is older than 30 days (final review 6)`() {
+        val sStart = sEnd.minus(Duration.ofDays(30))
+        val old = p().copy(windowStart = sEnd.minus(Duration.ofDays(70)), windowEnd = sEnd.minus(Duration.ofDays(40)))
+        val n = DriveAggregator.news(DriveAggregator.owners(listOf(link("l1", sEnd.minus(Duration.ofDays(2)))), seats, own).counted, old, DriveLogEvents.NAMES.toSet(), sEnd, sStart)
+        assertThat(n.since).isEqualTo(sStart)
+        assertThat(n.link).isEqualTo(1)
+        // A recent P is not moved.
+        assertThat(DriveAggregator.since(p(), sEnd, sStart)).isEqualTo(pEnd.minus(Duration.ofHours(1)))
+    }
+
+    @Test
     fun `the boundary keeps the counted exposures of S's last hour, and none past a thousand`() {
         val counted = DriveAggregator.owners(listOf(
             link("in", sEnd.minusSeconds(60)), link("edge", sEnd.minus(Duration.ofHours(1))), link("out", sEnd.minus(Duration.ofHours(2))),

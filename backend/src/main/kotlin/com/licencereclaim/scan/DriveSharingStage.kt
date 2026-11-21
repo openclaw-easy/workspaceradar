@@ -96,7 +96,7 @@ class DriveSharingStage(
         val notCovered = coverage.filterValues { it == SkuCoverage.SILENT || it == SkuCoverage.UNREAD }.keys.sorted()
         val (keys, complete) = if (aggregate != null) DriveAggregator.boundary(aggregate.counted, windowEnd) else emptyList<String>() to true
         val news = if (aggregate != null) {
-            DriveAggregator.news(aggregate.counted, repo.previousFetched(tenant.id, job.id), readNames, windowEnd).copy(notCovered = notCovered)
+            DriveAggregator.news(aggregate.counted, repo.previousFetched(tenant.id, job.id), readNames, windowEnd, windowStart).copy(notCovered = notCovered)
         } else DriveNews.NONE
 
         val record = DriveSharingScanRecord(

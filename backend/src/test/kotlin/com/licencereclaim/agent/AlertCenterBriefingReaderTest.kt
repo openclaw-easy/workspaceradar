@@ -100,6 +100,19 @@ class AlertCenterBriefingReaderTest : ApiTestBase() {
     }
 
     @Test
+    fun `ruling 934 - after a read cut short that kept no alert, the next is a first look`() {
+        val t = tenant("cut-empty")
+        val client = Alerts(AlertListing(AlertRead.PARTIAL, AlertCenterRead.TRANSIENT_ERROR, emptyList(), pages = 1))
+        scan(t, client)
+        Thread.sleep(1100)
+        client.listing = AlertListing(AlertRead.READ, null, listOf(alert("a1"), alert("a2")))
+        val f = facts(t, scan(t, client))
+        assertThat(f.firstLook).isTrue()
+        assertThat(f.since).isNull()
+        assertThat(f.alerts).isEqualTo(2)
+    }
+
+    @Test
     fun `ruling 926 - a previous read that ended before this window began is a first look, never since an old date`() {
         val t = tenant("gap")
         val client = Alerts(AlertListing(AlertRead.READ, null, listOf(alert("a1"))))

@@ -2,7 +2,7 @@
 
 Research item #18 of `reports/Competitor feature gap analysis.md`, "Alert Center feed". Design decisions are the owner's delegation
 to me; the bar is robustness and correctness, and where evidence or a scope is touched the conservative option wins. Branch
-`alert-center-2026-11`. Rulings 900 to 932 of the range 900 to 949 (`docs/decisions/2026-11-21-alert-center-rulings.md`); amended by the final review's fix wave (rulings 923 to 932). Nothing deploys without the
+`alert-center-2026-11`. Rulings 900 to 936 of the range 900 to 949 (`docs/decisions/2026-11-21-alert-center-rulings.md`); amended by the final review's fix wave (rulings 923 to 932) and its re-review (933 to 936). Nothing deploys without the
 owner, and the flag stays off until the live checks in §9.
 
 **One new sensitive scope, asked incrementally from Security, never at connect: `https://www.googleapis.com/auth/apps.alerts`.**
@@ -128,7 +128,7 @@ Not built (ruling 913).
 
 `FeatureGates.alertCenter(tenant)`; `grantEnabled(t, ALERT_CENTER)` follows it, so `/oauth2/grant?feature=ALERT_CENTER` is 404 when
 off. `GrantFeature.ALERT_CENTER = [apps.alerts]`, asked with `SENSITIVE` and `include_granted_scopes=true`. A grant that adds the scope
-starts a scan at once (ruling 918, the security reads' rule). A grant made during a scan is read by one more scan after it (ruling 919).
+starts a scan at once (ruling 918, the security reads' rule), and so does "Allow it again" after Google refused the read (ruling 933). A grant made during a scan is read by one more scan after it (ruling 919).
 The button goes to `/oauth2/grant?feature=ALERT_CENTER&return=/security?grant=ALERT_CENTER#google-alerts`; the `?grant=` marker makes
 only this section answer the return trip. Wired through `application.yml`, `infra/lightsail/docker-compose.yml`, the ECS template.
 

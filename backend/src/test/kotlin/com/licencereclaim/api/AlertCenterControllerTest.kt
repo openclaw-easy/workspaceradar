@@ -18,6 +18,7 @@ import java.util.UUID
 @TestPropertySource(properties = ["licencereclaim.alert-center.enabled=true"])
 class AlertCenterControllerTest : ApiTestBase() {
     @Autowired lateinit var credentials: CredentialRepository
+    @Autowired lateinit var repo: com.licencereclaim.persistence.AlertCenterRepository
 
     private fun get(t: UUID, job: UUID): JsonNode =
         objectMapper.readTree(mockMvc.get("/api/v1/scans/$job/alert-center") { signedIn(t) }.andExpect { status { isOk() } }.andReturn().response.contentAsString)
@@ -122,6 +123,10 @@ class AlertCenterControllerTest : ApiTestBase() {
     fun `ruling 924 - Google refusing the token's permission says so with its code and offers the grant again`() {
         val (t, j) = runFixtureScan("ac-denied")
         grant(t)
+        seed(t, j, read = "UNREAD", reason = "PERMISSION_DENIED", refused = "HTTP_403:insufficientPermissions")
+        assertThat(repo.latestReadDenied(t)).describedAs("ruling 933: a grant now retries").isTrue()
+        seed(t, j, read = "READ")
+        assertThat(repo.latestReadDenied(t)).isFalse()
         seed(t, j, read = "UNREAD", reason = "PERMISSION_DENIED", refused = "HTTP_403:insufficientPermissions")
         get(t, j).let {
             assertThat(it["state"].asText()).isEqualTo("NOT_ALLOWED")

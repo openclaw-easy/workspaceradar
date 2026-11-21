@@ -30,6 +30,8 @@ class AlertCenterBriefingReader(
         }
         // Review M-2 (ruling 926): a previous read that ended before this window began says nothing about what is new in it.
         val previous = repo.previousRead(tenant.id, job.id, started)?.takeIf { !it.second.windowEnd.isBefore(scan.windowStart) }
+            // Ruling 934 (re-review R-2): a previous read cut short that kept no alert saw nothing to compare with: a first look.
+            ?.takeUnless { it.second.read == AlertRead.PARTIAL && repo.alertIds(tenant.id, it.first).isEmpty() }
         val isNew: (AlertRow) -> Boolean = if (previous == null) {
             { true }
         } else {

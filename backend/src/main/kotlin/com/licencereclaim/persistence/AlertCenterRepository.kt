@@ -45,7 +45,7 @@ data class AlertRow(
 }
 
 @Repository
-class AlertCenterRepository(private val jdbc: JdbcClient, private val jdbcTemplate: JdbcTemplate) {
+class AlertCenterRepository(private val jdbc: JdbcClient, private val jdbcTemplate: JdbcTemplate) : com.licencereclaim.auth.AlertReadDenied {
 
     /**
      * The scan row and its alerts, replacing the job's earlier ones; only while the job is in flight, under its row lock. A row that
@@ -114,6 +114,17 @@ class AlertCenterRepository(private val jdbc: JdbcClient, private val jdbcTempla
                  and j.started_at < ? order by j.started_at desc limit 1""",
         ).params(tenantId, jobId, Timestamp.from(before)).query(UUID::class.java).optional().orElse(null)
             ?.let { id -> scan(tenantId, id)?.let { id to it } }
+
+    /**
+     * Ruling 933 (re-review R-1): whether the tenant's latest finished scan asked Google and was told the token may not read alerts
+     * (UNREAD `PERMISSION_DENIED`, ruling 924). Then a grant that adds no scope still starts a scan, so "Allow it again" is tried at once.
+     */
+    override fun latestReadDenied(tenantId: UUID): Boolean =
+        jdbc.sql(
+            """select s.read_state = 'UNREAD' and s.reason = ? from scan_job j
+               left join alert_center_scan s on s.tenant_id = j.tenant_id and s.scan_job_id = j.id
+               where j.tenant_id = ? and j.status in ('COMPLETE', 'PARTIAL') order by j.started_at desc limit 1""",
+        ).params(AlertCenterRead.PERMISSION_DENIED, tenantId).query { rs, _ -> rs.getBoolean(1) }.optional().orElse(false)
 
     /** Ruling 925: the ids a scan's read saw. */
     fun alertIds(tenantId: UUID, jobId: UUID): Set<String> =

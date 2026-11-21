@@ -2,7 +2,7 @@
 
 Research item #18 of `reports/Competitor feature gap analysis.md`, "Alert Center feed". Design decisions are the owner's delegation
 to me; the bar is robustness and correctness, and where evidence or a scope is touched the conservative option wins. Branch
-`alert-center-2026-11`. Rulings 900 to 949 (`docs/decisions/2026-11-21-alert-center-rulings.md`). Nothing deploys without the
+`alert-center-2026-11`. Rulings 900 to 932 of the range 900 to 949 (`docs/decisions/2026-11-21-alert-center-rulings.md`); amended by the final review's fix wave (rulings 923 to 932). Nothing deploys without the
 owner, and the flag stays off until the live checks in §9.
 
 **One new sensitive scope, asked incrementally from Security, never at connect: `https://www.googleapis.com/auth/apps.alerts`.**
@@ -46,10 +46,10 @@ was refused, cut short, not granted or not made (§3); that Radar acts on an ale
 
 - **Window: 30 days**, `start` = scan start − 30 days, re-read in full every scan, no cursor (ruling 904).
 - **No `customerId`**: Google infers it from the caller (ruling 905).
-- **Mask (ruling 903):** `nextPageToken,alerts(alertId,createTime,startTime,endTime,type,source,deleted,updateTime,metadata(status,severity))`.
+- **Mask (rulings 903, 927):** `nextPageToken,alerts(alertId,createTime,type,source,deleted,metadata(status,severity))`.
   Never `data`, `securityInvestigationToolLink`, `metadata.assignee`, `etag`, `customerId`.
 - **Caps:** 5 pages (500 alerts), 30 seconds (`AlertCenterRead.BUDGET`). Cut short: **PARTIAL**, counts "at least".
-- **Failures (ruling 906):** 401, or 403 `insufficientPermissions`/`ACCESS_TOKEN_SCOPE_INSUFFICIENT`: UNREAD `NOT_GRANTED`. 403
+- **Failures (rulings 906, 924):** 401, or 403 `insufficientPermissions`/`ACCESS_TOKEN_SCOPE_INSUFFICIENT`: UNREAD `PERMISSION_DENIED` with the code (`HTTP_403:insufficientPermissions`); `NOT_GRANTED` is only the stage's "asked nothing". 403
   `SERVICE_DISABLED`/`accessNotConfigured`: UNREAD `API_DISABLED`. Any other 403 on the first page: **REFUSED**, status and reason code
   kept (`HTTP_403:forbidden`), never the message. 400/404 on the first page: NOT_READABLE. A later 403: PARTIAL `PERMISSION_DENIED`;
   a later 400/404: PARTIAL `HTTP_{s}`. Retries spent: `TRANSIENT_ERROR`. A repeated page token, a non-JSON body or an alert without a
@@ -59,7 +59,7 @@ was refused, cut short, not granted or not made (§3); that Radar acts on an ale
 ### 2.1 Per alert, in memory
 
 `alertId` (`[A-Za-z0-9._-]{1,128}`), `type` and `source` (trimmed, any address masked `***@domain`, cut to 100, ruling 909; absent:
-"Unnamed alert type" / "Unnamed source"), `createTime`, `startTime`, `endTime`, `updateTime`, `metadata.status` and
+"Unnamed alert type" / "Unnamed source"), `createTime`, `metadata.status` and
 `metadata.severity` only when one of Google's documented values (else unknown). `deleted: true` is skipped and counted (ruling 907).
 The same `alertId` on two pages counts once. The stage keeps only alerts created inside the window, in case the filter was ignored.
 
@@ -70,20 +70,21 @@ The same `alertId` on two pages counts once. The stage keeps only alerts created
 | `OFF` | gate off | nothing; endpoint `{state: OFF}` |
 | `OFFER` | `apps.alerts` not held now | the offer (§6) and the button |
 | `WAITING` | the scan has not finished | "The scan is still running. Google's alerts appear when it finishes." |
-| `NEXT_SCAN` | held now, but this scan's token did not carry it | "Permission granted. Radar reads Google's alerts on the next scan." |
+| `NEXT_SCAN` | held now, but this scan's token did not carry it | "Radar has the permission and reads Google's alerts on the next scan." |
+| `NOT_ALLOWED` | held, and Google refused it on this scan (ruling 924) | "Google did not accept Radar's permission to read the alerts on this scan (Google's answer: {code}), though it was given. Allow it again. …", with "Allow it again" |
 | `READ` | every page read | the table, or "Google's alert center has no alerts for your domain from {start} to {end}." |
-| `PARTIAL` | cut short | "Google's alert center had more alerts than Radar reads in one scan, so each count is at least what is shown." |
+| `PARTIAL` | cut short | at the page cap "Google's alert center had more alerts than Radar reads in one scan, so each count is at least what is shown."; otherwise "Part of Google's alert list could not be read on this scan, so each count is at least what is shown." (ruling 929) |
 | `REFUSED` | 403 on the first page | "Google did not let Radar read the alert center (Google's answer: {code}). The connected admin may not have the alert center privilege. Radar cannot say whether Google raised any alerts." |
 | `NOT_READABLE` | 400/404 on the first page | "Google did not offer its alert list for your domain on this scan, … That does not mean there are no alerts." |
 | `UNREAD` | API disabled, retries spent, unreadable, the stage threw | "Google's alert center could not be read on this scan, … That does not mean there are no alerts." |
 
-Under every READ/PARTIAL table: "Some alert types, such as data loss prevention and your own rules, exist only on Enterprise editions,
-so they never appear on others." (ruling 915).
+Under every READ/PARTIAL table: "Some alert types, such as data loss prevention and your own rules, exist only on some editions,
+so they never appear on others." (rulings 915, 932).
 
 ## 4. Storage (V51, expand-only) and privacy
 
 - `alert_center_scan`: per scan, the state, a reason code, Google's refusal code, the window, pages, alerts kept, deleted skipped.
-- `alert_center_alert`: per scan and alert, `alert_id`, `type`, `source`, `created_at`, `started_at`, `ended_at`, `status`, `severity`.
+- `alert_center_alert`: per scan and alert, `alert_id`, `type`, `source`, `created_at`, `status`, `severity` (ruling 927).
   At most 500 a scan. Checks pin the id shape, text lengths and the documented enum values.
 - **Never kept:** an alert's `data`, its assignee, its investigation link, an address, Google's error message. **No seat match**
   (ruling 908): the counts by type are what Radar adds; who is in the console, one click away.
@@ -98,14 +99,15 @@ so they never appear on others." (ruling 915).
 
 ### 5.1 Security
 `GET /api/v1/scans/{jobId}/alert-center`: 401 without a session, 404 for another tenant's scan, 409 on a FAILED one. Groups only
-for READ/PARTIAL. Rows ordered by severity, count, latest, type. Each row with an overlap marker (ruling 910): `ACCOUNT_WARNING`
-("Also under Google's account warnings, with the account.") for sources `Google identity` and `State Sponsored Attack`;
-`ADMIN_CHANGE` ("An admin's change. Admin changes are listed with who made them.") for `User Changes` and `App Settings Changed`.
+for READ/PARTIAL. Rows ordered by severity, count, latest, type. Each row with an overlap marker (ruling 923): `ACCOUNT_WARNING`
+("Also under Google's account warnings, with the account.") or `ADMIN_CHANGE` ("Also under admin changes, with who made it."), only
+for a (source, type) in `AlertCenterRead.ACCOUNT_WARNINGS` / `ADMIN_CHANGES` whose audit-log names this scan's admin-log read read.
 
 ### 5.2 The weekly briefing (part `ALERT_CENTER`, after `DRIVE_SHARING`, before `PROPOSE`)
-Counts only, template only (never the model's words). "New" = created after the previous finished scan's read ended; a first read
-says "in the 30 days before this scan" (ruling 911). The overlap sources are left out (ruling 910), so a leaked password is said once,
-under FLAGGED. Verbatim: "In Google's alert center since {D}: {n} new alerts of {k} types, {h} of high severity. Open the alert center
+Counts only, template only (never the model's words). "New" = an alert id the previous finished scan's read did not see (after a read
+cut short, not older than the oldest it saw; ruling 925); a first read, or one after a gap longer than the window, says "{n} alerts …
+in the 30 days before this scan" (rulings 926, 932). Alerts marked as said elsewhere on this scan are left out (ruling 923), so a
+leaked password is said once, under FLAGGED; an alert no other part reports, or whose log was not read, is counted. Verbatim: "In Google's alert center since {D}: {n} new alerts of {k} types, {h} of high severity. Open the alert center
 in the Admin console for the details." ("at least" and "Part of the alert list could not be read on this scan, so there may be
 more." when cut short). Alone it is the headline "Google's alerts on {domain}"; a change email's subject ends ": Google's alerts"; the
 `CHANGES` routine sends on it; a week with it is never quiet. "Google's alert center was not available on this scan." under the

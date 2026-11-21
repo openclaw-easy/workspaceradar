@@ -570,8 +570,9 @@ rulings 900 to 922 in `docs/decisions/2026-11-21-alert-center-rulings.md`; resea
 and offers no read-only one, so the offer quotes that and says Radar only reads, and `ArchitectureTest` fails the build on any Alert
 Center path but `alerts.list`. Each scan lists the alerts created in the last 30 days (5 pages, 30 s), with a mask that leaves out each
 alert's `data` and assignee. Security's "Google's alerts", after Google-flagged sign-ins: per type, count, highest severity, open or
-closed, latest day, a link to the console's alert center, and a marker on the types said elsewhere (account warnings, admin changes,
-ruling 910). The weekly briefing's `ALERT_CENTER` part and Home's line count the new alerts no other part says (counts only). Not a
+closed, latest day, a link to the console's alert center, and a marker on the types another part says on the same scan (account
+warnings, admin changes, ruling 923). The weekly briefing's `ALERT_CENTER` part and Home's line count the alerts new by id that no
+other part says (counts only). Not a
 finding, no Ask chip. Migration V51; rollback past it needs `infra/lightsail/rollback-alert-center.sql`. Walked on the local harness
 as `docs/E2E.md` step 18. **Google's guide says the API needs a service account with domain-wide delegation; live check 1 (spec §9)
 decides whether the admin's own grant works at all.**

@@ -26,7 +26,7 @@ side by side, and it can't sort or filter stale accounts that way.
 Google offers only one licensing permission, and it's described as read and write. The app changes
 nothing without your approval: a licence is released, or put back, only when
 you approve that specific proposal in the app, and every change is logged with Google's response.
-An approval still waiting to run can be withdrawn. You remain responsible for each approval and for its effect on your Google contract.
+An approval still waiting to run can be withdrawn. You can also schedule an approved release for a later date, such as the week before your renewal. You remain responsible for each approval and for its effect on your Google contract.
 
 **Approving a release failed: "automatic licensing looks to be on".**
 Google won't let any app remove one person's licence while automatic licensing is on. Nothing changed.

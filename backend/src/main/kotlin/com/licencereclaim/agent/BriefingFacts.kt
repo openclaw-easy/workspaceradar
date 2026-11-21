@@ -10,7 +10,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 
-enum class BriefingPart { NUMBER, DONE, CHANGES, ADMIN_LOG, FLAGGED, PROPOSE, WATCH }
+enum class BriefingPart { NUMBER, DONE, SCHEDULED, CHANGES, ADMIN_LOG, FLAGGED, PROPOSE, WATCH }
 
 /** A counted, priced group: how many, what a month, how many unpriced, whether a list price fed it. */
 data class BriefingAmount(val count: Int, val monthlyMinor: Long?, val unpricedCount: Int, val estimated: Boolean) {
@@ -117,6 +117,33 @@ data class BriefingFlagged(
 }
 
 /**
+ * One scheduled approval the SCHEDULED part can name: the proposal's id, its SKU's name and its date. Never an address: with
+ * names in email on, the address travels beside the facts in the labels by [id], as the PROPOSE lines' do (ruling 648).
+ */
+data class BriefingScheduledRow(val id: UUID, val skuName: String?, val on: LocalDate)
+
+/**
+ * Scheduled actions spec §5.6: what the weekly says about scheduled approvals, by the template only (never the model's,
+ * [BriefingFacts.stable] drops it). [dueThisWeek]: waiting and not held, due within 7 days of the send, the first on
+ * [firstDue]. [missed], [planChanged], [notPaid]: held for the admin. [rows]: those, held first then the soonest, for the
+ * names-in-email lines. [allReleases]: every one is a release, so the words say "release" (ruling 649).
+ */
+data class BriefingScheduled(
+    val dueThisWeek: Int = 0,
+    val firstDue: LocalDate? = null,
+    val missed: Int = 0,
+    val planChanged: Int = 0,
+    val notPaid: Int = 0,
+    val allReleases: Boolean = true,
+    val rows: List<BriefingScheduledRow> = emptyList(),
+) {
+    val held: Int get() = missed + planChanged + notPaid
+    val empty: Boolean get() = dueThisWeek == 0 && held == 0
+
+    companion object { val NONE = BriefingScheduled() }
+}
+
+/**
  * What one briefing says (spec §3.1), frozen when queued. Counts, figures, kinds and dates only.
  * No field may ever hold an email, a Google id, an org unit or a seat id: `BriefingPrivacyTest`
  * serialises it and looks. Seat labels for the names-in-email mode travel beside it, never in it.
@@ -167,6 +194,8 @@ data class BriefingFacts(
     val adminLog: BriefingAdminLog = BriefingAdminLog.NONE,
     /** Spec 2026-11-20 §4.2; none in a message queued before this field. */
     val flagged: BriefingFlagged = BriefingFlagged.NONE,
+    /** Scheduled actions spec §5.6; none in a message queued before this field, on Home and in the sample. */
+    val scheduled: BriefingScheduled = BriefingScheduled.NONE,
 ) {
     val realisableAtRenewalOnly: Boolean get() = planType != PlanType.FLEXIBLE
 
@@ -180,11 +209,12 @@ data class BriefingFacts(
      * model again for each click and each morning. The PROPOSE lead, the ignored clause and the renewal
      * countdown are the template's, added by code ([BriefingTemplate.complete]).
      */
-    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0, watch = watch.copy(daysToRenewal = null), sample = false, cameOnWithSubscription = false, done = BriefingDone.NONE, quiet = false, quietSince = null, openProposalsMonthlyMinor = null, approveFromEmail = false, adminLog = BriefingAdminLog.NONE, flagged = BriefingFlagged.NONE)
+    fun stable(): BriefingFacts = copy(proposals = emptyList(), openProposalCount = 0, idleIgnored = 0, watch = watch.copy(daysToRenewal = null), sample = false, cameOnWithSubscription = false, done = BriefingDone.NONE, quiet = false, quietSince = null, openProposalsMonthlyMinor = null, approveFromEmail = false, adminLog = BriefingAdminLog.NONE, flagged = BriefingFlagged.NONE, scheduled = BriefingScheduled.NONE)
 
     fun parts(): List<BriefingPart> = buildList {
         if (!idle.empty) add(BriefingPart.NUMBER)
         if (!done.empty) add(BriefingPart.DONE)
+        if (!scheduled.empty) add(BriefingPart.SCHEDULED)
         if (!changes.empty) add(BriefingPart.CHANGES)
         if (!adminLog.empty) add(BriefingPart.ADMIN_LOG)
         if (!flagged.empty) add(BriefingPart.FLAGGED)
@@ -248,6 +278,8 @@ data class BriefingInputs(
     val adminLog: BriefingAdminLog = BriefingAdminLog.NONE,
     /** Spec 2026-11-20 §4.2: Google's account warnings new on this scan ([com.licencereclaim.adminlog.AdminLogReader.flagged]). */
     val flagged: BriefingFlagged = BriefingFlagged.NONE,
+    /** Scheduled actions spec §5.6: the scheduled approvals only waiting ([com.licencereclaim.persistence.ProposalRepository.scheduledWaiting]); the weekly's only. */
+    val scheduled: List<Proposal> = emptyList(),
 )
 
 /** Pure. Builds the facts from stored findings, proposals and the scan's savings summary. */
@@ -360,15 +392,44 @@ object BriefingFactsBuilder {
                 ?.takeIf { it.isNotEmpty() }?.sumOf { it.monthlyMinor!! },
             adminLog = i.adminLog,
             flagged = i.flagged,
+            // Spec §5.6: the sample never has it.
+            scheduled = if (i.sample) BriefingScheduled.NONE else scheduled(i.scheduled, i.now, i.skuNames),
         )
         // Quiet: a weekly (not the first, not the sample) with nothing the reader has not already been told. CHANGES compares
         // only the last two scans, so it must reach back to the previous briefing: after a scan in between, an empty change
         // set says nothing about what moved before that scan. A week with an ADMIN_LOG or FLAGGED part is never quiet (spec 2026-11-19 §2.2, 2026-11-20 §4.2).
         val previous = i.previousBriefingAt
         val reachesBack = previous != null && (change == null || !change.from.startedAt.isAfter(previous))
-        val quiet = !i.sample && reachesBack && facts.changes.empty && facts.done.empty && facts.adminLog.empty && facts.flagged.empty &&
+        // Nor one with a SCHEDULED part (scheduled actions spec §5.6).
+        val quiet = !i.sample && reachesBack && facts.changes.empty && facts.done.empty && facts.adminLog.empty && facts.flagged.empty && facts.scheduled.empty &&
             ranked.none { it.createdAt.isAfter(previous) } && !(facts.watch.daysToRenewal != null && facts.watch.daysToRenewal <= 30)
         return if (quiet) facts.copy(quiet = true, quietSince = previous!!.atZone(i.zone).toLocalDate()) else facts
+    }
+
+    /** Spec §5.6: the holds a scheduled row waits on the admin for. */
+    private val HELD_FOR_ADMIN = setOf(HoldReason.SCHEDULE_MISSED, HoldReason.PLAN_CHANGED, HoldReason.NOT_PAID)
+
+    /**
+     * Scheduled actions spec §5.6: of [rows] (scheduled approvals only waiting), those held for the admin by hold, and those not
+     * held that are due from [now] to 7 days after it; the rows named, held first, then by due time. Anything without a schedule
+     * or no longer approved is not one.
+     */
+    fun scheduled(rows: List<Proposal>, now: Instant, skuNames: Map<String, String>): BriefingScheduled {
+        val waiting = rows.filter { it.state == ProposalState.APPROVED && it.schedule != null }
+        val held = waiting.filter { it.holdReason in HELD_FOR_ADMIN }.sortedWith(compareBy({ it.schedule!!.dueAt }, { it.id }))
+        val week = now.plus(java.time.Duration.ofDays(7))
+        val due = waiting.filter { it.holdReason !in HELD_FOR_ADMIN && !it.schedule!!.dueAt.isBefore(now) && it.schedule.dueAt.isBefore(week) }
+            .sortedWith(compareBy({ it.schedule!!.dueAt }, { it.id }))
+        val named = held + due
+        return BriefingScheduled(
+            dueThisWeek = due.size,
+            firstDue = due.firstOrNull()?.schedule?.scheduledFor,
+            missed = held.count { it.holdReason == HoldReason.SCHEDULE_MISSED },
+            planChanged = held.count { it.holdReason == HoldReason.PLAN_CHANGED },
+            notPaid = held.count { it.holdReason == HoldReason.NOT_PAID },
+            allReleases = named.all { it.kind == ProposalKind.RELEASE_LICENCE },
+            rows = named.map { BriefingScheduledRow(it.id, it.skuId?.let(skuNames::get), it.schedule!!.scheduledFor) },
+        )
     }
 
     /** CHANGES' "new admin roles", unless the admin log says them (ruling 212). */

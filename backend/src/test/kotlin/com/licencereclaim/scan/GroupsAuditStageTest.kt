@@ -152,7 +152,14 @@ class GroupsAuditStageTest : ApiTestBase() {
         assertThat(wired.calls.get()).isZero()
         assertThat(repo.scan(off, jobOff.id)).isNull()
         assertThat(jobOff.status).isEqualTo(jobBase.status)
-        assertThat(results.savingsLines(off, jobOff.id).size).isEqualTo(results.savingsLines(base, jobBase.id).size)
+        // Fix wave M-7 (ruling 986): the same figures, verdicts and Google calls, keyed by the user rather than the tenant's seat id.
+        fun userOf(t: UUID): Map<UUID, String> = FixtureDomain.client.listUsers().associate { ReclamationCalculator.seatIdFor(t, it.id) to it.id }
+        fun lines(t: UUID, j: UUID) = userOf(t).let { u -> results.savingsLines(t, j).map { listOf(u[it.seatId], it.skuId, it.monthlyAmount, it.provenance) }.sortedBy { it.toString() } }
+        fun verdicts(t: UUID, j: UUID) = userOf(t).let { u -> results.verdicts(t, j).map { listOf(u[it.seatId], it.state, it.daysInactive, it.confidence) }.sortedBy { it.toString() } }
+        assertThat(lines(off, jobOff.id)).isNotEmpty().isEqualTo(lines(base, jobBase.id))
+        assertThat(verdicts(off, jobOff.id)).isNotEmpty().isEqualTo(verdicts(base, jobBase.id))
+        fun calls(t: UUID, j: UUID) = tenants.find(t)!!.primaryDomain.let { d -> evidence.all(t, j).map { it.endpoint.replace(d, "DOMAIN") }.sorted() }
+        assertThat(calls(off, jobOff.id)).isEqualTo(calls(base, jobBase.id))
         assertThat(evidence.all(off, jobOff.id).map { it.endpoint }.filter { "groups" in it }).isEmpty()
     }
 

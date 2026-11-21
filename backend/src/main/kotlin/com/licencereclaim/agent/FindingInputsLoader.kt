@@ -160,6 +160,8 @@ class FindingInputsLoader(
             log.warn("Groups audit rows could not be read for tenant {}: {}", tenant.id, e.javaClass.name)
             null
         }
+        val openGroups = if (groups != null) FindingKind.GROUPS_KINDS.mapNotNull { k -> findings.openOfKind(tenant.id, k).firstOrNull()?.let { k to it } }.toMap() else emptyMap()
+        val groupsResolvable = groups?.let { com.licencereclaim.groups.GroupsFindings.evaluate(it, openGroups).resolvable }.orEmpty()
         return FindingInputs(
             currency = tenant.currency,
             adminGrantedOn = logDates.grantedOn,
@@ -186,7 +188,7 @@ class FindingInputsLoader(
             unavailableKinds = unavailableKinds(hygieneFetched, forwardingFetched, aiScan, edition?.second, results.usageEvidenceComplete(tenant.id, job.id), FindingProducers.superAdminFlagUnknown(hygieneSeats), addOnFetched = addOnScan?.fetched == true,
                 strengthRead = strengthRead, adminAccountFetched = adminAccountFetched, mailDnsUnavailable = FindingProducers.mailDnsUnavailable(dns)) +
                 settingsUnavailable(security) + (if (FindingProducers.driveUnavailable(drive)) FindingKind.DRIVE_KINDS else emptySet()) +
-                com.licencereclaim.groups.GroupsFacts.unavailable(groups),
+                (com.licencereclaim.groups.GroupsFacts.unavailable(groups) - groupsResolvable),
             archivedSeatIds = archivedSeatIds,
             seenBeforePreviousScan = previous?.startedAt?.let { seats.firstSeenBefore(tenant.id, it) }.orEmpty(),
             scannedAt = job.startedAt,
@@ -209,6 +211,7 @@ class FindingInputsLoader(
             driveOwners = driveOwners,
             driveUnknownSeats = driveUnknown,
             groups = groups,
+            openGroupFindings = openGroups,
         )
     }
 

@@ -64,8 +64,9 @@ class GroupsAuditController(
         val scan = if (finished) repo.scan(tenant.id, job!!.id) else null
         val state = when (scan?.listStatus) {
             null, GroupsReadStatus.NOT_GRANTED -> if (holdsGroups) GroupsAuditState.WAITING else GroupsAuditState.OFFER
+            // Fix wave I-1 (ruling 977): READ only when every part was read; settings not allowed is PARTIAL, never "all clear".
             GroupsReadStatus.READ -> if (scan.everyGroupExamined && scan.membersStatus == GroupsReadStatus.READ &&
-                (scan.settingsStatus == GroupsReadStatus.READ || scan.settingsStatus == GroupsReadStatus.NOT_GRANTED)) GroupsAuditState.READ else GroupsAuditState.PARTIAL
+                scan.settingsStatus == GroupsReadStatus.READ) GroupsAuditState.READ else GroupsAuditState.PARTIAL
             GroupsReadStatus.PARTIAL -> GroupsAuditState.PARTIAL
             GroupsReadStatus.PERMISSION_DENIED -> GroupsAuditState.REFUSED
             GroupsReadStatus.NOT_ENABLED, GroupsReadStatus.FAILED -> GroupsAuditState.FAILED
@@ -105,7 +106,7 @@ class GroupsAuditController(
         )
     }
 
-    /** Problems first: open to the internet, owned only by leavers, outside members, leavers in it, no owner, anyone can post. */
+    /** Problems first: open to the internet, owned only by suspended or archived accounts, outside members, such accounts in it, no owner, anyone can post. */
     private fun attention(g: GroupDto): Int = when {
         g.openToInternet -> 0
         g.ownedByLeavers -> 1
@@ -124,7 +125,7 @@ class GroupsAuditController(
     /** Spec §5.3, verbatim: the offer, with Google's wording for the settings permission answered before the admin reaches it. */
     private fun offer() =
         "$name can check your groups: which ones anyone on the internet can join or read, which have members outside your domain, " +
-            "and which are owned only by people who have left. Google will ask you to let $name see your groups, their members and " +
+            "and which are owned only by suspended or archived accounts. Google will ask you to let $name see your groups, their members and " +
             "their settings. Google calls the settings permission \"view and manage\", because it has no read-only version. " +
             "$name only reads them and changes nothing."
 

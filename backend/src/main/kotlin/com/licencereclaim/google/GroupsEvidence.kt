@@ -26,11 +26,11 @@ object GroupsEvidence {
         return GroupMember(
             id = n["id"]?.takeIf { it.isTextual }?.asText()?.trim()?.takeIf { it.matches(ID) },
             domain = if (type == GroupsRead.TYPE_CUSTOMER) null else domainOf(n["email"]?.takeIf { it.isTextual }?.asText()),
-            role = word("role"), type = type, status = word("status"),
+            role = word("role"), type = type,
         )
     }
 
-    /** A `members.list` page as recorded: each member's role, type, status and domain, and whether another page followed. */
+    /** A `members.list` page as recorded: each member's role, type and domain, and whether another page followed. */
     fun members(body: String): String {
         val root = runCatching { json.readTree(body) }.getOrNull()?.takeIf { it.isObject } ?: return UNREADABLE_NOTE
         val members = root["members"]?.takeIf { it.isArray }?.map { member(it) }.orEmpty()
@@ -38,7 +38,7 @@ object GroupsEvidence {
         val arr = out.putArray("members")
         members.forEach { m ->
             arr.addObject().apply {
-                m.role?.let { put("role", it) }; m.type?.let { put("type", it) }; m.status?.let { put("status", it) }; m.domain?.let { put("domain", it) }
+                m.role?.let { put("role", it) }; m.type?.let { put("type", it) }; m.domain?.let { put("domain", it) }
             }
         }
         out.put("morePages", root["nextPageToken"]?.isTextual == true)

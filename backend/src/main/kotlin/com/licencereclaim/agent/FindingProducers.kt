@@ -138,6 +138,8 @@ data class FindingInputs(
      * no groups finding is made, and [unavailableKinds] keeps the open ones.
      */
     val groups: com.licencereclaim.groups.GroupsFacts? = null,
+    /** Fix wave I-2 (ruling 978): the groups findings open before this scan, so a group this scan read as fixed is dropped from them. */
+    val openGroupFindings: Map<FindingKind, Finding> = emptyMap(),
 )
 
 /**
@@ -288,7 +290,7 @@ object FindingProducers {
         }
         i.security?.let { addAll(settings(it, i)) }
         addAll(drivePublic(i))
-        i.groups?.let { addAll(groups(it)) }
+        i.groups?.let { addAll(groups(it, i.openGroupFindings)) }
         i.previousSeatIds?.let { previous ->
             for (seat in (i.currentSeatIds - previous - i.seenBeforePreviousScan).sorted()) {
                 add(FindingCandidate(FindingKind.NEW_USER, SubjectType.SEAT, seat, null, null, null, null, Confidence.HIGH))
@@ -351,39 +353,9 @@ object FindingProducers {
      * Open to the internet: anyone can join or see the conversations. Outside members: a group with a member outside the domain.
      * Owned by leavers: every owner is a suspended or archived seat. Anyone-can-post and no-owner groups raise nothing.
      */
-    fun groups(g: com.licencereclaim.groups.GroupsFacts): List<FindingCandidate> = buildList {
-        fun names(rows: List<com.licencereclaim.persistence.GroupAuditRow>) = mapOf(
-            "groups" to rows.take(MAX_GROUPS_NAMED).map { it.email }, "moreGroups" to (rows.size - MAX_GROUPS_NAMED).coerceAtLeast(0), "count" to rows.size,
-        )
-        fun add(kind: FindingKind, details: Map<String, Any?>) =
-            add(FindingCandidate(kind, SubjectType.DOMAIN, null, null, null, null, null, Confidence.HIGH, details))
-        if (g.settingsSeen) {
-            val open = g.rows.filter(com.licencereclaim.groups.GroupsAuditor::openToInternet)
-            if (open.isNotEmpty()) add(FindingKind.GROUP_OPEN_TO_INTERNET, names(open) + mapOf(
-                "join" to open.count { it.whoCanJoin == com.licencereclaim.google.GroupsRead.ANYONE_CAN_JOIN },
-                "view" to open.count { it.whoCanViewGroup == com.licencereclaim.google.GroupsRead.ANYONE_CAN_VIEW },
-                "atLeast" to !g.scan.settingsComplete,
-            ))
-        }
-        if (g.membersSeen) {
-            val outside = g.rows.filter { it.outsideMembers > 0 }
-            if (outside.isNotEmpty()) {
-                val domains = outside.flatMap { it.outsideDomains }.groupingBy { it }.eachCount().entries
-                    .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).map { it.key }
-                add(FindingKind.GROUP_OUTSIDE_MEMBERS, names(outside) + mapOf(
-                    "outsideMembers" to outside.sumOf { it.outsideMembers }, "domains" to domains.take(com.licencereclaim.groups.GroupsAuditor.MAX_DOMAINS),
-                    "atLeast" to (!g.scan.membersComplete || outside.any { it.membersRead != com.licencereclaim.google.GroupPartRead.READ }),
-                ))
-            }
-            val leaverOwned = g.rows.filter(com.licencereclaim.groups.GroupsAuditor::ownedByLeavers)
-            if (leaverOwned.isNotEmpty()) add(FindingKind.GROUP_OWNED_BY_LEAVERS, names(leaverOwned) + mapOf(
-                "leavers" to leaverOwned.flatMap { it.leaverSeatIds }.distinct().size, "atLeast" to !g.scan.membersComplete,
-            ))
-        }
-    }
+    fun groups(g: com.licencereclaim.groups.GroupsFacts, open: Map<FindingKind, Finding> = emptyMap()): List<FindingCandidate> =
+        com.licencereclaim.groups.GroupsFindings.evaluate(g, open).candidates
 
-    /** Groups audit spec §4: a groups finding names at most this many groups; the rest are counted. */
-    const val MAX_GROUPS_NAMED = 10
 
     /**
      * Drive sharing spec §6.1 (ruling 672): one SEAT finding per seat with a file open to anyone in the scan's 30 days, as the

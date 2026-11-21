@@ -157,7 +157,7 @@ const FINDING_LABEL: Record<FindingKind, string> = {
   // One finding for the domain, however many groups (spec §4): the chip counts findings, never groups.
   GROUP_OPEN_TO_INTERNET: "findings of groups open to the internet",
   GROUP_OUTSIDE_MEMBERS: "findings of groups with outside members",
-  GROUP_OWNED_BY_LEAVERS: "findings of groups owned only by leavers",
+  GROUP_OWNED_BY_LEAVERS: "findings of groups owned only by suspended or archived accounts",
 };
 
 /** What a finding-count chip says after its count: "4 inactive seats". */
@@ -190,7 +190,7 @@ const FINDING_LABEL_ONE: Partial<Record<FindingKind, string>> = {
   DRIVE_FILES_PUBLIC: CHIP_ONE,
   GROUP_OPEN_TO_INTERNET: "finding of groups open to the internet",
   GROUP_OUTSIDE_MEMBERS: "finding of groups with outside members",
-  GROUP_OWNED_BY_LEAVERS: "finding of groups owned only by leavers",
+  GROUP_OWNED_BY_LEAVERS: "finding of groups owned only by suspended or archived accounts",
 };
 
 /** A finding-count chip: "4 inactive seats", "1 inactive seat". */

@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import java.util.UUID
 
-/** What [com.licencereclaim.auth.TenantProvisioner] calls once a security-read grant added a scope (ruling 390). */
+/** What [com.licencereclaim.auth.TenantProvisioner] calls once a security-read or groups grant added a scope (rulings 390, 950). */
 fun interface GrantScanStarter {
     /** Never throws: the grant is stored whatever happens here. Returns the scan now running, if there is one. */
     fun startAfterGrant(tenantId: UUID): UUID?
@@ -54,20 +54,20 @@ class ScanStarter(
         when {
             tenant == null -> null
             billing.freeScanBlock(tenant) != null -> {
-                log.info("tenant {}: security-read grant stored; no scan started, the free scan is used", tenantId)
+                log.info("tenant {}: read grant stored; no scan started, the free scan is used", tenantId)
                 null
             }
             else -> {
                 val threshold = jobs.latestFinished(tenantId)?.thresholdDays ?: DormancyEngine.DEFAULT_THRESHOLD_DAYS
                 val clientFor = orchestrator.httpClientFor(restClient, oauth.accessTokenSource(tenantId), tenant.googleCustomerId)
                 when (val outcome = orchestrator.startIfIdle(tenantId, threshold, ScanTrigger.MANUAL, clientFor, calendar.reportDay())) {
-                    is ScanOrchestrator.StartOutcome.Started -> outcome.job.id.also { log.info("tenant {}: scan {} started after a security-read grant", tenantId, it) }
+                    is ScanOrchestrator.StartOutcome.Started -> outcome.job.id.also { log.info("tenant {}: scan {} started after a read grant", tenantId, it) }
                     is ScanOrchestrator.StartOutcome.Busy -> outcome.inFlight.id
                 }
             }
         }
     } catch (e: Exception) {
-        log.warn("tenant {}: no scan started after a security-read grant ({})", tenantId, e.javaClass.simpleName)
+        log.warn("tenant {}: no scan started after a read grant ({})", tenantId, e.javaClass.simpleName)
         null
     }
 }

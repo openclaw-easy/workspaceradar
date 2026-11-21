@@ -57,7 +57,7 @@ describe("GroupsAuditSection", () => {
       json(200, dto({
         listed: 3, examined: 3, settingsRead: 3, membersRead: 3,
         groups: [
-          group({ email: "open@acme.test", name: "Open", whoCanJoin: "ANYONE_CAN_JOIN", openToInternet: true }),
+          group({ email: "open@acme.test", name: "Open", whoCanJoin: "ANYONE_CAN_JOIN", allowExternal: true, openToInternet: true }),
           group({ email: "old@acme.test", name: "Old", ownedByLeavers: true, leavers: ["gone@acme.test"] }),
           group({ email: "partners@acme.test", name: "Partners", outsideMembers: 2, outsideDomains: ["partner.test"], allowExternal: true }),
         ],
@@ -68,11 +68,11 @@ describe("GroupsAuditSection", () => {
     expect(screen.getByText("Radar looked at all 3 groups.")).toBeVisible();
     const open = within(document.querySelector('[data-group="open@acme.test"]') as HTMLElement);
     expect(open.getByText("Anyone on the internet can join")).toBeVisible();
-    expect(screen.getByText("Owned only by people who have left")).toBeVisible();
-    expect(screen.getByText("People who left, still in it: gone@acme.test.")).toBeVisible();
+    expect(screen.getByText("Owned only by suspended or archived accounts")).toBeVisible();
+    expect(screen.getByText("Suspended or archived, still in it: gone@acme.test.")).toBeVisible();
     expect(screen.getByText("2 outside members")).toBeVisible();
     expect(screen.getByText("Outside members from partner.test.")).toBeVisible();
-    expect(screen.getByRole("link", { name: "See the review on Home" })).toHaveAttribute("href", "/home?proposal=rev-1");
+    expect(screen.getByRole("link", { name: "See the reviews on Home" })).toHaveAttribute("href", "/home");
     expect(screen.getByRole("link", { name: /Open Groups in the Admin console/ })).toHaveAttribute("href", "https://admin.google.com/ac/groups");
     // Rule 8: a read shows links, never a button that changes something.
     expect(screen.queryAllByRole("button")).toEqual([]);
@@ -88,7 +88,47 @@ describe("GroupsAuditSection", () => {
   it("a full read with nothing to flag says so, and an empty domain says it has no groups", async () => {
     route(() => json(200, dto()));
     await show();
-    expect(screen.getByText("None of the groups read is open to the internet, has outside members or is owned only by leavers.")).toBeVisible();
+    expect(screen.getByText("None of the groups read is open to the internet, has outside members or is owned only by suspended or archived accounts.")).toBeVisible();
+    expect(screen.getByText("Radar looked at your one group.")).toBeVisible();
+  });
+
+  it("settings not read (not allowed) is never all clear: said in the coverage line and on every row (fix wave I-1)", async () => {
+    for (const state of ["READ", "PARTIAL"] as const) {
+      route(() => json(200, dto({ state, settingsStatus: "NOT_GRANTED", settingsRead: 0, groups: [group({ settingsRead: false, whoCanJoin: null, whoCanViewGroup: null })] })));
+      await show();
+      expect(screen.queryByText(/None of the groups read is open/)).toBeNull();
+      expect(screen.getAllByText("Radar looked at your one group. It read none of their settings. The rest is unknown, not fine.").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("Settings not read").length).toBeGreaterThan(0);
+    }
+  });
+
+  it("anyone can join without outside members is a neutral chip, never the internet one (fix wave I-4)", async () => {
+    route(() =>
+      json(200, dto({
+        groups: [
+          group({ email: "a@acme.test", whoCanJoin: "ANYONE_CAN_JOIN", allowExternal: false }),
+          group({ email: "b@acme.test", whoCanJoin: "ANYONE_CAN_JOIN", allowExternal: null }),
+        ],
+        listed: 2, examined: 2, settingsRead: 2, membersRead: 2,
+      })),
+    );
+    await show();
+    expect(screen.queryByText("Anyone on the internet can join")).toBeNull();
+    expect(screen.getByText("Anyone can join (outside members not allowed)")).toBeVisible();
+    expect(screen.getByText("Anyone can join (outside members not stated)")).toBeVisible();
+  });
+
+  it("a partly read member list says so, and its outside count is at least", async () => {
+    route(() => json(200, dto({ state: "PARTIAL", membersStatus: "PARTIAL", membersRead: 0, groups: [group({ membersRead: "PARTIAL", outsideMembers: 2, outsideDomains: ["x.test"] })] })));
+    await show();
+    expect(screen.getByText("Not every member read")).toBeVisible();
+    expect(screen.getByText("At least 2 outside members")).toBeVisible();
+  });
+
+  it("a failed read is never fine", async () => {
+    route(() => json(200, dto({ state: "FAILED", message: null, groups: [] })));
+    await show();
+    expect(screen.getByText("Radar could not read your groups on this scan. That does not mean they are fine.")).toBeVisible();
   });
 
   it("refused and a broken answer are never fine", async () => {

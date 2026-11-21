@@ -336,14 +336,15 @@ object StubDomain {
     /**
      * Spec §7: five groups. `everyone@` (the whole domain, no owner: shown, no finding); `public-forum@` (anyone can join and read:
      * GROUP_OPEN_TO_INTERNET); `partners@` (three outside members at two domains, and `leaver@` still in it: GROUP_OUTSIDE_MEMBERS);
-     * `old-project@` (owned only by `leaver@`, `archived@` a member: GROUP_OWNED_BY_LEAVERS); `support@` (anyone can send mail: shown only).
+     * `old-project@` (owned only by `leaver@`, `archived@` a member: GROUP_OWNED_BY_LEAVERS); `support@` (anyone can send mail: shown only);
+     * `staff-club@` (anyone can join, outside members not allowed: shown only, ruling 981).
      */
     fun groups(closed: Boolean = false): List<StubGroup> = listOf(
         StubGroup("g-everyone", "everyone@$DOMAIN", "Everyone", listOf(StubMember(CUSTOMER_ID, null, "MEMBER", "CUSTOMER")),
             groupSettings(view = "ALL_IN_DOMAIN_CAN_VIEW", post = "ALL_IN_DOMAIN_CAN_POST")),
         StubGroup("g-forum", "public-forum@$DOMAIN", "Public forum",
             listOf(StubMember(id(1), "admin@$DOMAIN", "OWNER"), StubMember(id(2), "alice@$DOMAIN", "MEMBER")),
-            if (closed) groupSettings() else groupSettings(join = "ANYONE_CAN_JOIN", view = "ANYONE_CAN_VIEW")),
+            if (closed) groupSettings() else groupSettings(join = "ANYONE_CAN_JOIN", view = "ANYONE_CAN_VIEW", external = true)),
         StubGroup("g-partners", "partners@$DOMAIN", "Partners",
             listOf(StubMember(id(3), "bob@$DOMAIN", "OWNER"), StubMember(id(9), "leaver@$DOMAIN", "MEMBER")) +
                 GROUPS_OUTSIDE_PEOPLE.zip(GROUPS_OUTSIDE_IDS).map { (e, i) -> StubMember(i, e, "MEMBER") },
@@ -351,9 +352,11 @@ object StubDomain {
         StubGroup("g-old", "old-project@$DOMAIN", "Old project",
             listOf(StubMember(id(9), "leaver@$DOMAIN", "OWNER"), StubMember(id(12), "archived@$DOMAIN", "MEMBER")), groupSettings()),
         StubGroup("g-support", "support@$DOMAIN", "Support", listOf(StubMember(id(4), "carol@$DOMAIN", "OWNER")), groupSettings(post = "ANYONE_CAN_POST")),
+        // Fix wave I-4 (ruling 981): anyone can join, but the group allows no outside members: a neutral chip, never the finding.
+        StubGroup("g-club", "staff-club@$DOMAIN", "Staff club", listOf(StubMember(id(5), "dave@$DOMAIN", "OWNER")), groupSettings(join = "ANYONE_CAN_JOIN")),
     )
 
-    /** `scenario/groups-flood`: 260 more groups, so the read stops at its 200 and says "first 200 of 265". */
+    /** `scenario/groups-flood`: 260 more groups, so the read stops at its 200 and says "first 200 of 266". */
     fun bulkGroups(): List<StubGroup> = (1..260).map { n ->
         StubGroup("g-bulk-%03d".format(n), "bulk-%03d@$DOMAIN".format(n), "Bulk $n", listOf(StubMember(id(2), "alice@$DOMAIN", "OWNER")), groupSettings())
     }

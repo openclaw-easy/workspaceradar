@@ -12,6 +12,9 @@ object GroupsRead {
     /** Ruling 954: the whole read stops starting requests after this; what was not read is unread, never "none". */
     val BUDGET: Duration = Duration.ofSeconds(120)
 
+    /** Fix wave M-3 (ruling 979): the longest one call's retries may wait in all. */
+    const val MAX_RETRY_WAIT_MS = 5_000L
+
     /** Directory pages are at most 200 (Directory API limits page, fetched 2026-11-21). */
     const val PAGE_SIZE = 200
 
@@ -27,7 +30,7 @@ object GroupsRead {
 
     /** Ruling 956: the masks, verbatim. Nothing else is asked for (no description, no alias, no member email beyond its domain). */
     const val GROUP_FIELDS = "nextPageToken,groups(id,email,name,directMembersCount)"
-    const val MEMBER_FIELDS = "nextPageToken,members(id,email,role,type,status)"
+    const val MEMBER_FIELDS = "nextPageToken,members(id,email,role,type)"
     const val SETTINGS_FIELDS = "email,whoCanJoin,whoCanViewGroup,whoCanViewMembership,whoCanPostMessage,allowExternalMembers"
 
     const val NOT_SUPPORTED = "NOT_SUPPORTED"
@@ -52,6 +55,7 @@ object GroupsRead {
     /** Member types and roles (Directory Member resource): `CUSTOMER` is "everyone in the domain" and has no address. */
     const val TYPE_CUSTOMER = "CUSTOMER"
     const val TYPE_USER = "USER"
+    const val TYPE_GROUP = "GROUP"
     const val ROLE_OWNER = "OWNER"
 }
 
@@ -61,9 +65,9 @@ enum class GroupPartRead { READ, PARTIAL, UNREAD }
 /**
  * One direct member, reduced inside the client (ruling 957): [id] Google's member id (a user's matches its Directory id), [domain]
  * the lower-cased part after `@` of its address (null for `CUSTOMER` or an address without one), [role], [type], [status] as
- * Google sent them (null when absent). Never the address itself.
+ * Google sent them (null when absent). Never the address itself. Google's member `status` is not asked (fix wave M-9, ruling 985).
  */
-data class GroupMember(val id: String?, val domain: String?, val role: String?, val type: String?, val status: String? = null)
+data class GroupMember(val id: String?, val domain: String?, val role: String?, val type: String?)
 
 /**
  * The Groups Settings API's six values Radar reads (ruling 958). Each null when Google did not send it or sent an unknown shape:
@@ -107,6 +111,9 @@ data class GroupsListing(
     val settingsAsked: Boolean,
     val settingsStop: String? = null,
     val membersStop: String? = null,
+    /** Fix wave M-6 (ruling 984): every listed group's id and address domain, in memory only, so a member group of ours is never outside. */
+    val listedIds: Set<String> = emptySet(),
+    val listedDomains: Set<String> = emptySet(),
 ) {
     /** Whether the list itself could be read: without it nothing is known of any group. */
     val fetched: Boolean get() = listReason == null || listed > 0

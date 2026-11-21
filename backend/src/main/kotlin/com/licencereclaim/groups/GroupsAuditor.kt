@@ -33,8 +33,10 @@ object GroupsAuditor {
         readAt: Instant,
     ): Pair<GroupsAuditScanRecord, List<GroupAuditRow>> {
         if (!groupsGranted || listing == null) return notGranted(readAt) to emptyList()
-        val own = ownDomains + listing.groups.mapNotNull { domainOf(it.email) }
-        val rows = listing.groups.map { row(it, seatsByGoogleId, own) }
+        // Fix wave M-6 (ruling 984): every listed group's domain is ours, and a member group that is one of ours is never outside.
+        val own = ownDomains + listing.groups.mapNotNull { domainOf(it.email) } + listing.listedDomains
+        val ownGroups = listing.listedIds + listing.groups.map { it.id }
+        val rows = listing.groups.map { row(it, seatsByGoogleId, own, ownGroups) }
         val examined = rows.size
         val settingsRead = rows.count { it.settingsRead }
         val membersRead = rows.count { it.membersRead == GroupPartRead.READ }
@@ -85,11 +87,11 @@ object GroupsAuditor {
         else -> GroupsReadStatus.FAILED
     }
 
-    private fun row(g: GroupRead, seats: Map<String, GroupSeat>, own: Set<String>): GroupAuditRow {
+    private fun row(g: GroupRead, seats: Map<String, GroupSeat>, own: Set<String>, ownGroups: Set<String>): GroupAuditRow {
         val members = if (g.membersRead == GroupPartRead.UNREAD) emptyList() else g.members
         val owners = members.filter { it.role == GroupsRead.ROLE_OWNER }
         fun leaverSeat(m: GroupMember): UUID? = m.takeIf { it.type == GroupsRead.TYPE_USER }?.id?.let { seats[it] }?.takeIf { it.leaver }?.seatId
-        val outside = members.filter { outside(it, seats, own) }
+        val outside = members.filter { outside(it, seats, own, ownGroups) }
         val domains = outside.mapNotNull { it.domain }.groupingBy { it }.eachCount().entries
             .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).map { it.key }
         val s = g.settings
@@ -109,17 +111,28 @@ object GroupsAuditor {
      * Ruling 960: a member is outside when its address has a domain that is none of the tenant's, and, for a user, its id is no
      * user of the scan's directory. "Everyone in the domain" (`CUSTOMER`) and a member without a readable domain are never outside.
      */
-    fun outside(m: GroupMember, seats: Map<String, GroupSeat>, own: Set<String>): Boolean {
+    fun outside(m: GroupMember, seats: Map<String, GroupSeat>, own: Set<String>, ownGroups: Set<String> = emptySet()): Boolean {
         if (m.type == GroupsRead.TYPE_CUSTOMER) return false
         val domain = m.domain ?: return false
         if (domain in own || own.any { domain.endsWith(".$it") }) return false
+        if (m.type == GroupsRead.TYPE_GROUP && m.id != null && m.id in ownGroups) return false
         return !(m.type == GroupsRead.TYPE_USER && m.id != null && m.id in seats)
     }
 
     private fun domainOf(address: String): String? = address.substringAfterLast('@', "").lowercase().takeIf { it.isNotEmpty() }
 
-    /** Settings that let anyone on the internet in (ruling 952): join or see the group's conversations. */
-    fun openToInternet(r: GroupAuditRow): Boolean = r.settingsRead && (r.whoCanJoin == GroupsRead.ANYONE_CAN_JOIN || r.whoCanViewGroup == GroupsRead.ANYONE_CAN_VIEW)
+    /**
+     * Settings that let anyone on the internet in (ruling 952), read the conservative way Google documents them (fix wave I-4,
+     * ruling 981): anyone can see the conversations, or anyone can join **and** the group itself allows outside members. Join by
+     * anyone with outside members not allowed (or not said) is [anyoneCanJoinInside], shown and never raised.
+     */
+    fun openToInternet(r: GroupAuditRow): Boolean = r.settingsRead && (r.whoCanViewGroup == GroupsRead.ANYONE_CAN_VIEW || joinOpenOutside(r))
+
+    /** Anyone can join and outside members are allowed: Google's two settings agree that anyone on the internet can join. */
+    fun joinOpenOutside(r: GroupAuditRow): Boolean = r.settingsRead && r.whoCanJoin == GroupsRead.ANYONE_CAN_JOIN && r.allowExternal == true
+
+    /** Ruling 981: "anyone can join" while the group does not allow outside members (or Google did not say): shown only. */
+    fun anyoneCanJoinInside(r: GroupAuditRow): Boolean = r.settingsRead && r.whoCanJoin == GroupsRead.ANYONE_CAN_JOIN && r.allowExternal != true
 
     /** Posting from anyone: shown, never a finding alone (ruling 952). */
     fun anyoneCanPost(r: GroupAuditRow): Boolean = r.settingsRead && r.whoCanPost == GroupsRead.ANYONE_CAN_POST

@@ -44,9 +44,10 @@ abstract class GroupsOnTestBase : AgentTestBase() {
         }
     }
 
+    /** Open to the internet the conservative way (ruling 981): anyone can join, and the group allows outside members. */
     protected fun openGroup(email: String = "open@fixture.example") = GroupAuditRow(
         email, "Open", 3, settingsRead = true, whoCanJoin = "ANYONE_CAN_JOIN", whoCanViewGroup = "ALL_MEMBERS_CAN_VIEW",
-        whoCanViewMembership = "ALL_MEMBERS_CAN_VIEW", whoCanPost = "ALL_MEMBERS_CAN_POST", allowExternal = false,
+        whoCanViewMembership = "ALL_MEMBERS_CAN_VIEW", whoCanPost = "ALL_MEMBERS_CAN_POST", allowExternal = true,
         membersRead = com.licencereclaim.google.GroupPartRead.READ, membersSeen = 3, owners = 1,
     )
 

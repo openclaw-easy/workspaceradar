@@ -21,13 +21,15 @@ class GroupsAuditorTest {
     private val seats = mapOf("u-alice" to GroupSeat(alice, false), "u-leaver" to GroupSeat(leaver, true))
     private val own = setOf("acme.test")
 
-    private fun member(id: String?, domain: String?, role: String = "MEMBER", type: String = "USER") = GroupMember(id, domain, role, type, "ACTIVE")
+    private fun member(id: String?, domain: String?, role: String = "MEMBER", type: String = "USER") = GroupMember(id, domain, role, type)
     private fun settings(join: String = "INVITED_CAN_JOIN", view: String = "ALL_MEMBERS_CAN_VIEW", post: String = "ALL_MEMBERS_CAN_POST", external: Boolean? = false) =
         GroupSettingsValues(join, view, "ALL_MEMBERS_CAN_VIEW", post, external)
     private fun group(email: String, members: List<GroupMember> = emptyList(), s: GroupSettingsValues? = settings(), read: GroupPartRead = GroupPartRead.READ) =
         GroupRead("id-$email", email, email.substringBefore('@'), members.size, s, if (s == null) "HTTP_404" else null, members, read)
-    private fun listing(vararg g: GroupRead, listed: Int = g.size, complete: Boolean = true, settingsStop: String? = null, membersStop: String? = null) =
-        GroupsListing(listed, complete, if (complete) null else GroupsRead.PAGE_CAP, g.toList(), true, settingsStop, membersStop)
+    private fun listing(
+        vararg g: GroupRead, listed: Int = g.size, complete: Boolean = true, settingsStop: String? = null, membersStop: String? = null,
+        listedIds: Set<String> = emptySet(), listedDomains: Set<String> = emptySet(),
+    ) = GroupsListing(listed, complete, if (complete) null else GroupsRead.PAGE_CAP, g.toList(), true, settingsStop, membersStop, listedIds, listedDomains)
 
     @Test
     fun `outside members are counted by domain, and an own domain, a subdomain, a domain user or everyone-in-the-domain never are`() {
@@ -63,10 +65,34 @@ class GroupsAuditorTest {
     }
 
     @Test
-    fun `open means anyone can join or view, anyone can post is only shown, and unknown values are never open`() {
+    fun `a member group that is one of ours is inside, by id or by a listed group's domain, even past the examined ones (fix wave M-6)`() {
+        val g = group(
+            "parent@acme.test",
+            listOf(member("g-nested", "groups-only.test", type = "GROUP"), member("g-other", "listed-only.test", type = "GROUP"), member("g-out", "partner.test", type = "GROUP")),
+        )
+        val (_, rows) = GroupsAuditor.reduce(listing(g, listed = 300, listedIds = setOf("g-nested"), listedDomains = setOf("listed-only.test")), seats, own, true, true, at)
+        assertThat(rows.single().outsideMembers).isOne()
+        assertThat(rows.single().outsideDomains).containsExactly("partner.test")
+    }
+
+    @Test
+    fun `anyone can join is open to the internet only when the group allows outside members (fix wave I-4)`() {
         val (_, rows) = GroupsAuditor.reduce(
             listing(
-                group("join@acme.test", s = settings(join = "ANYONE_CAN_JOIN")), group("view@acme.test", s = settings(view = "ANYONE_CAN_VIEW")),
+                group("ext@acme.test", s = settings(join = "ANYONE_CAN_JOIN", external = true)), group("inside@acme.test", s = settings(join = "ANYONE_CAN_JOIN", external = false)),
+                group("unsaid@acme.test", s = settings(join = "ANYONE_CAN_JOIN", external = null)),
+            ),
+            seats, own, true, true, at,
+        )
+        assertThat(rows.filter(GroupsAuditor::openToInternet).map { it.email }).containsExactly("ext@acme.test")
+        assertThat(rows.filter(GroupsAuditor::anyoneCanJoinInside).map { it.email }).containsExactly("inside@acme.test", "unsaid@acme.test")
+    }
+
+    @Test
+    fun `open means anyone can join (with outsiders allowed) or view, anyone can post is only shown, and unknown values are never open`() {
+        val (_, rows) = GroupsAuditor.reduce(
+            listing(
+                group("join@acme.test", s = settings(join = "ANYONE_CAN_JOIN", external = true)), group("view@acme.test", s = settings(view = "ANYONE_CAN_VIEW")),
                 group("post@acme.test", s = settings(post = "ANYONE_CAN_POST")), group("unread@acme.test", s = null),
             ),
             seats, own, true, true, at,

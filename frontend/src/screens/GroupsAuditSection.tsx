@@ -24,6 +24,7 @@ import {
   GROUPS_HEADING,
   GROUPS_LOAD_FAILED,
   GROUPS_LOADING,
+  GROUPS_MEMBERS_PARTIAL,
   GROUPS_MEMBERS_UNREAD,
   GROUPS_NONE,
   GROUPS_OFFER_BUTTON,
@@ -170,11 +171,11 @@ function Body({ data, scanRunning }: { data: GroupsAuditDto; scanRunning: boolea
 
 function Read({ data, missing }: { data: GroupsAuditDto; missing: ReactNode }) {
   const [all, setAll] = useState(false);
-  const settingsAsked = data.settingsStatus !== "NOT_GRANTED";
   const flagged = data.groups.filter((g) => groupFlags(g).some((f) => f.tone !== "default"));
   // The server sends the groups that need a look first.
   const shown = all ? data.groups : data.groups.slice(0, SHOWN);
-  const reviewId = Object.values(data.reviewIds ?? {}).find((v): v is string => typeof v === "string");
+  // Fix wave M-5: one link to Home, where every review is, rather than one of them by chance.
+  const hasReview = Object.values(data.reviewIds ?? {}).some((v) => typeof v === "string");
   return (
     <>
       {data.scanStartedAt && (
@@ -183,10 +184,11 @@ function Read({ data, missing }: { data: GroupsAuditDto; missing: ReactNode }) {
         </Typography>
       )}
       <Typography component="p" variant="body2" sx={{ mb: 1 }}>
-        {data.listed === 0 && data.listComplete ? GROUPS_NONE : coverageText(data.listed, data.listComplete, data.examined, data.settingsRead, data.membersRead, settingsAsked)}
+        {data.listed === 0 && data.listComplete ? GROUPS_NONE : coverageText(data.listed, data.listComplete, data.examined, data.settingsRead, data.membersRead)}
       </Typography>
       {missing}
-      {data.state === "READ" && data.groups.length > 0 && flagged.length === 0 && (
+      {/* Fix wave I-1 (ruling 977): all clear only from a read of every part, settings included. */}
+      {data.state === "READ" && data.settingsStatus === "READ" && data.membersStatus === "READ" && data.groups.length > 0 && flagged.length === 0 && (
         <Typography component="p" variant="body2" sx={{ mt: 1 }}>
           {GROUPS_ALL_CLEAR}
         </Typography>
@@ -194,7 +196,7 @@ function Read({ data, missing }: { data: GroupsAuditDto; missing: ReactNode }) {
       {shown.length > 0 && (
         <Box component="ul" sx={{ m: 0, mt: 1.5, pl: 0, listStyle: "none" }}>
           {shown.map((g) => (
-            <GroupRow key={g.email} g={g} settingsAsked={settingsAsked} />
+            <GroupRow key={g.email} g={g} />
           ))}
         </Box>
       )}
@@ -207,8 +209,8 @@ function Read({ data, missing }: { data: GroupsAuditDto; missing: ReactNode }) {
         {GROUPS_PROMISE}
       </Typography>
       <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: "wrap", mt: 0.75 }}>
-        {reviewId && (
-          <Link href={`/home?proposal=${encodeURIComponent(reviewId)}`} variant="body2">
+        {hasReview && (
+          <Link href="/home" variant="body2">
             {GROUPS_SEE_REVIEW}
           </Link>
         )}
@@ -223,7 +225,7 @@ function Read({ data, missing }: { data: GroupsAuditDto; missing: ReactNode }) {
   );
 }
 
-function GroupRow({ g, settingsAsked }: { g: GroupDto; settingsAsked: boolean }) {
+function GroupRow({ g }: { g: GroupDto }) {
   const flags = groupFlags(g);
   const domains = g.outsideDomains.join(", ") + (g.moreOutsideDomains > 0 ? ` and ${g.moreOutsideDomains} more` : "");
   return (
@@ -235,8 +237,9 @@ function GroupRow({ g, settingsAsked }: { g: GroupDto; settingsAsked: boolean })
         {flags.map((f) => (
           <Chip key={f.label} size="small" variant="outlined" color={f.tone === "default" ? "default" : f.tone} label={f.label} />
         ))}
-        {settingsAsked && !g.settingsRead && <Chip size="small" variant="outlined" label={GROUPS_SETTINGS_UNREAD} />}
+        {!g.settingsRead && <Chip size="small" variant="outlined" label={GROUPS_SETTINGS_UNREAD} />}
         {g.membersRead === "UNREAD" && <Chip size="small" variant="outlined" label={GROUPS_MEMBERS_UNREAD} />}
+        {g.membersRead === "PARTIAL" && <Chip size="small" variant="outlined" label={GROUPS_MEMBERS_PARTIAL} />}
       </Stack>
       {g.outsideMembers > 0 && domains && (
         <Typography component="p" variant="caption" sx={{ display: "block", color: "text.secondary", mt: 0.5, overflowWrap: "anywhere" }}>
@@ -245,7 +248,7 @@ function GroupRow({ g, settingsAsked }: { g: GroupDto; settingsAsked: boolean })
       )}
       {g.leavers.length > 0 && (
         <Typography component="p" variant="caption" sx={{ display: "block", color: "text.secondary", mt: 0.5, overflowWrap: "anywhere" }}>
-          {`People who left, still in it: ${g.leavers.join(", ")}.`}
+          {`Suspended or archived, still in it: ${g.leavers.join(", ")}.`}
         </Typography>
       )}
     </Box>

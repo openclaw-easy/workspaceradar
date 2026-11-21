@@ -1199,34 +1199,44 @@ class HttpGoogleWorkspaceClient(
         }
         if (listed.isEmpty() && listReason != null) return GroupsListing.unavailable(listReason, readSettings)
 
-        val examined = listed.distinctBy { it.id }.sortedBy { it.email }.take(GroupsRead.MAX_GROUPS).toMutableList()
+        val distinct = listed.distinctBy { it.id }
+        val examined = distinct.sortedBy { it.email }.take(GroupsRead.MAX_GROUPS).toMutableList()
+        // Fix wave M-3 (ruling 979): settings and members group by group, so a slow settings call cannot starve every member read.
         var settingsStop: String? = if (readSettings) null else GroupsRead.NOT_GRANTED
-        if (readSettings) {
-            for (i in examined.indices) {
-                val g = examined[i]
-                if (settingsStop != null) { examined[i] = g.copy(settingsReason = settingsStop); continue }
-                val outcome = groupSettings(g.email, deadline)
-                examined[i] = g.copy(settings = outcome.first, settingsReason = outcome.second)
-                if (outcome.second in GroupsRead.STOPS_ALL || outcome.second == GroupsRead.TIME_BUDGET || outcome.second == GroupsRead.TRANSIENT_ERROR) {
-                    settingsStop = outcome.second
-                    if (outcome.second == GroupsRead.SERVICE_DISABLED) log.error("the Groups Settings API is not enabled in this app's Google Cloud project: no group setting can be read until it is")
-                }
-            }
-        }
         var membersStop: String? = null
         var memberPages = 0
         for (i in examined.indices) {
-            val g = examined[i]
-            if (membersStop != null) { examined[i] = g.copy(membersReason = membersStop); continue }
-            val read = groupMembers(g.id, deadline, GroupsRead.MAX_MEMBER_PAGES - memberPages)
-            memberPages += read.pages
-            examined[i] = g.copy(members = read.members, membersRead = read.state, membersReason = read.reason)
-            when {
-                read.reason in GroupsRead.STOPS_ALL || read.reason == GroupsRead.TIME_BUDGET || read.reason == GroupsRead.TRANSIENT_ERROR -> membersStop = read.reason
-                memberPages >= GroupsRead.MAX_MEMBER_PAGES -> membersStop = GroupsRead.PAGE_CAP
+            var g = examined[i]
+            if (readSettings) {
+                if (settingsStop != null) {
+                    g = g.copy(settingsReason = settingsStop)
+                } else {
+                    val outcome = groupSettings(g.email, deadline)
+                    g = g.copy(settings = outcome.first, settingsReason = outcome.second)
+                    if (outcome.second in GroupsRead.STOPS_ALL || outcome.second == GroupsRead.TIME_BUDGET || outcome.second == GroupsRead.TRANSIENT_ERROR) {
+                        settingsStop = outcome.second
+                        if (outcome.second == GroupsRead.SERVICE_DISABLED) log.error("the Groups Settings API is not enabled in this app's Google Cloud project: no group setting can be read until it is")
+                    }
+                }
             }
+            if (membersStop != null) {
+                g = g.copy(membersReason = membersStop)
+            } else {
+                val read = groupMembers(g.id, deadline, GroupsRead.MAX_MEMBER_PAGES - memberPages)
+                memberPages += read.pages
+                g = g.copy(members = read.members, membersRead = read.state, membersReason = read.reason)
+                when {
+                    read.reason in GroupsRead.STOPS_ALL || read.reason == GroupsRead.TIME_BUDGET || read.reason == GroupsRead.TRANSIENT_ERROR -> membersStop = read.reason
+                    // Fix wave N-1: the cap stops only a group still to be read, never the last one.
+                    memberPages >= GroupsRead.MAX_MEMBER_PAGES && i < examined.lastIndex -> membersStop = GroupsRead.PAGE_CAP
+                }
+            }
+            examined[i] = g
         }
-        return GroupsListing(listed.distinctBy { it.id }.size, listComplete, listReason, examined, readSettings, settingsStop, membersStop)
+        return GroupsListing(
+            distinct.size, listComplete, listReason, examined, readSettings, settingsStop, membersStop,
+            listedIds = distinct.map { it.id }.toSet(), listedDomains = distinct.mapNotNull { GroupsEvidence.domainOf(it.email) }.toSet(),
+        )
     }
 
     private class GroupsBudgetSpent : RuntimeException("the groups read's time budget is spent")
@@ -1248,13 +1258,15 @@ class HttpGoogleWorkspaceClient(
                 val node = runCatching { json.readTree(r.body) }.getOrNull()?.takeIf { it.isObject }
                 if (node == null) null to GroupsRead.UNREADABLE_RESPONSE
                 else {
-                    fun word(name: String) = node[name].textOrNull()?.trim()?.takeIf { it.matches(SETTING_WORD) }
+                    fun word(name: String) = node[name]?.takeIf { it.isTextual }?.asText()?.trim()?.uppercase()?.takeIf { it.matches(SETTING_WORD) }
                     val external = when (node["allowExternalMembers"]?.let { if (it.isBoolean) it.booleanValue().toString() else it.textOrNull()?.trim()?.lowercase() }) {
                         "true" -> true
                         "false" -> false
                         else -> null
                     }
-                    GroupSettingsValues(word("whoCanJoin"), word("whoCanViewGroup"), word("whoCanViewMembership"), word("whoCanPostMessage"), external) to null
+                    val values = GroupSettingsValues(word("whoCanJoin"), word("whoCanViewGroup"), word("whoCanViewMembership"), word("whoCanPostMessage"), external)
+                    // Fix wave I-3 (ruling 980): the two values the finding rests on, or the settings are not read (never "closed").
+                    if (values.whoCanJoin == null || values.whoCanViewGroup == null) null to GroupsRead.UNREADABLE_RESPONSE else values to null
                 }
             }
         }
@@ -1312,7 +1324,8 @@ class HttpGoogleWorkspaceClient(
     ): Optional =
         GoogleRetry.withBackoff(
             maxAttempts, baseBackoffMs, maxBackoffMs, maxRetryAfterMs,
-            totalWaitBudgetMs = Duration.between(now(), deadline).toMillis().coerceAtLeast(0),
+            // Fix wave M-3 (ruling 979): one call's retries wait at most a few seconds, so one bad group cannot spend the read.
+            totalWaitBudgetMs = minOf(Duration.between(now(), deadline).toMillis().coerceAtLeast(0), GroupsRead.MAX_RETRY_WAIT_MS),
         ) {
             if (!now().isBefore(deadline)) throw GroupsBudgetSpent()
             val raw = performGet(url)

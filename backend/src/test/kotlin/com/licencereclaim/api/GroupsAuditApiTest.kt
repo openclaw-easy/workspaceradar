@@ -84,4 +84,36 @@ class GroupsAuditApiTest : GroupsOnTestBase() {
         assertThat(refused["state"].asText()).isEqualTo("REFUSED")
         assertThat(refused["message"].asText()).contains("Nothing is shown as fine")
     }
+
+    @Test
+    fun `settings not allowed is partial, never read, and so never all clear (fix wave I-1)`() {
+        val (t, j) = runFixtureScan("groups-api-nosettings")
+        credentials.save(t, "admin@groups.test", "refresh", OAuthScopes.SENSITIVE + OAuthScopes.GROUPS_DIRECTORY_READ)
+        seedGroups(t, j, listOf(openGroup().copy(settingsRead = false, whoCanJoin = null, whoCanViewGroup = null, whoCanViewMembership = null, whoCanPost = null, allowExternal = null)),
+            settings = GroupsReadStatus.NOT_GRANTED)
+        val body = objectMapper.readTree(get(t, j).contentAsString)
+        assertThat(body["state"].asText()).isEqualTo("PARTIAL")
+        assertThat(body["settingsStatus"].asText()).isEqualTo("NOT_GRANTED")
+        assertThat(body["missingScopes"].map { it["scope"].asText() }).containsExactly(OAuthScopes.GROUPS_SETTINGS)
+    }
+
+    @Test
+    fun `a failed read or a disabled settings API is failed or partial, a failed scan 409, and no jobId is the latest finished scan`() {
+        val (t, j) = runFixtureScan("groups-api-failed")
+        credentials.save(t, "admin@groups.test", "refresh", OAuthScopes.SENSITIVE + OAuthScopes.GROUPS_READ)
+        seedGroups(t, j, emptyList(), list = GroupsReadStatus.FAILED, settings = GroupsReadStatus.FAILED, members = GroupsReadStatus.FAILED, listed = 0, complete = false)
+        val failed = objectMapper.readTree(get(t, null).contentAsString)
+        assertThat(failed["jobId"].asText()).isEqualTo(j.toString())
+        assertThat(failed["state"].asText()).isEqualTo("FAILED")
+        assertThat(failed["message"].asText()).contains("That does not mean they are fine")
+
+        seedGroups(t, j, emptyList(), list = GroupsReadStatus.NOT_ENABLED, settings = GroupsReadStatus.NOT_ENABLED, members = GroupsReadStatus.NOT_ENABLED, listed = 0, complete = false)
+        assertThat(objectMapper.readTree(get(t, j).contentAsString)["state"].asText()).isEqualTo("FAILED")
+        seedGroups(t, j, listOf(openGroup()), settings = GroupsReadStatus.NOT_ENABLED)
+        assertThat(objectMapper.readTree(get(t, j).contentAsString)["state"].asText()).isEqualTo("PARTIAL")
+
+        val bad = jobs.create(t, 90)
+        jobs.markFailed(t, bad.id, "SCAN_ERROR", null)
+        assertThat(get(t, bad.id).status).isEqualTo(409)
+    }
 }

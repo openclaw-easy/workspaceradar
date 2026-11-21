@@ -86,8 +86,8 @@ class HttpGoogleWorkspaceClientGroupsTest {
         assertThat(a.settings).isEqualTo(GroupSettingsValues("ANYONE_CAN_JOIN", "ALL_MEMBERS_CAN_VIEW", "ALL_MEMBERS_CAN_VIEW", "ANYONE_CAN_POST", true))
         assertThat(a.membersRead).isEqualTo(GroupPartRead.READ)
         assertThat(a.members).containsExactly(
-            GroupMember("111", "acme.test", "OWNER", "USER", "ACTIVE"), GroupMember("222", "partner.test", "MEMBER", "USER", "ACTIVE"),
-            GroupMember("C1", null, "MEMBER", "CUSTOMER", null),
+            GroupMember("111", "acme.test", "OWNER", "USER"), GroupMember("222", "partner.test", "MEMBER", "USER"),
+            GroupMember("C1", null, "MEMBER", "CUSTOMER"),
         )
     }
 
@@ -175,7 +175,7 @@ class HttpGoogleWorkspaceClientGroupsTest {
             if (r.requestUrl!!.encodedPath == "/admin/directory/v1/groups") ok(groupsPage("a@acme.test", "b@acme.test", "c@acme.test")) else standard(r)
         }
         val l = client().getGroupsAudit(Duration.ofSeconds(120), true)
-        // The list ends at t+50, a's settings at t+100, b's at t+150; c's would start past the budget: stopped, and every member read too.
+        // Group by group (ruling 979): the list ends at t+50, a's settings at t+100, a's members at t+150; then every later call is past it.
         assertThat(asked).hasSize(3)
         assertThat(l.settingsStop).isEqualTo(GroupsRead.TIME_BUDGET)
         assertThat(l.membersStop).isEqualTo(GroupsRead.TIME_BUDGET)
@@ -183,11 +183,53 @@ class HttpGoogleWorkspaceClientGroupsTest {
     }
 
     @Test
-    fun `an unknown setting shape is unknown, never closed`() {
+    fun `an answer without both deciding values is settings not read, never closed, and lower case is read (fix wave I-3)`() {
         route = { r ->
-            if (r.requestUrl!!.encodedPath.startsWith("/groups/v1/groups/")) ok("""{"whoCanJoin":"something odd","whoCanViewGroup":42,"allowExternalMembers":"maybe"}""") else standard(r)
+            if (r.requestUrl!!.encodedPath.startsWith("/groups/v1/groups/a")) ok("""{"whoCanJoin":"something odd","whoCanViewGroup":42,"allowExternalMembers":"maybe"}""")
+            else if (r.requestUrl!!.encodedPath.startsWith("/groups/v1/groups/b")) ok("""{"whoCanJoin":"anyone_can_join","whoCanViewGroup":"ALL_MEMBERS_CAN_VIEW"}""")
+            else standard(r)
         }
-        val s = client().getGroupsAudit(GroupsRead.BUDGET, true).groups.first().settings!!
-        assertThat(listOf(s.whoCanJoin, s.whoCanViewGroup, s.allowExternalMembers)).containsOnlyNulls()
+        val (a, b) = client().getGroupsAudit(GroupsRead.BUDGET, true).groups
+        assertThat(a.settings).isNull()
+        assertThat(a.settingsReason).isEqualTo(GroupsRead.UNREADABLE_RESPONSE)
+        assertThat(b.settings!!.whoCanJoin).isEqualTo("ANYONE_CAN_JOIN")
+        assertThat(b.settings!!.allowExternalMembers).isNull()
+        val (scan, rows) = com.licencereclaim.groups.GroupsAuditor.reduce(client().getGroupsAudit(GroupsRead.BUDGET, true), emptyMap(), setOf("acme.test"), true, true, clock.get())
+        assertThat(rows.first().settingsRead).isFalse()
+        assertThat(scan.settingsStatus).isEqualTo(com.licencereclaim.persistence.GroupsReadStatus.PARTIAL)
+        assertThat(scan.settingsComplete).describedAs("an unread answer never resolves the kind").isFalse()
+    }
+
+    @Test
+    fun `a 401 stops the list, a spent retry is transient, and a group whose members answer 404 is skipped, not the rest`() {
+        route = { MockResponse().setResponseCode(401).setBody("{}") }
+        assertThat(client().getGroupsAudit(GroupsRead.BUDGET, true).listReason).isEqualTo(GroupsRead.PERMISSION_DENIED)
+
+        asked.clear()
+        route = { r -> if (r.requestUrl!!.encodedPath == "/admin/directory/v1/groups") MockResponse().setResponseCode(503).setBody("{}") else standard(r) }
+        val transient = client().getGroupsAudit(GroupsRead.BUDGET, true)
+        assertThat(transient.listReason).isEqualTo(GroupsRead.TRANSIENT_ERROR)
+        assertThat(asked).describedAs("two attempts, then stop").hasSize(2)
+
+        route = { r -> if (r.requestUrl!!.encodedPath == "/admin/directory/v1/groups/id-a/members") error(404, "notFound") else standard(r) }
+        val l = client().getGroupsAudit(GroupsRead.BUDGET, true)
+        assertThat(l.groups.map { it.membersRead }).containsExactly(GroupPartRead.UNREAD, GroupPartRead.READ)
+        assertThat(l.groups.first().membersReason).isEqualTo("HTTP_404")
+        assertThat(l.membersStop).isNull()
+    }
+
+    @Test
+    fun `the exact member page cap on the last group is no stop (fix wave N-1)`() {
+        // One group, one page: memberPages reaches no cap; the read ends with no members stop either way.
+        route = { r -> if (r.requestUrl!!.encodedPath == "/admin/directory/v1/groups") ok(groupsPage("a@acme.test")) else standard(r) }
+        assertThat(client().getGroupsAudit(GroupsRead.BUDGET, true).membersStop).isNull()
+    }
+
+    @Test
+    fun `every listed group's id and domain is kept for the outside rule, in memory`() {
+        route = { r -> if (r.requestUrl!!.encodedPath == "/admin/directory/v1/groups") ok(groupsPage("a@acme.test", "b@alias.test")) else standard(r) }
+        val l = client().getGroupsAudit(GroupsRead.BUDGET, true)
+        assertThat(l.listedIds).containsExactlyInAnyOrder("id-a", "id-b")
+        assertThat(l.listedDomains).containsExactlyInAnyOrder("acme.test", "alias.test")
     }
 }

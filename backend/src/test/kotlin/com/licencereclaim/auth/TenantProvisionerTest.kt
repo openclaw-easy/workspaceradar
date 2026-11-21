@@ -393,6 +393,29 @@ class TenantProvisionerTest(
     }
 
     @Test
+    fun `an alert center grant is extended and starts a scan, once (alert center ruling 918)`() {
+        val tenant = provisioner.provision(token(googleCustomerId = "C-ac-1", refreshToken = "1//first"))
+        val all = GoogleOAuthService.SCOPES + OAuthScopes.ALERTS_READ
+
+        assertThat(provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-ac-1").copy(grantedScopes = all), GrantFeature.ALERT_CENTER)).isEqualTo(GrantResult.EXTENDED)
+        assertThat(credentials.grantedScopes(tenant.id)).contains(OAuthScopes.ALERTS_READ)
+        assertThat(scansStarted).containsExactly(tenant.id)
+        verify(runner, never()).runSoon(any())
+
+        scansStarted.clear()
+        provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-ac-1").copy(grantedScopes = all), GrantFeature.ALERT_CENTER)
+        assertThat(scansStarted).describedAs("already held: nothing new to read").isEmpty()
+    }
+
+    @Test
+    fun `an alert center grant with the box unticked is partial and starts no scan`() {
+        val other = provisioner.provision(token(googleCustomerId = "C-ac-2", refreshToken = "1//first"))
+        assertThat(provisioner.extendGrant(other.id, grantToken(googleCustomerId = "C-ac-2").copy(grantedScopes = GoogleOAuthService.SCOPES), GrantFeature.ALERT_CENTER))
+            .isEqualTo(GrantResult.PARTIAL)
+        assertThat(scansStarted).isEmpty()
+    }
+
+    @Test
     fun `a security read grant that adds nothing starts no scan`() {
         val tenant = provisioner.provision(token(googleCustomerId = "C-sec-3", refreshToken = "1//first"))
         val all = GoogleOAuthService.SCOPES + OAuthScopes.SECURITY_READ

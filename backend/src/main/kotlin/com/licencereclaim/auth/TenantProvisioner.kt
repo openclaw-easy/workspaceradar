@@ -136,7 +136,8 @@ class TenantProvisioner(
         val complete = feature.scopes.all { OAuthScopes.holds(token.grantedScopes, it) }
         when (feature) {
             GrantFeature.DIRECTORY_WRITE -> if (complete) runner.runSoon(tenantId)
-            GrantFeature.SECURITY_READ -> {
+            // Alert center spec §6, ruling 918: a read grant like the security reads' one, so the same rule starts a scan.
+            GrantFeature.SECURITY_READ, GrantFeature.ALERT_CENTER -> {
                 val added = feature.scopes.any { OAuthScopes.holds(token.grantedScopes, it) && !OAuthScopes.holds(heldBefore, it) }
                 if (added) scans.startAfterGrant(tenantId)
             }

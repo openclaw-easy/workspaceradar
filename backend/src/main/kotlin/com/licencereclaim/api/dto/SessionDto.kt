@@ -24,6 +24,8 @@ data class SessionDto(
     val driveSharingEnabled: Boolean = false,
     /** Token log spec §5: whether Security shows "App requests and recent access changes" for this tenant. */
     val tokenLogEnabled: Boolean = false,
+    /** Alert center spec §5: whether Security's "Google's alerts", its grant, the briefing part and Home's line exist for this tenant. */
+    val alertCenterEnabled: Boolean = false,
     /** The agent's persona name; null while it is switched off. */
     val agentName: String?,
 )

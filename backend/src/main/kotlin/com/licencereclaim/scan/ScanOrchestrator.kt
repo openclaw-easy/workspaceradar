@@ -123,6 +123,8 @@ class ScanOrchestrator(
     private val driveSharing: DriveSharingStage? = null,
     /** Token log spec §6: after the security reads, before the Drive read; off for a tenant, never entered. Null: not wired (a test). */
     private val tokenLog: TokenLogStage? = null,
+    /** Alert center spec §7: after the token log, before the Drive read; off for a tenant, never entered. Null: not wired (a test). */
+    private val alertCenter: AlertCenterStage? = null,
 ) {
     private val log = LoggerFactory.getLogger(ScanOrchestrator::class.java)
 
@@ -416,6 +418,10 @@ class ScanOrchestrator(
             }
             // Batch 1 review 1: what the token can carry, before its first request (null: the security reads are off here).
             val securityScopes = try { securityReads.scopesAtStart(tenant) } catch (e: Exception) { log.warn("scan {} tenant {}: granted scopes unreadable: {}", job.id, tenant.id, describe(e)); null }
+            // Alert center spec §7, ruling 919: the same for `apps.alerts` (null: the alert read is off here, or not wired).
+            val alertScopes = alertCenter?.let { stage ->
+                try { stage.scopesAtStart(tenant) } catch (e: Exception) { log.warn("scan {} tenant {}: granted scopes unreadable for the alert read: {}", job.id, tenant.id, describe(e)); null }
+            }
             val rosterResult = roster.run(tenant, job, recording, today)
             // DormancyStage.run persists sampledDates/fetchedDates itself, inside
             // ScanResultRepository.saveScanResults's own transaction, alongside the verdicts
@@ -568,6 +574,21 @@ class ScanOrchestrator(
                 }
             }
 
+            // Google's alerts (alert center spec 2026-11-21 §7): the same isolation; a failure is the whole read unknown, never "no
+            // alerts". Only with the gate on: off, the stage is not entered and the scan is exactly what it was (ruling 900).
+            val alerts = alertCenter
+            if (alerts != null && alertScopes != null) {
+                if (!stillInFlight("alert center")) return
+                try {
+                    alerts.run(tenant, job, recording, alertScopes)
+                } catch (e: JobNoLongerInFlightException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.warn("alert center for scan {} tenant {} could not be read: {}", job.id, tenant.id, describe(e))
+                    runCatching { alerts.recordUnavailable(tenant, job, AlertCenterStage.STAGE_ERROR) }
+                }
+            }
+
             // Google's Drive log (drive sharing spec 2026-11-21 §7.1, ruling 675): last, because it is the longest read and nothing
             // waits on it; the same isolation, and a failure is the whole read unknown, never "nothing shared". Only with the gate
             // on: off, the stage is not entered, no heartbeat is spent and the scan is exactly what it was (ruling 676).
@@ -610,8 +631,11 @@ class ScanOrchestrator(
             // Never fails or changes a finished scan: the listener swallows its own errors.
             runCatching { billingListener.scanFinished(tenant.id) }
             // Batch 1 review 1, ruling 538: a read scope granted while this scan ran was not on its token; one more scan reads it.
-            if (securityScopes != null && runCatching { securityReads.grantedSince(tenant, securityScopes) }.getOrDefault(false)) {
-                log.info("scan {} tenant {}: a security-read grant arrived during the scan; asking for one more", job.id, tenant.id)
+            val securityGrantSince = securityScopes != null && runCatching { securityReads.grantedSince(tenant, securityScopes) }.getOrDefault(false)
+            // Alert center spec §7, ruling 919: likewise for `apps.alerts`.
+            val alertGrantSince = alertScopes != null && runCatching { alertCenter?.grantedSince(tenant, alertScopes) == true }.getOrDefault(false)
+            if (securityGrantSince || alertGrantSince) {
+                log.info("scan {} tenant {}: a read grant arrived during the scan; asking for one more", job.id, tenant.id)
                 runCatching { followUps.startAfterGrant(tenant.id) }
             }
             recordFirstScan(tenant, job, null)

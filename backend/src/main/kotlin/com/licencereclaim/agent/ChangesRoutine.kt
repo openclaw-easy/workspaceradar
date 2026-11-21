@@ -49,6 +49,6 @@ class ChangesRoutine(
          * left again, opens findings and changes nothing there); an admin change in the log is news on its own (ruling 214), and so is one of Google's account warnings (spec 2026-11-20 §4.2), and so is new Drive sharing (spec 2026-11-21 §6.3).
          */
         fun worthSending(facts: BriefingFacts?, findingsMoved: Boolean): Boolean =
-            facts != null && ((findingsMoved && !facts.changes.empty) || !facts.adminLog.empty || !facts.flagged.empty || !facts.drive.empty)
+            facts != null && ((findingsMoved && !facts.changes.empty) || !facts.adminLog.empty || !facts.flagged.empty || !facts.drive.empty || !facts.alerts.empty)
     }
 }

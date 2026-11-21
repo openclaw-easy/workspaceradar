@@ -151,6 +151,12 @@ licencereclaim:
   # no section. Turned on by the owner after the spec §8 live checks.
   token-log:
     enabled: ${TOKEN_LOG_ENABLED:false}
+  # Google's alerts (docs/superpowers/specs/2026-11-21-alert-center-design.md §6). Off by default: no offer, no grant of
+  # apps.alerts, no request to the Alert Center API, no row, no section, briefing part or Home line. The preview list turns it on
+  # for the listed Google customer ids only (comma-separated), for the owner's own domain before Google verifies the scope.
+  alert-center:
+    enabled: ${ALERT_CENTER_ENABLED:false}
+    preview-customer-ids: ${ALERT_CENTER_PREVIEW_CUSTOMER_IDS:}
   # Daily admin-log read between weekly scans (docs/superpowers/specs/2026-11-21-admin-log-poll-design.md). Off by default: no
   # daily request to Google, no "since this scan" rows, no same-day alert offered or sent. Turned on by the owner after the
   # spec §6 live checks.

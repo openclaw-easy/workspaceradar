@@ -17,6 +17,8 @@ import org.springframework.stereotype.Component
  *   customer ids only (comma-separated, trimmed), so the owner's own domain can be filmed before Google verifies the scopes.
  * - **Drive sharing** (`licencereclaim.drive-sharing.enabled`, default off): the Drive log read and everything built on it.
  * - **Token log** (`licencereclaim.token-log.enabled`, default off): the token log read and its Security section.
+ * - **Alert center** (`licencereclaim.alert-center.enabled`, default off, with `licencereclaim.alert-center.preview-customer-ids`):
+ *   Google's alerts under `apps.alerts`, their grant, section, briefing part and Home line.
  * - **Suspensions** (`agent.suspensions-enabled`, default off, ruling 91): unchanged in meaning. The archive action and the
  *   write preview list of the spec are not built (ruling 513, ruling 515).
  */
@@ -27,11 +29,23 @@ class FeatureGates(
     @Value("\${licencereclaim.security-reads.preview-customer-ids:}") securityReadsPreviewCustomerIds: String = "",
     @Value("\${licencereclaim.drive-sharing.enabled:false}") private val driveSharingEnabled: Boolean = false,
     @Value("\${licencereclaim.token-log.enabled:false}") private val tokenLogEnabled: Boolean = false,
+    @Value("\${licencereclaim.alert-center.enabled:false}") private val alertCenterEnabled: Boolean = false,
+    @Value("\${licencereclaim.alert-center.preview-customer-ids:}") alertCenterPreviewCustomerIds: String = "",
 ) {
     /** The Google customer ids the security reads are previewed for while the flag is off. */
     val securityReadsPreview: Set<String> = idSet(securityReadsPreviewCustomerIds)
 
     fun securityReads(t: Tenant): Boolean = securityReadsEnabled || t.googleCustomerId in securityReadsPreview
+
+    /** The Google customer ids the alert center read is previewed for while its flag is off (ruling 900). */
+    val alertCenterPreview: Set<String> = idSet(alertCenterPreviewCustomerIds)
+
+    /**
+     * Alert center spec (2026-11-21) §6, ruling 900: Google's alerts (`apps.alerts`, not yet verified), their grant, the Security
+     * section, the briefing part and Home's line. The security reads' semantics: the flag for everyone, or the preview list for the
+     * owner's own domain. Off: no offer, no grant, no request to Google, no row, no surface.
+     */
+    fun alertCenter(t: Tenant): Boolean = alertCenterEnabled || t.googleCustomerId in alertCenterPreview
 
     /**
      * Drive sharing spec (2026-11-21) §7.2, ruling 676: the `drive` log read, its section, briefing part, Ask chip and finding. No
@@ -66,6 +80,7 @@ class FeatureGates(
     fun grantEnabled(t: Tenant, feature: GrantFeature): Boolean = when (feature) {
         GrantFeature.DIRECTORY_WRITE -> agent.actionsEnabled && suspensions(t)
         GrantFeature.SECURITY_READ -> securityReads(t)
+        GrantFeature.ALERT_CENTER -> alertCenter(t)
     }
 
     companion object {

@@ -70,6 +70,23 @@ class FeatureGatesTest {
     }
 
     @Test
+    fun `the alert center follows its own flag, or its own preview list, and so does its grant (alert center ruling 900)`() {
+        val owner = tenant("C-owner")
+        val other = tenant("C-other")
+        assertThat(FeatureGates(agent(true, false)).alertCenter(owner)).describedAs("ALERT_CENTER_ENABLED unset").isFalse()
+        for (reads in listOf(false, true)) for (flag in listOf(false, true)) for (preview in listOf("", " C-x , C-owner ,")) {
+            val gates = FeatureGates(agent(true, false), reads, if (reads) "C-other" else "", alertCenterEnabled = flag, alertCenterPreviewCustomerIds = preview)
+            val ownerOn = flag || preview.isNotEmpty()
+            assertThat(gates.alertCenter(owner)).describedAs("reads=$reads flag=$flag preview='$preview' owner").isEqualTo(ownerOn)
+            assertThat(gates.alertCenter(other)).describedAs("reads=$reads flag=$flag preview='$preview' other").isEqualTo(flag)
+            assertThat(gates.grantEnabled(owner, GrantFeature.ALERT_CENTER)).isEqualTo(ownerOn)
+            assertThat(gates.grantEnabled(other, GrantFeature.ALERT_CENTER)).isEqualTo(flag)
+            assertThat(gates.securityReads(other)).describedAs("the security reads keep their own list").isEqualTo(reads)
+        }
+        assertThat(FeatureGates(agent(false, false), alertCenterPreviewCustomerIds = " C-a ,, C-b ").alertCenterPreview).containsExactlyInAnyOrder("C-a", "C-b")
+    }
+
+    @Test
     fun `drive sharing follows its own flag, whatever the others say, and needs no grant`() {
         for (reads in listOf(false, true)) for (on in listOf(false, true)) {
             val gates = FeatureGates(agent(true, true), reads, "", driveSharingEnabled = on)

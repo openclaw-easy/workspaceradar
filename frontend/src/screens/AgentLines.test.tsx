@@ -78,7 +78,7 @@ describe("AgentLines", () => {
 
   it("sends a daily-check line holding only Google's warnings to the warnings", () => {
     const daily = "Since the scan on 18 November 2026, Radar's daily check found that Google flagged in its sign-in log: 1 account disabled as hijacked.";
-    renderAt("/home", <AgentLines home={homeDto({ dailyCheckLine: daily })} />);
+    renderAt("/home", <AgentLines home={homeDto({ dailyCheckLine: daily, dailyCheckAnchor: "flagged-by-google" })} />);
     expect(screen.getByRole("link", { name: "See Google's warnings" })).toHaveAttribute("href", "/security#flagged-by-google");
   });
 });

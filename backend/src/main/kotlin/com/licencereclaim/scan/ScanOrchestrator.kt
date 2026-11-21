@@ -32,6 +32,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -251,19 +252,9 @@ class ScanOrchestrator(
      * never show them; and with no heartbeat, which a finished scan would refuse.
      */
     fun pollClientFor(restClient: RestClient, accessToken: () -> String, customerId: String, tenantId: UUID, baseJobId: UUID): GoogleWorkspaceClient =
-        HttpGoogleWorkspaceClient(
-            restClient = restClient,
-            accessToken = accessToken,
-            customerId = customerId,
-            rawRecorder = RawResponseRecorder { api, endpoint, params, body, status ->
-                evidence.record(tenantId, baseJobId, api, POLL_EVIDENCE_PREFIX + endpoint, params, body, status)
-            },
-            // Ruling 883: a short budget. The weekly scan re-reads everything, so a slow Google costs the daily read, not a tenant's turn.
-            maxAttempts = POLL_MAX_ATTEMPTS,
-            maxBackoffMs = POLL_MAX_BACKOFF_MS,
-            maxRetryAfterMs = POLL_MAX_RETRY_AFTER_MS,
-            adminLogBudget = POLL_BUDGET,
-        )
+        pollClient(restClient, accessToken, customerId, RawResponseRecorder { api, endpoint, params, body, status ->
+            evidence.record(tenantId, baseJobId, api, POLL_EVIDENCE_PREFIX + endpoint, params, body, status)
+        })
 
     /** Builds the one [HttpGoogleWorkspaceClient] a real scan uses, with its
      *  [RawResponseRecorder] writing to [evidence] under this exact job -- see the class KDoc
@@ -688,6 +679,26 @@ class ScanOrchestrator(
 
         /** Ruling 861: what the daily admin-log read's evidence endpoints start with, under its base scan. */
         const val POLL_EVIDENCE_PREFIX = "daily check "
+
+        /**
+         * Ruling 883: the daily read's client, with its short budget. The weekly scan re-reads everything, so a slow Google costs the
+         * daily read, not a tenant's turn. [adminBaseUrl] and [now] are parameters so a test pins what this passes.
+         */
+        fun pollClient(
+            restClient: RestClient, accessToken: () -> String, customerId: String, recorder: RawResponseRecorder,
+            adminBaseUrl: String = HttpGoogleWorkspaceClient.DEFAULT_ADMIN_BASE_URL, now: () -> Instant = Instant::now,
+        ): GoogleWorkspaceClient = HttpGoogleWorkspaceClient(
+            restClient = restClient,
+            accessToken = accessToken,
+            customerId = customerId,
+            rawRecorder = recorder,
+            adminBaseUrl = adminBaseUrl,
+            maxAttempts = POLL_MAX_ATTEMPTS,
+            maxBackoffMs = POLL_MAX_BACKOFF_MS,
+            maxRetryAfterMs = POLL_MAX_RETRY_AFTER_MS,
+            now = now,
+            adminLogBudget = POLL_BUDGET,
+        )
 
         /** Ruling 883: the daily read's retries and its whole time for one tenant. */
         const val POLL_MAX_ATTEMPTS = 2

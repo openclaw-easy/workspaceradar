@@ -3,8 +3,9 @@
 -- run changes nothing. Tested as written by RollbackAdminLogPollTest.
 --
 -- Why: the older build reads agent_routine.kind and agent_message.routine_kind with RoutineKind.valueOf, which throws on
--- ADMIN_ALERT (Settings, Home, Activity and the sender's sweep every five minutes). admin_log_poll and admin_log_event.alerted_on
--- stay (expand-only): the older build never reads them, and the events a daily read stored are ordinary events to it.
+-- ADMIN_ALERT (Settings, Home, Activity and the sender's sweep every five minutes). admin_log_poll (today's claim and its stored_*
+-- columns) and admin_log_event.alerted_on and .provisional stay (expand-only): the older build never reads them, and the events a
+-- daily read stored are ordinary events to it (a provisional row keeps what the daily read stored, as before V50's repair).
 -- Turning ADMIN_LOG_POLL_ENABLED off is the first rollback and needs none of this.
 --
 -- 1. The same-day alerts, sent or waiting.

@@ -37,7 +37,8 @@ class AdminLogStage(
         val matcher = if (AdminLogEvents.RENAME_USER in read) AdminLogMatcher(emails, AdminLogMatcher.renamesOf(events)) else null
         // Ruling 456: the domains the tenant's own accounts live in, so a Google warning keeps only an own-domain address.
         val ownDomains = AdminLogRows.ownDomains(emails.values, tenant.primaryDomain)
-        val rows = events.map { AdminLogRows.row(it, matcher, job.id, windowEnd, ownDomains) }
+        // Ruling 899: a scan that matched nobody says so, so it never spends the one repair of a daily read's provisional row.
+        val rows = events.map { AdminLogRows.row(it, matcher, job.id, windowEnd, ownDomains).copy(provisional = matcher == null) }
         // Ruling 244: counted over what this scan's view shows (AdminLogRepository.view), once per event. Ruling 443: of the admin
         // names only, since the leaver checklist reads it and a login warning is never an admin change (ruling 402).
         val unmatched = rows.distinctBy { it.key }.filter { it.name in AdminLogEvents.ADMIN_NAMES }.count {

@@ -89,8 +89,8 @@ class AdminLogPollFixWaveTest : AdminLogPollTestBase() {
         val (t, _) = connectedScan("fix-i2-narrow")
         val now = tomorrowAt(9)
         val renamed = event("RENAME_USER", now.minusSeconds(7200), user = "bs-active-3@fixture.example", renamedTo = "new@fixture.example")
-        val other = event("ASSIGN_ROLE", now.minusSeconds(600), user = "bs-active-4@fixture.example", q = "other")
-        val touched = event("ASSIGN_ROLE", now.minusSeconds(500), user = "bs-active-3@fixture.example", q = "touched")
+        val other = event("ASSIGN_ROLE", now.minusSeconds(600), user = "bs-active-4@fixture.example", actor = "bs-active-1@fixture.example", q = "other")
+        val touched = event("ASSIGN_ROLE", now.minusSeconds(500), user = "bs-active-3@fixture.example", actor = "bs-active-1@fixture.example", q = "touched")
         pollClients.listings[t] = AdminLogListing.allRead(listOf(renamed, other, touched))
         assertThat(runPoll(now)[t]).isEqualTo(PollResult.STORED)
         fun kind(key: String) = jdbc.sql("select target_kind || '|' || provisional from admin_log_event where tenant_id = ? and event_key = ?").params(t, key).query(String::class.java).single()
@@ -222,5 +222,52 @@ class AdminLogPollFixWaveTest : AdminLogPollTestBase() {
         val result = p.runDue(tomorrowAt(9))
         assertThat(result.values.count { it == PollResult.STORED }).isEqualTo(1)
         assertThat(polls.find(b)).isNotNull()
+    }
+
+    // ---- re-review N-1, N-2, N-4 ----
+
+    @Test
+    fun `N-1 and N-2, a destination not on the roster makes the row provisional, a scan that matched nobody leaves it so, a scan that matched repairs it`() {
+        val (t, _) = connectedScan("fix-n1")
+        val now = tomorrowAt(9)
+        val transfer = AdminLogEvent(
+            "$now|n1|CREATE_DATA_TRANSFER_REQUEST|0", "CREATE_DATA_TRANSFER_REQUEST", AdminLogGroup.OFFBOARDING, now.minusSeconds(600),
+            "bs-active-1@fixture.example", "USER", "bs-active-5@fixture.example", "fresh@fixture.example", null, emptyMap(),
+        )
+        pollClients.listings[t] = AdminLogListing.allRead(listOf(transfer))
+        assertThat(runPoll(now)[t]).isEqualTo(PollResult.STORED)
+        fun row() = adminLogs.alertCandidates(t, setOf("CREATE_DATA_TRANSFER_REQUEST"), now.minusSeconds(3600), now).single()
+        assertThat(row().provisional).describedAs("fresh@ joined after the base scan's roster").isTrue()
+        assertThat(row().details).containsEntry("destinationDomain", "fixture.example")
+        assertThat(row().targetKind.name).isEqualTo("SEAT")
+
+        // A scan that matched nobody (its renames unread): the row stays as the poll stored it, still provisional.
+        val unmatched = jobs.create(t, 90).id
+        adminLogs.save(t, unmatched, AdminLogScanRecord(true, null, now.plusSeconds(60), AdminLogEvents.NAMES.toSet() - AdminLogEvents.RENAME_USER, setOf(AdminLogEvents.RENAME_USER), emptySet(), 0),
+            listOf(AdminLogRows.row(transfer, null, unmatched, now.plusSeconds(60), emptySet()).copy(provisional = true)))
+        jobs.markFinished(t, unmatched, ScanStatus.PARTIAL, null)
+        assertThat(row().provisional).isTrue()
+        assertThat(row().targetKind.name).describedAs("not spent on a read that repairs nothing").isEqualTo("SEAT")
+
+        // The account now exists; a scan that matched repairs it.
+        jdbc.sql("insert into seat (id, tenant_id, google_user_id, primary_email, suspended, archived, org_unit_path, creation_time) values (?, ?, 'fresh-1', 'fresh@fixture.example', false, false, '/', now())")
+            .params(UUID.randomUUID(), t).update()
+        val matched = jobs.create(t, 90).id
+        adminLogs.save(t, matched, AdminLogScanRecord(true, null, now.plusSeconds(120), AdminLogEvents.NAMES.toSet(), emptySet(), emptySet(), 0),
+            listOf(AdminLogRows.row(transfer, AdminLogMatcher(seats.emails(t), emptyList()), matched, now.plusSeconds(120), setOf("fixture.example"))))
+        assertThat(row().provisional).isFalse()
+        assertThat(row().details).containsKey("destinationSeatId").doesNotContainKey("destinationDomain")
+        assertThat(jdbc.sql("select count(*) from admin_log_event where tenant_id = ? and provisional").param(t).query(Int::class.java).single()).isZero()
+    }
+
+    @Test
+    fun `N-4, after stop the sweep claims no further tenant`() {
+        val (a, _) = connectedScan("fix-n4-a")
+        val (b, _) = connectedScan("fix-n4-b")
+        val p = pollerAt(tomorrowAt(9))
+        pollClients.during = { p.stop() }
+        val result = p.runDue(tomorrowAt(9))
+        assertThat(result.values.filter { it in AdminLogPoller.CLAIMED }).hasSize(1)
+        assertThat(listOf(a, b).count { polls.find(it) != null }).isEqualTo(1)
     }
 }

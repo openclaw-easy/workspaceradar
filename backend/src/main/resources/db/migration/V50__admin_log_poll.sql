@@ -1,5 +1,6 @@
--- Admin-log poll spec (2026-11-21) §2.3, §4.3, §5. Expand-only: one new table, one nullable column, one widened check. V49 is a
--- parallel branch's; this one is V50 whichever merges first. Disconnect removes everything with the tenant.
+-- Admin-log poll spec (2026-11-21) §2.3, §4.3, §5. Expand-only: one new table, two new admin_log_event columns (provisional, with
+-- a default; alerted_on, nullable) and one widened check. V49 is the token-log branch's, which merges and deploys first (ruling
+-- 894). Disconnect removes everything with the tenant.
 
 -- The daily read of the admin and login logs, one row per tenant (ruling 862). Two parts, written apart (ruling 880): the claim
 -- of today (poll_date, claimed_at, base_scan_job_id, unavailable_reason), taken before any request (ruling 854); and the last

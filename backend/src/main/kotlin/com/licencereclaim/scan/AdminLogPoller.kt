@@ -81,6 +81,7 @@ class AdminLogPoller(
      */
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, THREAD_NAME).apply { isDaemon = true } }
     private val running = AtomicBoolean(false)
+    @Volatile private var stopped = false
 
     @Scheduled(fixedDelayString = "\${licencereclaim.admin-log-poll.sweep-interval-ms:900000}", initialDelayString = "\${licencereclaim.admin-log-poll.sweep-interval-ms:900000}")
     fun sweep() {
@@ -115,6 +116,7 @@ class AdminLogPoller(
 
     @PreDestroy
     fun stop() {
+        stopped = true
         executor.shutdownNow()
     }
 
@@ -127,6 +129,8 @@ class AdminLogPoller(
         val out = linkedMapOf<java.util.UUID, PollResult>()
         val ids = polls.candidates(now.minus(IDLE_PAUSE), now.minus(RoutineScheduler.STALE_AFTER), ScanOrchestrator.AUTH_FAILED)
         for (id in ids) {
+            // Ruling 898: on shutdown (or an interrupt) the sweep claims no further tenant, so no day is claimed and lost.
+            if (stopped || Thread.currentThread().isInterrupted) break
             if (out.count { it.value in CLAIMED } >= props.maxPerSweep) break
             out[id] = try {
                 val tenant = tenants.find(id) ?: continue
@@ -167,8 +171,8 @@ class AdminLogPoller(
     private fun read(tenant: Tenant, base: ScanJob, day: java.time.LocalDate): PollStoreOutcome {
         // Ruling 879: the read's own time, taken after the claim and just before the requests, never the sweep's start: a later
         // tenant is read minutes after the sweep began, maybe after a Rescan of it finished.
-        // Not cut to the second (a scan's read is): a read in the same second as the base scan's still ends after it.
-        val windowEnd = clock.instant()
+        // Cut to the second as a scan's read is (ruling 897): a read in the same second as the base scan's is discarded by store.
+        val windowEnd = clock.instant().truncatedTo(ChronoUnit.SECONDS)
         // Ruling 857: from the base scan's start, so the address guard sees every rename or deletion since its roster.
         val from = (base.startedAt ?: windowEnd).minus(AdminLogNews.LAG).truncatedTo(ChronoUnit.SECONDS)
         val listing = clients.clientFor(tenant, base).getAdminLogEvents(AdminLogGroup.entries.associateWith { from })
@@ -180,7 +184,8 @@ class AdminLogPoller(
         val matcher = if (ADDRESS_CHANGES.all { it in read }) AdminLogMatcher(roster, AdminLogMatcher.renamesOf(events), unsafe) else null
         val ownDomains = AdminLogRows.ownDomains(seats.emails(tenant.id).values, tenant.primaryDomain)
         val rows = events.map { e ->
-            AdminLogRows.row(e, matcher, base.id, windowEnd, ownDomains).copy(provisional = matcher == null || touchesUnsafe(e, unsafe))
+            AdminLogRows.row(e, matcher, base.id, windowEnd, ownDomains)
+                .copy(provisional = matcher == null || touchesUnsafe(e, unsafe) || unmatchedOwn(e, matcher, ownDomains))
         }
         val record = AdminLogScanRecord(true, null, windowEnd, read, listing.unreadNames, listing.notReadableNames, 0)
         val outcome = polls.store(tenant.id, day, base.id, from, record, rows)
@@ -207,6 +212,20 @@ class AdminLogPoller(
         fun unsafeAddresses(events: List<AdminLogEvent>): Set<String> =
             events.filter { it.name in ADDRESS_CHANGES }.flatMap { listOfNotNull(it.userEmail, it.renamedTo) }
                 .map(AdminLogMatcher::normal).filter { it.isNotEmpty() }.toSet()
+
+        /**
+         * Ruling 896: an own-domain address the event names (actor, account, transfer destination) that the roster does not match,
+         * such as an account created after the base scan: its row is provisional, so the next scan's read fills it in.
+         */
+        fun unmatchedOwn(e: AdminLogEvent, m: AdminLogMatcher, ownDomains: Set<String>): Boolean {
+            val spec = AdminLogEvents.spec(e.name) ?: return false
+            val named = listOfNotNull(
+                e.actorEmail.takeIf { e.actorCallerType == null || e.actorCallerType == "USER" },
+                e.userEmail.takeIf { spec.targeted },
+                e.destinationUserEmail,
+            )
+            return named.any { a -> com.licencereclaim.google.AdminLogParameters.domainOf(a) in ownDomains && m.seatOf(a, e.at) == null }
+        }
 
         /** The event names an address the daily read declines to match: its row is provisional (ruling 881). */
         fun touchesUnsafe(e: AdminLogEvent, unsafe: Set<String>): Boolean =

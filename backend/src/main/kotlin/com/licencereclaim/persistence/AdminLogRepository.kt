@@ -104,9 +104,13 @@ class AdminLogRepository(private val jdbc: JdbcClient, private val jdbcTemplate:
             val details = mapper.writeValueAsString(it.details)
             arrayOf<Any?>(
                 tenantId, it.key, it.name, it.group.name, Timestamp.from(it.occurredAt), it.actorKind.name, it.actorSeatId, it.actorDomain,
-                it.targetSeatId, it.targetKind.name, details, details, it.firstScanJobId, Timestamp.from(it.firstSeenAt),
+                it.targetSeatId, it.targetKind.name, details, details, it.firstScanJobId, Timestamp.from(it.firstSeenAt), it.provisional,
             )
         })
+        // A row a scan stores first is never provisional (ruling 881): the flag above only told the conflict clause whether this
+        // scan matched (ruling 899). Same transaction, so no reader sees it set.
+        jdbc.sql("update admin_log_event set provisional = false where tenant_id = ? and first_scan_job_id = ? and provisional")
+            .params(tenantId, jobId).update()
     }
 
     /**
@@ -228,20 +232,21 @@ class AdminLogRepository(private val jdbc: JdbcClient, private val jdbcTemplate:
                        case when octet_length(?::jsonb::text) <= $MAX_DETAILS_BYTES then ?::jsonb else '$OMITTED'::jsonb end, ?, ?, ?)
                on conflict (tenant_id, event_key) do nothing"""
         private const val UPSERT = """insert into admin_log_event (tenant_id, event_key, event_name, event_group, occurred_at, actor_kind, actor_seat_id,
-                                                       actor_domain, target_seat_id, target_kind, details, first_scan_job_id, first_seen_at)
+                                                       actor_domain, target_seat_id, target_kind, details, first_scan_job_id, first_seen_at, provisional)
                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                       case when octet_length(?::jsonb::text) <= $MAX_DETAILS_BYTES then ?::jsonb else '$OMITTED'::jsonb end, ?, ?)
+                       case when octet_length(?::jsonb::text) <= $MAX_DETAILS_BYTES then ?::jsonb else '$OMITTED'::jsonb end, ?, ?, ?)
                on conflict (tenant_id, event_key) do update set
-                 target_seat_id = case when admin_log_event.provisional then excluded.target_seat_id else coalesce(admin_log_event.target_seat_id, excluded.target_seat_id) end,
-                 target_kind = case when admin_log_event.provisional then excluded.target_kind
+                 target_seat_id = case when admin_log_event.provisional and not excluded.provisional then excluded.target_seat_id else coalesce(admin_log_event.target_seat_id, excluded.target_seat_id) end,
+                 target_kind = case when admin_log_event.provisional and not excluded.provisional then excluded.target_kind
                                     when admin_log_event.target_seat_id is null and excluded.target_seat_id is not null then 'SEAT' else admin_log_event.target_kind end,
-                 actor_seat_id = case when admin_log_event.provisional then excluded.actor_seat_id else coalesce(admin_log_event.actor_seat_id, excluded.actor_seat_id) end,
-                 actor_kind = case when admin_log_event.provisional then excluded.actor_kind
+                 actor_seat_id = case when admin_log_event.provisional and not excluded.provisional then excluded.actor_seat_id else coalesce(admin_log_event.actor_seat_id, excluded.actor_seat_id) end,
+                 actor_kind = case when admin_log_event.provisional and not excluded.provisional then excluded.actor_kind
                                    when admin_log_event.actor_seat_id is null and excluded.actor_seat_id is not null then 'SEAT' else admin_log_event.actor_kind end,
-                 actor_domain = case when admin_log_event.provisional then excluded.actor_domain
+                 actor_domain = case when admin_log_event.provisional and not excluded.provisional then excluded.actor_domain
                                      when admin_log_event.actor_seat_id is null and excluded.actor_seat_id is not null then null else admin_log_event.actor_domain end,
-                 -- Ruling 881: what a scan reads of a row the daily read could not match is the row; first_seen_at never moves.
-                 details = case when admin_log_event.provisional then excluded.details else admin_log_event.details end,
-                 provisional = false"""
+                 -- Rulings 881, 899: what a scan that matched reads of a row the daily read could not match is the row, once; a scan
+                 -- that matched nobody leaves it provisional. first_seen_at never moves.
+                 details = case when admin_log_event.provisional and not excluded.provisional then excluded.details else admin_log_event.details end,
+                 provisional = admin_log_event.provisional and excluded.provisional"""
     }
 }

@@ -201,6 +201,7 @@ class AgentController(
         val addOnIds = AddOnRelease.ids(releases, findings.byIds(tenant.id, releases.flatMap { it.findingIds }.toSet()))
         val (addOnsSummed, summed) = releases.filter { it.currency == tenant.currency }.partition { it.id in addOnIds }
         val scanOn = facts?.scanOn ?: job?.startedAt?.atZone(tenant.timeZone)?.toLocalDate()
+        val daily = job?.let { dailyCheckLine(tenant, it) }
         val ctx = ProposalView(tenant.id)
         return ResponseEntity.ok(
             HomeDto(
@@ -243,7 +244,8 @@ class AgentController(
                 flaggedLine = facts?.takeIf { BriefingPart.FLAGGED in it.parts() }?.let { BriefingTemplate.lead(BriefingPart.FLAGGED, it) },
                 // Drive sharing spec §6.4: the Drive lead beside the other parts, counts only, as the email says it.
                 driveLine = facts?.takeIf { BriefingPart.DRIVE_SHARING in it.parts() }?.let { BriefingTemplate.lead(BriefingPart.DRIVE_SHARING, it) },
-                dailyCheckLine = job?.let { dailyCheckLine(tenant, it) },
+                dailyCheckLine = daily?.text,
+                dailyCheckAnchor = daily?.anchor,
                 ask = if (job != null) {
                     AskQuestionDto.chips({ entitlement.isPaid(tenant) }, com.licencereclaim.ask.AskQuestion.hidden(gates.driveSharing(tenant))) { log.warn("home: the paid check for Ask Radar's chips failed, tenant {}: {}", tenant.id, it.javaClass.simpleName) }
                 } else emptyList(),
@@ -264,7 +266,7 @@ class AgentController(
     }
 
     /** Spec 2026-11-21 §4.2: optional as the admin log is (ruling 271); a failure reading it leaves the line out. */
-    private fun dailyCheckLine(tenant: Tenant, job: ScanJob): String? = try {
+    private fun dailyCheckLine(tenant: Tenant, job: ScanJob): com.licencereclaim.adminlog.DailyCheckLine? = try {
         adminLogReader?.sinceScan(tenant.id, job.id)?.let { adminLogReader.dailyCheckLine(tenant, it) }
     } catch (e: Exception) {
         log.warn("home: the daily check line could not be read for tenant {}: {}", tenant.id, e.javaClass.simpleName)

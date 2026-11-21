@@ -52,12 +52,14 @@ class AdminLogPollApiTest : AdminLogPollTestBase() {
             "Google flagged in its sign-in log: 1 account disabled as hijacked.",
             "Part of the log could not be read on the daily check.",
         ).doesNotContain("@")
+        assertThat(home["dailyCheckAnchor"].asText()).isEqualTo("admin-changes")
 
         // A newer scan: the block and the line go; that scan reads everything itself.
         val next = orchestrator.runNow(t, com.licencereclaim.google.FixtureDomain.THRESHOLD_DAYS, com.licencereclaim.google.FixtureDomain.client, com.licencereclaim.google.FixtureDomain.TODAY)
         assertThat(json("/api/v1/scans/${next.id}/admin-log", t).has("sinceScan")).isFalse()
         assertThat(json("/api/v1/scans/$j/admin-log", t).has("sinceScan")).describedAs("an older scan's sections are its own").isFalse()
         assertThat(json("/api/v1/agent/home", t).has("dailyCheckLine")).isFalse()
+        assertThat(json("/api/v1/agent/home", t).has("dailyCheckAnchor")).isFalse()
     }
 
     @Test

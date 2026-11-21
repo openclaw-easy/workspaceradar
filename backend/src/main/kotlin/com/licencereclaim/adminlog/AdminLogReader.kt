@@ -58,12 +58,14 @@ class AdminLogReader(
     }
 
     /** Spec §4.2, ruling 868: Home's line for [since], in the briefing's bits and counting; null when there is nothing to say. */
-    fun dailyCheckLine(tenant: Tenant, since: AdminLogSince): String? {
+    fun dailyCheckLine(tenant: Tenant, since: AdminLogSince): DailyCheckLine? {
         val earlier = listOf(EarlierAdminLogRead(since.scan.id, since.scanEnd, since.record.readEvents))
         val admin = AdminLogNews.briefing(since.record.admin, since.admin, earlier, tenant.timeZone, previousRead = true)
         val flagged = GoogleFlagged.briefing(since.record.login, since.flagged, earlier, tenant.timeZone)
         val scanOn = (since.scan.startedAt ?: since.scanEnd).atZone(tenant.timeZone).toLocalDate()
-        return BriefingTemplate.dailyCheckLead(admin, flagged, scanOn)
+        val text = BriefingTemplate.dailyCheckLead(admin, flagged, scanOn) ?: return null
+        // Ruling 891 as N-6 refined it: where Home's link goes, from the counts, never from the sentence's words.
+        return DailyCheckLine(text, if (BriefingTemplate.adminLogBits(admin).isNotEmpty()) DailyCheckLine.ADMIN_CHANGES else DailyCheckLine.FLAGGED)
     }
 
     fun scan(tenantId: UUID, jobId: UUID): AdminLogScanRecord? = repo.scan(tenantId, jobId)?.admin
@@ -132,6 +134,14 @@ data class AdminLogSince(
     /** A later day's check was claimed and did not finish: these rows are from the one before (ruling 880). */
     val latestCheckFailed: Boolean = false,
 )
+
+/** Home's daily-check line (spec 2026-11-21 §4.2) and the Security section it links to ([ADMIN_CHANGES] or [FLAGGED]). */
+data class DailyCheckLine(val text: String, val anchor: String) {
+    companion object {
+        const val ADMIN_CHANGES = "admin-changes"
+        const val FLAGGED = "flagged-by-google"
+    }
+}
 
 /** A claim this old with nothing stored has not finished: a read takes seconds to a few minutes (ruling 880). */
 val CLAIM_STALE_AFTER: java.time.Duration = java.time.Duration.ofHours(1)

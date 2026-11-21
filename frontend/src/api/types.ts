@@ -1523,6 +1523,8 @@ export interface HomeDto {
   driveLine?: string | null;
   /** Admin-log poll spec (2026-11-21) §4.2: what the daily read found since the scan (counts only); absent when none. */
   dailyCheckLine?: string | null;
+  /** The Security section the daily-check line links to; absent with no line. */
+  dailyCheckAnchor?: "admin-changes" | "flagged-by-google" | null;
   /** Spec 2026-11-20 §3: Ask Radar's chips. Absent reads as none, and the section is not shown. */
   ask?: AskQuestionDto[];
 }

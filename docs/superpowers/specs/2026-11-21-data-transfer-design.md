@@ -1,6 +1,6 @@
 # Transfer a leaver's Drive and calendar, as an approved step (research item #19)
 
-Branch `data-transfer-2026-11`, behind `DATA_TRANSFER_ENABLED` (default off) and `AGENT_ACTIONS_ENABLED`. Rulings 1050 to 1103
+Branch `data-transfer-2026-11`, behind `DATA_TRANSFER_ENABLED` (default off) and `AGENT_ACTIONS_ENABLED`. Rulings 1050 to 1104
 in [`docs/decisions/2026-11-21-data-transfer-rulings.md`](../../decisions/2026-11-21-data-transfer-rulings.md). Extends the
 leaver checklist (#6, [admin-log spec](2026-11-19-admin-log-design.md) §3) and the approved-action path
 ([agent spec](2026-10-28-workspace-agent-design.md) §4, [step 2 rulings](../../decisions/2026-10-31-agent-step2-rulings.md)).
@@ -123,7 +123,8 @@ Status mapping (ruling 1062): `completed` COMPLETED (only when every requested a
 answer and only defers. A 404 is UNRECOGNISED with no code and ends the reads. A final row is never moved back; an UNRECOGNISED row
 whose reads ended no longer blocks its leaver (ruling 1088). **No unfinished transfer blocks for ever (ruling 1100):** 14 days after
 its request (or approval) it stops blocking and holding, and the poll closes it `UNRESOLVED` (final; an approval still open on it
-ends FAILED). A row that cannot be read for want of the permission offers the grant (ruling 1102). A lapsed approval is expired where
+ends FAILED). Only a row whose proposal is approved or executed is closed; one left waiting by a withdrawn, lapsed or skipped
+approval keeps saying "Not sent" (ruling 1104). A row that cannot be read for want of the permission offers the grant (ruling 1102). A lapsed approval is expired where
 it is read, never left to the weekly scan (ruling 1101). A weekly scan is not used: a week is too long to say "requested".
 
 ### 4.5 An unknown request (`settleUnknownTransfers`, ruling 1066)

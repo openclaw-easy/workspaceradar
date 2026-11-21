@@ -52,7 +52,7 @@
 > and approves moving a suspended leaver's Drive files (and, if ticked, future calendar events) to them; **the fourth Google
 > write** (`transfers.insert`), which cannot be undone, under one new sensitive scope `admin.datatransfer`, asked at the first
 > approval, never at connect, not yet verified by Google
-> ([spec](docs/superpowers/specs/2026-11-21-data-transfer-design.md), [rulings 1050–1103](docs/decisions/2026-11-21-data-transfer-rulings.md)).
+> ([spec](docs/superpowers/specs/2026-11-21-data-transfer-design.md), [rulings 1050–1104](docs/decisions/2026-11-21-data-transfer-rulings.md)).
 >
 > **2026-11-10:** the Marketplace listing is approved and live (https://workspace.google.com/marketplace/app/workspaceradar/914438602226); the reviewer account is deleted and Demo User's licence released. The site links the listing (sameAs, `llms.txt`, a landing-page link).
 >

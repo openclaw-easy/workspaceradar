@@ -154,17 +154,17 @@ class DataTransferRepository(private val jdbc: JdbcClient) {
      * [com.licencereclaim.agent.ActionExecutor.closeStaleTransfers] closes as UNRESOLVED.
      */
     fun stale(tenantId: UUID, cutoff: Instant): List<DataTransferRecord> =
-        jdbc.sql("$SELECT d where tenant_id = ? and status not in $FINAL_SQL and coalesce(requested_at, created_at) <= ? order by created_at")
+        jdbc.sql("$SELECT d where tenant_id = ? and status not in $FINAL_SQL and coalesce(requested_at, created_at) <= ? and $LIVE_PROPOSAL order by created_at")
             .params(tenantId, Timestamp.from(cutoff)).query { rs, _ -> map(rs) }.list()
 
     /** The tenants [stale] has something for. */
     fun tenantsWithStale(cutoff: Instant): List<UUID> =
-        jdbc.sql("select distinct tenant_id from data_transfer where status not in $FINAL_SQL and coalesce(requested_at, created_at) <= ?")
+        jdbc.sql("select distinct d.tenant_id from data_transfer d where d.status not in $FINAL_SQL and coalesce(d.requested_at, d.created_at) <= ? and $LIVE_PROPOSAL")
             .param(Timestamp.from(cutoff)).query(UUID::class.java).list()
 
     /** Closes one row as UNRESOLVED (ruling 1100); no further read. A final row is never moved. */
     fun markUnresolved(tenantId: UUID, proposalId: UUID, now: Instant): Boolean =
-        jdbc.sql("update data_transfer set status = 'UNRESOLVED', next_check_at = null, finished_at = coalesce(finished_at, ?) where tenant_id = ? and proposal_id = ? and status not in $FINAL_SQL")
+        jdbc.sql("update data_transfer d set status = 'UNRESOLVED', next_check_at = null, finished_at = coalesce(finished_at, ?) where tenant_id = ? and proposal_id = ? and status not in $FINAL_SQL and $LIVE_PROPOSAL")
             .params(Timestamp.from(now), tenantId, proposalId).update() > 0
 
     /** Seats among [seatIds] whose newest transfer was closed UNRESOLVED: a release of one says so (ruling 1100). */
@@ -240,6 +240,11 @@ class DataTransferRepository(private val jdbc: JdbcClient) {
             and coalesce(d.requested_at, d.created_at) > now() - interval '14 days'"""
         /** Ruling 1101 (R-2): the proposal `p` still stands: executed, or approved and not lapsed. */
         const val STANDING = """(p.state = 'EXECUTED' or (p.state = 'APPROVED' and p.expires_at > now()))"""
+        /**
+         * Ruling 1104 (F-1): the row's proposal is APPROVED or EXECUTED. A row left WAITING by a proposal withdrawn, lapsed, skipped or
+         * failed was never sent and reads "Not sent"; it is never closed UNRESOLVED.
+         */
+        const val LIVE_PROPOSAL = """exists (select 1 from agent_proposal p where p.tenant_id = d.tenant_id and p.id = d.proposal_id and p.state in ('APPROVED', 'EXECUTED'))"""
         const val FINAL_SQL = """('COMPLETED', 'FAILED', 'NOT_SENT', 'REFUSED', 'NOT_LISTED', 'UNRESOLVED')"""
         const val SELECT = """select tenant_id, proposal_id, source_seat_id, recipient_seat_id, include_calendar, status, action_id, google_transfer_id,
             google_status, drive_status, calendar_status, requested_at, checked_at, next_check_at, finished_at, created_at from data_transfer"""

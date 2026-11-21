@@ -795,6 +795,8 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
       `IN_PROGRESS`, approve `leaver@`'s release: held `TRANSFER_UNFINISHED`. Age the `IN_PROGRESS` row by 15 days (`created_at`,
       `requested_at`) and run the poll: the row `UNRESOLVED` with no next read, its proposal still `EXECUTED`, the checklist offers a
       transfer again, and within a minute the held release runs (one `DELETE`). `GET /api/v1/agent/transfers?seatId={random uuid}` is 404.
+      F-1 (ruling 1104), walked 2026-11-22: a transfer approved for `small@` and withdrawn, then aged 15 days with the rest, stays
+      `WAITING` in the table (`DECLINED` proposal) after the poll and reads `NOT_SENT`; only the executed one became `UNRESOLVED`.
    9. `/__e2e/status`: `outboundRefused` empty; `/__stub/log`: `unrecognised` empty; no `ERROR` line in the server log.
    10. **The rollback SQL** against the harness database (the container whose `data_transfer` table exists): `docker exec -i <id> psql
       -U test -d test -v ON_ERROR_STOP=1 -1 < infra/lightsail/rollback-data-transfer.sql` answers one `INSERT` per transfer action, proposal and

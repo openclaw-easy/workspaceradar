@@ -520,4 +520,26 @@ class DataTransferActionTest : ActionsTestBase() {
         credentials.save(t, "admin@dt-regrant.test", "refresh-regrant", OAuthScopes.SENSITIVE)
         assertThat(service.views(tenants.find(t)!!, listOf(id))[id]!!.needsGrant).isTrue()
     }
+
+    @Test
+    fun `a row left waiting by a withdrawn, lapsed or skipped approval is never closed unresolved (F-1, ruling 1104)`() {
+        val t = scanned("stale-dead", OAuthScopes.SENSITIVE)
+        val tenant = tenants.find(t)!!
+        val withdrawn = approve(t)
+        assertThat(decisions.decide(tenant, withdrawn, ProposalDecision.DECLINE, null, 0, false, by(t))).isEqualTo(ProposalOutcome.Done)
+        val lapsed = approve(t)
+        lapse(t)
+        executor.expireLapsedTransfers(tenant)
+        val skipped = approve(t)
+        jdbc.sql("update agent_proposal set state = 'SKIPPED_CHANGED' where id = ?").param(skipped).update()
+        ageTransfers(t, 15)
+        assertThat(transfers.tenantsWithStale(Instant.now().minus(DataTransferRules.UNRESOLVED_AFTER))).doesNotContain(t)
+        assertThat(transfers.stale(t, Instant.now().minus(DataTransferRules.UNRESOLVED_AFTER))).isEmpty()
+        assertThat(executor.closeStaleTransfers(tenant)).isZero()
+        for (id in listOf(withdrawn, lapsed, skipped)) {
+            assertThat(transfers.markUnresolved(t, id, Instant.now())).describedAs("never moved, even directly").isFalse()
+            assertThat(transfers.find(t, id)!!.status).isEqualTo(TransferStatus.WAITING)
+            assertThat(service.views(tenant, listOf(id))[id]!!.shown).describedAs("still says Not sent").isEqualTo(TransferStatus.NOT_SENT)
+        }
+    }
 }

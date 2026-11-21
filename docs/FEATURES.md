@@ -195,6 +195,10 @@ price) at more of the Workspace bill.
   for one). Its total *is* `SavingsEngine.realisableAtRenewal`, so no figure appears that is not
   already in the savings envelope. An annual tenant is priced at the annual-commitment rates, so
   on this annual-only plan the estimate matches the plan; the CSV says which list price it used.
+- **Scheduled releases (2026-11-21, branch `scheduled-actions-2026-11`, not merged):** a seat whose release is scheduled says
+  "Release scheduled for {date}", the CSV gains `scheduled_for` (the schedule as it stands at the export), and with an open
+  release realisable at renewal the planner offers "Schedule these releases for {renewal − 7}", which opens the existing
+  Approve-all dialog with that date chosen (feature 20, Scheduled approvals).
 
 ### 4. Security hygiene
 
@@ -458,6 +462,24 @@ Google write has run live yet (no test user on the domain).
   columns and words (`ActionText.title`, pinned to the frontend's by a shared fixture), decimal amounts, HTTP statuses but never
   Google's bodies (they stay under Details), UTF-8 with BOM, CRLF, every field through `csvEscape`. 404 with actions off; not a
   paid feature (ruling 426), as undo is never gated.
+- **Scheduled approvals (2026-11-21, built on `scheduled-actions-2026-11`, not merged, not deployed):** an approval may carry a
+  date ([spec](superpowers/specs/2026-11-21-scheduled-actions-design.md), rulings 600–652, migration V47). Approve offers
+  Now, "The week before renewal" (annual plan, figure realisable at renewal) or a date from tomorrow to the day before renewal
+  (annual) or 90 days (otherwise). The action is due at 06:00 in the tenant's zone and runs through the same executor, fresh
+  reads and evidence row, which records the date. Nothing reaches Google before then.
+  - *Before the date:* each scan judges the row again with the claim's own skip rule. A resolved finding, a seat gone, or a seat
+    that became an admin or active ends it `SKIPPED_CHANGED`, with an evidence row and no Google call. A plan or annual renewal
+    date change holds it `PLAN_CHANGED` until the admin confirms the date.
+  - *On the day:* past a 72-hour window (cut at the renewal) it is held `SCHEDULE_MISSED`, never run late. A lapsed paid plan
+    holds every approval but an undo `NOT_PAID`.
+  - *Changing it:* Change date, Run now (the evidence then carries no date) and Withdraw, under the tenant lock. Limits are 50
+    per date and 200 waiting.
+  - *Where it shows:* Home's Scheduled section, the card's chip and holds, Activity's "Scheduled for …" line, and the action CSV's
+    last column `scheduled_for`. The weekly briefing's `SCHEDULED` part ("Coming up", the held rows, named only with names in
+    email on) comes from the template only. Email approvals stay immediate; the confirm page says "Already approved for
+    {date}". There is no new scope, no new Google write and no new flag (`AGENT_ACTIONS_ENABLED`).
+  - *Not built (ruling 602, the owner's question):* a release on a still-active person's last day.
+  - *Rolling back past V47* needs `infra/lightsail/rollback-past-v47.sql` first (ruling 641).
 
 ### 21. The agent, step 3a — built 2026-11-07, not yet deployed
 

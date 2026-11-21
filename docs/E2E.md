@@ -25,7 +25,7 @@ The detached form logs to `backend/build/e2e/server.log`. Restart it after chang
 | Status, and anything refused on its way out | `GET http://localhost:8080/__e2e/status` |
 | Captured mail and the outbox | `GET http://localhost:8080/__e2e/mail`; one body to open: `/__e2e/mail/{n}.html` |
 | Run the routine sweep and the sender now | `POST http://localhost:8080/__e2e/routines/run` |
-| Move the clock | `POST http://localhost:8080/__e2e/clock?date=2027-01-15[&time=09:00]`; with no date, back to real time |
+| Move the clock | `POST http://localhost:8080/__e2e/clock?date=2027-01-15[&time=09:00]` (the time is UTC); with no date, back to real time |
 | Every request Google would have seen | `GET http://localhost:8089/__stub/log[?contains=used_quota]`; `POST /__stub/log/clear` |
 | The fixture as it stands, with ids | `GET http://localhost:8089/__stub/fixture` |
 | Scenario | `POST http://localhost:8089/__stub/scenario/{next,admin-signed-in,second-super-admin,negative-total-quota,reject-mail-app-keys,accept-mail-app-keys,addon-refused,addon-accepted,admin-log-refused,admin-log-flood,admin-log-unknown-event,hygiene-empty,forwarding-refused,reject-strength-keys,recovery-refused,apps-odd-shape,bands-refused,dns-clean,dns-unknown,policies-refused,policies-disabled,policies-type-400,orgunits-refused,roles-refused,reset}` |
@@ -473,3 +473,86 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      id and the app's name), the Policy API's answers (shapes from Google's reference and the 2026-11-20 live probe: `settings/` prefix,
      camelCase values, `orgUnits/{id}`), whether Google accepts the anchored filter (first preview run, docs/OAUTH-VERIFICATION.md), role
      names and assignment shapes, and the 429's timing.
+
+14. **Scheduled approved actions (spec 2026-11-21 §10.2).** Walk it on a fresh start (`scripts/e2e-server.sh stop`, `start`),
+   signed in at `/__e2e/login?next=/home`; the first scan runs. The words below are the shipped copy (`frontend/src/lib/scheduleCopy.ts`,
+   in the first person; `BriefingTemplate.scheduledLead`; `AgentLinkController`) at the time of writing. If they don't match, read
+   the code, not the doc. The dates are those of the walk on 2026-11-21 (renewal 2026-12-21); use your own.
+   - **How the clock works here.** `POST /__e2e/clock?date=…&time=…` takes **UTC**: 06:00 in Berlin is 05:00 UTC in winter, so
+     `time=05:01` is one minute past due. The executor, the decision service and the routines follow the clock. The scan hook
+     (`Instant.now()`) and Postgres's `now()` stay on real time, so a few days forward keeps the newest scan under 8 days old.
+     In the harness, then, a preflight skip's evidence row and an action's `finishedAt` carry real time. In production the two
+     are the same. The action sweep runs every 60 seconds, so wait for a state rather than a fixed time.
+   - From curl, the calls the dialog makes: `POST /api/v1/agent/proposals/{id}/decision` with
+     `{"decision":"APPROVE","scheduledFor":"2026-12-14"}`; `PUT /api/v1/agent/proposals/{id}/schedule` with `{"scheduledFor":"…"}`
+     or `{"scheduledFor":null}` (Run now; `{}` is a 400 `SCHEDULED_FOR_REQUIRED`, ruling 632); `GET /api/v1/agent/schedule-options`.
+     Writes need `-H 'Origin: http://localhost:8080'`.
+   1. **Schedule for the week before renewal.** In Settings set the plan to Annual with a renewal date 30 days out. `schedule-options`
+      gives `earliest` tomorrow, `latest` the day before renewal, `latestReason` `RENEWAL` and `beforeRenewal` renewal − 7. Below
+      the list, the renewal plan shows "Schedule these releases for {renewal − 7}". Open `dormant1@`'s release on `/p/{id}` and
+      press Approve. The When group offers "Now" (chosen), "The week before renewal (Monday 14 December 2026)" and "On a date".
+      Choosing the renewal option adds "I'll release this licence on Monday 14 December 2026 at 06:00 (Europe/Berlin). Until then
+      nothing changes, and you can change the date or withdraw it. On the day it runs only if the account is still idle, the
+      licence is still assigned, and your plan and renewal date are as they are now." and "The seat is paid until 21 December
+      2026 either way. Lower your licence count for the renewal in the Admin console.". The button reads "Schedule release".
+      - After you schedule it, the card shows "Scheduled · 14 Dec 2026" and "I'll release this on Monday 14 December 2026 at 06:00
+        (Europe/Berlin).", with the figure "…, as priced when you scheduled it", plus Change date, Run now and Withdraw approval.
+      - Home lists the card under "Scheduled" ("You approved these for a later date. Nothing changes until then; …"). The renewal
+        plan's row says "Release scheduled for 14 Dec 2026".
+      - The proposal's `schedule` has `dueAt` 05:00Z and `runBy` 72 hours later. `expiresAt` is `runBy` + 14 days. After one sweep,
+        `/__stub/log` still has `total: 0`.
+   2. **Run at the due time.** Change the date to tomorrow (`decidedAt` stays; `scheduledAt` moves). Move the clock to tomorrow
+      04:59 UTC and wait one sweep: nothing reaches the stub. Move it to 05:01 UTC: within a minute the log shows
+      `POST /token`, `GET /admin/directory/v1/users/…07`, the licence `GET` and the `DELETE` (204). The proposal is `EXECUTED`.
+      - Activity, Actions: "Scheduled for {date}, 06:00 (Europe/Berlin); date set {date}" under "Approved by".
+      - The action CSV's last column `scheduled_for` holds the date.
+      - Undo works as in step 5 (the licence `GET` answers 404, then the `POST` re-assigns), and the undo carries no date.
+   3. **A missed date, then Run now.** Schedule `dormant2@` for tomorrow, move the clock four days on (past `runBy`), and clear
+      the stub log. After one sweep the proposal is held `SCHEDULE_MISSED`, and the card says "This was due on {date} and could
+      not run by {runBy date}, 06:00 (Europe/Berlin). Nothing changed. Pick a new date, run it now, or withdraw it." The stub log
+      stays at `total: 0`. Run now (the card asks first) runs it within seconds: the identity `GET`, the licence `GET` and the
+      `DELETE`. Its evidence row has no `scheduledFor` (ruling 617).
+   4. **A plan change.** Schedule `ghost@` for a date a few weeks out, then switch the plan to Flexible in Settings. The card says
+      "Your plan or renewal date changed after you scheduled this. Nothing will change until you confirm the date again."
+      (`holdReason` `PLAN_CHANGED`). Change date ("Change the date") opens on the row's own date, with the window "From … to …
+      (90 days from today)" and "Until then the licence stays assigned and is billed as now (about {figure} a month)."; the
+      button reads "Confirm date". Confirm it: the hold goes, nothing reaches the stub.
+      - The figure is the one approved under the annual plan ("as priced when you scheduled it"), not the Flexible list price that
+        open proposals now show. This is a known gap, reported with Batch D.
+   5. **A preflight skip.** `POST /__stub/scenario/reject-mail-app-keys`, force a rescan: `dave@` is dormant and his release is
+      proposed. Schedule it a week out. `accept-mail-app-keys`, clear the stub log, force a rescan. The proposal is
+      `SKIPPED_CHANGED`. Activity's Actions has a row for it: `SKIPPED_CHANGED`, reason `FINDING_RESOLVED`, the schedule, and no
+      Google call (no identity read of `…05`, no write in the log). The next weekly says "Since {date}, 1 approved change did not
+      go through; Activity says why." Home's Done recently should show the row as "Not done: …" (not read on this walk).
+   6. **The weekly briefing and the confirm page.**
+      - Set up: in Settings switch on names in email and the weekly briefing. Change one schedule to a date in the coming week.
+        Approve one more release for tomorrow. Then move the clock to the next Monday 06:05 UTC, past that one's `runBy`. Wait for
+        its `SCHEDULE_MISSED`, then `POST /__e2e/routines/run`.
+      - `/__e2e/mail`, the newest weekly: "Coming up: 1 release scheduled this week, on Thursday 3 December. 1 scheduled release
+        is waiting for you: it could not run on its date."
+      - Then the named lines, held first: "small@e2e.example: Google Workspace Business Standard on Friday 27 November (waiting
+        for you)", then "ghost@e2e.example: Google Workspace Business Standard on Thursday 3 December" (ruling 651).
+      - With names off the part gives the counts only (pinned by `BriefingTemplateTest`; not walked).
+      - In the app, schedule `leaver@`, whose approve link that email carries. Then open the link (`/agent/a?t=…`, from the
+        mail's text): "Already approved for 2 December 2026. Change the date in the app." with "Open the app" and no form.
+      - The batch link lists her under "Already decided" with "Approved on {day}; scheduled for 2 December 2026."
+   7. **Withdraw.** "Withdraw approval" on a scheduled row (the app sends `{"decision":"DECLINE","reason":"Approval withdrawn"}`,
+      ruling 76): `DECLINED`, `schedule` null on the DTO (ruling 639), and nothing reaches the stub. A later `PUT …/schedule` is a 409 `ALREADY_DECIDED`.
+   8. **The rollback SQL against the harness database** (spec, "Rolling back past this release"). With one row scheduled and
+      one held `SCHEDULE_MISSED`, find the container (`docker ps`, image `postgres:16-alpine`) and run the older build's
+      pending query: `select … from agent_proposal where state = 'APPROVED' and expires_at > now() and (hold_reason is null or
+      hold_reason <> 'UNKNOWN_OUTCOME')`. It lists both rows, which an older build would run within a minute.
+      - Run `docker exec -i <id> psql -U test -d test -v ON_ERROR_STOP=1 -1 < infra/lightsail/rollback-past-v47.sql`. It
+        answers `UPDATE 2`, `UPDATE 0`; a second run answers `UPDATE 0` twice.
+      - The same query then lists nothing. Both rows are `PROPOSED` with no decision, no schedule and 14 days to live. No
+        `hold_reason` is outside the older enum. Executed, declined and skipped rows keep their columns, and so do the evidence
+        rows (an older build never reads them).
+      - The spec's queued-weekly query (with `sent_at is null` dropped) finds the weekly of step 6, and no other message.
+      - The app here keeps running, which a real rollback does not (step 1 there stops it). That is harmless here because no
+        row was due.
+      - Not simulated: starting an older build on this database. The harness always starts on an empty one.
+   9. **Put the clock back** (`POST /__e2e/clock` with no date). `/__stub/log`: `unrecognised` empty. `/__e2e/status`:
+      `outboundRefused` empty. The server log has no `ERROR` line.
+   - **What stays stubbed:** `NOT_PAID` (the harness domain is complimentary) and the 50-per-date and 200-waiting caps (the
+     fixture has 15 seats). Both are unit tests (`ActionExecutorScheduleTest`, `ProposalDecisionServiceTest`). The 06:00 run on
+     Google itself is the live check of spec §10.3.

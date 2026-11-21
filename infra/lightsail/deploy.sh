@@ -123,6 +123,7 @@ if [[ -n "$PREVIOUS" && "$PREVIOUS" != "$IMAGE" ]]; then
   # Ruling 660: a build older than V47 (scheduled approved actions) runs every waiting schedule within a minute. The script
   # cannot tell the two images' migrations apart, so it says so every time; the steps are in the README.
   echo "If $PREVIOUS is older than V47 (scheduled actions), stop the app and run infra/lightsail/rollback-past-v47.sql now (infra/lightsail/README.md, \"Rolling back past V47\")." >&2
+  echo "If $PREVIOUS is older than V48 (Drive sharing) and Drive sharing was ever on, also run infra/lightsail/rollback-drive-sharing.sql." >&2
   if ! start "$PREVIOUS"; then
     echo "The rollback failed: docker compose up failed for $PREVIOUS." >&2
   elif healthy; then

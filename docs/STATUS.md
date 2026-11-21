@@ -10,7 +10,7 @@ This file is the **current state**. What happened each day, and why, is in
 
 ## 0. Where it stands
 
-**2026-11-21: scheduled approved actions (should-have item 14) built on branch `scheduled-actions-2026-11`, not merged, not
+**2026-11-21: scheduled approved actions (should-have item 14) built on branch `scheduled-actions-2026-11`, merged to master 2026-11-21 (deploy follows), not
 deployed** (spec `docs/superpowers/specs/2026-11-21-scheduled-actions-design.md`, plan `docs/superpowers/plans/2026-11-21-scheduled-actions.md`,
 rulings 600 to 652 in `docs/decisions/2026-11-21-scheduled-actions-rulings.md`, feature register §20 "Scheduled approvals" and §3).
 An approval may carry a date. It runs at 06:00 in the tenant's zone through the same executor, fresh reads and evidence row. It is
@@ -31,7 +31,7 @@ ships later); `llms.txt` has the sentence.
   build releases every waiting scheduled approval within a minute. See the spec's "Rolling back past this release" (ruling 641),
   which also covers a weekly queued but not yet sent (ruling 652).
 
-**2026-11-21: files shared outside the domain (should-have #16) built on branch `drive-sharing-2026-11`, not merged, not
+**2026-11-21: files shared outside the domain (should-have #16) built on branch `drive-sharing-2026-11`, merged to master 2026-11-21 (deployed off), not
 deployed, off** (`DRIVE_SHARING_ENABLED`, default false, passed through `docker-compose.yml` and the ECS template; spec
 `docs/superpowers/specs/2026-11-21-drive-sharing-design.md`, rulings 650 to 739 in `docs/decisions/2026-11-21-drive-sharing-rulings.md`,
 FEATURES §24). Google's `drive` audit log under the held, verified `admin.reports.audit.readonly`: **no new scope, no Drive scope,

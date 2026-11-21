@@ -40,6 +40,12 @@ class DriveClassifierTest {
                 row(v, kind(DriveKind.NARROWED_LINK), "new_value" to "public_in_the_domain", "target_domain" to "all"),
                 row(v, kind(DriveKind.NARROWED_LINK), "new_value" to "people_within_domain_with_link", "target_domain" to "alias.test"),
                 row(v, kind(DriveKind.NARROWED_LINK), "new_value" to "public_in_the_domain"),
+                // The event's resulting `visibility` says the file is still open to anyone: not restricted again.
+                row(v, null, "new_value" to "private", "visibility" to "people_with_link"),
+                row(v, null, "new_value" to "private", "visibility" to "Public_On_The_Web"),
+                row(v, null, "new_value" to "public_in_the_domain", "target_domain" to "all", "visibility" to "public_on_the_web"),
+                row(v, kind(DriveKind.NARROWED_LINK), "new_value" to "private", "visibility" to "private"),
+                row(v, kind(DriveKind.NARROWED_LINK), "new_value" to "people_within_domain_with_link", "visibility" to "people_within_domain_with_link"),
                 row(v, null, "new_value" to "shared_externally"),
                 row(v, null),
             )

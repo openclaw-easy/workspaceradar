@@ -30,6 +30,7 @@ object DriveClassifier {
     private const val PRIVATE = "private"
     private const val NONE = "none"
     private const val ALL = "all"
+    private val STILL_OPEN = setOf(PUBLIC_ON_THE_WEB, PEOPLE_WITH_LINK)
     private val IN_DOMAIN = setOf("public_in_the_domain", "people_within_domain_with_link")
     private val MEMBER_ADDED = setOf("add_to_shared_drive", "change_roles", "re_share")
     private val DOMAIN = Regex("""[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)+""")
@@ -44,8 +45,9 @@ object DriveClassifier {
                 newValue == PUBLIC_ON_THE_WEB -> Classified(DriveKind.PUBLIC, null, null)
                 newValue == PEOPLE_WITH_LINK -> Classified(DriveKind.LINK, null, null)
                 newValue in IN_DOMAIN && outside(domain(p("target_domain"))) -> Classified(DriveKind.OUTSIDE, domain(p("target_domain")), null)
-                // Ruling 659: an in-domain value with an own, `all`, missing or unreadable domain is internal.
-                newValue == PRIVATE || newValue in IN_DOMAIN -> Classified(DriveKind.NARROWED_LINK, null, null)
+                // Ruling 659: an in-domain value with an own, `all`, missing or unreadable domain is internal. Ruling 748: not
+                // restricted again when the event's resulting `visibility` says the file is still open to anyone.
+                (newValue == PRIVATE || newValue in IN_DOMAIN) && p("visibility") !in STILL_OPEN -> Classified(DriveKind.NARROWED_LINK, null, null)
                 else -> null
             }
             DriveLogEvents.isAccessScope(e.name) -> {

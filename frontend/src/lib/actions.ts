@@ -15,12 +15,14 @@ import type {
   ProposalDto,
   ProposalKind,
   ProposalState,
+  ScheduleDto,
 } from "../api/types";
 import { fetchJson, type FetchResult } from "../api/client";
 import { formatLongDate } from "../format/date";
 import { SECURITY_GRANT_PARTIAL, SECURITY_GRANT_PARTIAL_FROM_SETTINGS } from "./securityCopy";
 import { formatMoney } from "../format/money";
 import { DECIDED_TEXT, proposalStateText, SIGN_IN_AGAIN_TEXT } from "./agent";
+import { NOT_PAID_TEXT, PLAN_CHANGED_TEXT, SCHEDULE_MISSED_TEXT, scheduledHoldText, scheduledText } from "./scheduleCopy";
 
 /** What an approval came to: the proposal's state, its hold, and the newest action's outcome. */
 export type ApproveResult = {
@@ -28,6 +30,8 @@ export type ApproveResult = {
   holdReason: HoldReason | null;
   outcome: ActionDto["outcome"] | null;
   reason: string | null;
+  /** Scheduled actions spec §5.2: the date it waits for, while it is an approval with one; absent or null otherwise. */
+  schedule?: ScheduleDto | null;
 };
 
 const HOLD: Record<HoldReason, string> = {
@@ -35,6 +39,9 @@ const HOLD: Record<HoldReason, string> = {
   RATE_LIMITED: "Waiting: I make at most 50 changes a day in one domain, so this one waits its turn.",
   SCAN_STALE: "Waiting for a fresh scan: the last one is more than 8 days old. Run a scan and I'll carry on.",
   UNKNOWN_OUTCOME: "Google didn't confirm. I'm not retrying; the next scan will tell whether it happened.",
+  NOT_PAID: NOT_PAID_TEXT,
+  PLAN_CHANGED: PLAN_CHANGED_TEXT,
+  SCHEDULE_MISSED: SCHEDULE_MISSED_TEXT,
 };
 
 /** Why an approved proposal is waiting, in plain words. */
@@ -190,7 +197,9 @@ function doneText(kind: ProposalKind): string {
 
 /** What the admin reads under a card once they approved: the outcome in a sentence. */
 export function approveResultText(r: ApproveResult, kind: ProposalKind): string {
-  if (r.holdReason !== null) return holdText(r.holdReason);
+  // A scheduled approval's hold is worded with its own dates (spec §5.2); waiting for its date is not "still working on it".
+  if (r.holdReason !== null) return (r.schedule && scheduledHoldText(r.holdReason, r.schedule)) || holdText(r.holdReason);
+  if (r.state === "APPROVED" && r.schedule && r.outcome === null) return scheduledText(kind, r.schedule);
   switch (r.outcome) {
     case "DONE": {
       const settled = doneDetail(r.reason);
@@ -232,7 +241,26 @@ export const STILL_RUNNING: ApproveResult = { state: "APPROVED", holdReason: nul
 
 /** How a proposal ended (or that it is held), from its state, its hold and its newest action. */
 export function proposalResult(p: ProposalDto): ApproveResult {
-  return { state: p.state, holdReason: p.holdReason, outcome: p.latestAction?.outcome ?? null, reason: p.latestAction?.reason ?? null };
+  const result: ApproveResult = { state: p.state, holdReason: p.holdReason, outcome: p.latestAction?.outcome ?? null, reason: p.latestAction?.reason ?? null };
+  // Only an approval still waiting for its date carries it: not a row that ran, nor one whose call has started on the day.
+  return waitsForDate(p) ? { ...result, schedule: p.schedule } : result;
+}
+
+/** An outcome that means the call to Google has started: the row is under way, not waiting for a date. */
+const STARTED: ReadonlyArray<ActionDto["outcome"] | null | undefined> = ["RUNNING", "UNKNOWN_OUTCOME"];
+
+/**
+ * An approval that waits for its date (spec §3.1): approved with a schedule, and nothing started on the day yet. A row whose call
+ * is running, or whose outcome Google did not confirm, is under way: it shows no date and offers neither Change date nor Run now.
+ * The one predicate for the card, Home's split, `settled`, `isScheduled` and Activity (Batch C review item 1).
+ */
+export function waitsForDate(p: Pick<ProposalDto, "state" | "holdReason" | "schedule" | "latestAction">): boolean {
+  return p.state === "APPROVED" && p.schedule != null && p.holdReason !== "UNKNOWN_OUTCOME" && !STARTED.includes(p.latestAction?.outcome);
+}
+
+/** An approval that waits for its date: nothing ran, so the card goes and the row is listed under Scheduled instead. */
+export function isScheduled(r: ApproveResult | undefined): boolean {
+  return r !== undefined && r.state === "APPROVED" && r.schedule != null && r.holdReason !== "UNKNOWN_OUTCOME" && !STARTED.includes(r.outcome);
 }
 
 /**
@@ -367,6 +395,8 @@ export const WITHDRAWN: ApproveResult = { state: "DECLINED", holdReason: null, o
 
 /** An approval that is still pending keeps its card, which says why and carries what can be done about it. */
 export function keepsCard(decision: ProposalDecision, result: ApproveResult | undefined): boolean {
+  // A scheduled approval is not "under way": the list it belongs to now is Scheduled, read again from the server.
+  if (isScheduled(result)) return false;
   return decision === "APPROVE" && result !== undefined && (result.holdReason !== null || result.state === "APPROVED");
 }
 
@@ -388,9 +418,9 @@ export function approveSeverity(r: ApproveResult): "success" | "warning" | "erro
   return "info";
 }
 
-/** An approved proposal has nothing more to wait for here: it ran, or it is held. */
-export function settled(p: Pick<ProposalDto, "state" | "holdReason">): boolean {
-  return p.state !== "APPROVED" || p.holdReason !== null;
+/** An approved proposal has nothing more to wait for here: it ran, it is held, or it waits for its date (nothing runs before it). */
+export function settled(p: Pick<ProposalDto, "state" | "holdReason" | "schedule" | "latestAction">): boolean {
+  return p.state !== "APPROVED" || p.holdReason !== null || waitsForDate(p);
 }
 
 function perMonth(p: ProposalDto): string | null {

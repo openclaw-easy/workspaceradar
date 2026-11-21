@@ -1,5 +1,6 @@
 package com.licencereclaim.api
 
+import com.licencereclaim.agent.ProposalKind
 import com.licencereclaim.api.dto.AtRiskGroupDto
 import com.licencereclaim.api.dto.AtRiskSeatDto
 import com.licencereclaim.api.dto.MoneyDto
@@ -10,6 +11,7 @@ import com.licencereclaim.billing.PaidFeature
 import com.licencereclaim.config.BusinessCalendar
 import com.licencereclaim.insight.AtRiskProjector
 import com.licencereclaim.insight.InsightPricing
+import com.licencereclaim.persistence.ProposalRepository
 import com.licencereclaim.persistence.ScanJob
 import com.licencereclaim.persistence.ScanJobRepository
 import com.licencereclaim.persistence.ScanResultRepository
@@ -28,6 +30,7 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RestController
 import java.nio.charset.StandardCharsets
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -47,6 +50,7 @@ class RenewalPlanController(
     private val planner: RenewalPlanner,
     private val calendar: BusinessCalendar,
     private val pricing: InsightPricing,
+    private val proposals: ProposalRepository,
 ) {
 
     @GetMapping("/api/v1/scans/{id}/renewal-plan")
@@ -90,6 +94,7 @@ class RenewalPlanController(
                     s.confidence.name,
                     s.daysInactive?.toString().orEmpty(),
                     s.suspended.toString(),
+                    s.scheduledFor?.toString().orEmpty(),
                 )
                 append(fields.joinToString(",") { csvEscape(it) }).append('\n')
             }
@@ -112,6 +117,7 @@ class RenewalPlanController(
         val today = calendar.today()
         val plan = planner.plan(seatSavings, tenant.planType, tenant.renewalDate, tenant.currency, today)
         val emails = seats.emails(tenant.id)
+        val scheduled = if (plan.state == RenewalPlanState.READY) scheduledReleases(tenant) else emptyMap()
         val atRiskGroup = if (plan.state != RenewalPlanState.READY) null else {
             val projections = verdicts.mapNotNull { v ->
                 AtRiskProjector.project(v.state, v.confidence, v.lastActivityAt, v.thresholdDays, job.usageSnapshotDate, tenant.renewalDate, today)
@@ -163,6 +169,7 @@ class RenewalPlanController(
                     confidence = it.confidence,
                     daysInactive = it.daysInactive,
                     suspended = it.suspended,
+                    scheduledFor = it.skuIds.mapNotNull { sku -> scheduled[it.seatId to sku] }.minOrNull(),
                 )
             },
             listPriceOnAnnualPlan = plan.listPriceOnAnnualPlan,
@@ -170,8 +177,22 @@ class RenewalPlanController(
         )
     }
 
+    /**
+     * Spec §5.5: the date of each waiting scheduled release, by (seat, SKU), the soonest when there are two. Only the tenant's own
+     * rows; a held one still counts, since it is still the admin's date until they change it. This is the state **now**, read at
+     * the request, not as of [job]: a plan opened (or exported) for an older scan still shows today's schedules beside that scan's
+     * seats, and a release run or withdrawn since is no longer listed.
+     */
+    private fun scheduledReleases(tenant: Tenant): Map<Pair<UUID, String>, LocalDate> =
+        proposals.scheduledWaiting(tenant.id)
+            .filter { it.kind == ProposalKind.RELEASE_LICENCE && it.subjectId != null && it.skuId != null && it.schedule != null }
+            .groupBy({ it.subjectId!! to it.skuId!! }, { it.schedule!!.scheduledFor })
+            .mapValues { (_, dates) -> dates.min() }
+
     private companion object {
+        // Scheduled actions spec §5.5: `scheduled_for` last, so a sheet built on the earlier file keeps its columns. It is the
+        // schedule as it stands at the export, not as of the scan the rest of the row comes from.
         const val HEADER = "rank,primary_email,sku_ids,monthly_at_renewal_minor,currency,provenance," +
-            "unpriced_licence_count,confidence,days_inactive,suspended"
+            "unpriced_licence_count,confidence,days_inactive,suspended,scheduled_for"
     }
 }

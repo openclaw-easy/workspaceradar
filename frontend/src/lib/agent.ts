@@ -26,6 +26,7 @@ import type {
 } from "../api/types";
 import { formatMoney } from "../format/money";
 import { PAID_PLAN_NAME } from "./billing";
+import { scheduleRefusalText } from "./scheduleCopy";
 import { LOCALE } from "./locale";
 import type { SeatsFilterValue } from "../screens/Seats";
 
@@ -345,7 +346,8 @@ export function decisionErrorText(reason: string | null | undefined): string {
     case "ALREADY_PROPOSED":
       return "An undo for this already exists. Look for it under Activity.";
     default:
-      return "That didn't save. Try again in a minute.";
+      // Scheduled actions spec §8: a dated approval's or a date change's own refusals.
+      return scheduleRefusalText(reason) ?? "That didn't save. Try again in a minute.";
   }
 }
 

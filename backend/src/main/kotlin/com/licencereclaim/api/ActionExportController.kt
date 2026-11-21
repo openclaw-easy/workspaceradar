@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController
 import java.nio.charset.StandardCharsets
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -40,6 +41,8 @@ data class ActionCsvRow(
     val undoneByActionId: UUID?,
     val actionId: UUID,
     val proposalId: UUID,
+    /** Scheduled actions spec §5.4: the date it was scheduled for, ISO; empty when it was not. */
+    val scheduledFor: LocalDate? = null,
 )
 
 /**
@@ -53,6 +56,8 @@ object ActionCsv {
     val COLUMNS = listOf(
         "started_at", "finished_at", "action", "account", "licence", "monthly_amount", "currency", "outcome", "reason", "approved_by",
         "approved_at", "google_precheck_status", "google_write_status", "undo_of_action_id", "undone_by_action_id", "action_id", "proposal_id",
+        // Scheduled actions spec §5.4: always the last column, so a spreadsheet built on the earlier file keeps its columns.
+        "scheduled_for",
     )
 
     fun render(domain: String, exportedAt: Instant, rows: List<ActionCsvRow>, total: Int): String = buildString {
@@ -73,6 +78,7 @@ object ActionCsv {
         r.monthlyMinor?.let(::decimal).orEmpty(), r.currency?.name.orEmpty(), r.outcome.name, r.reason.orEmpty(), r.approvedBy.orEmpty(),
         r.approvedAt?.let(::time).orEmpty(), r.precheckStatus?.toString().orEmpty(), r.writeStatus?.toString().orEmpty(),
         r.undoOfActionId?.toString().orEmpty(), r.undoneByActionId?.toString().orEmpty(), r.actionId.toString(), r.proposalId.toString(),
+        r.scheduledFor?.toString().orEmpty(),
     )
 
     fun line(fields: List<String>): String = fields.joinToString(",") { csvEscape(it) }
@@ -127,6 +133,7 @@ class ActionExportController(
                 currency = p?.monthlyMinor?.let { p.currency }, outcome = a.outcome, reason = a.reason, approvedBy = a.approvedBy,
                 approvedAt = a.approvedAt, precheckStatus = a.precheckStatus, writeStatus = a.writeStatus,
                 undoOfActionId = a.undoOfActionId, undoneByActionId = undoneBy[a.id], actionId = a.id, proposalId = a.proposalId,
+                scheduledFor = a.scheduledFor,
             )
         }
         val now = clock.instant()

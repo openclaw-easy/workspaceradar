@@ -1,5 +1,6 @@
 package com.licencereclaim.api
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.licencereclaim.adminlog.LeaverChecklistService
 import com.licencereclaim.agent.ActionExecutor
 import com.licencereclaim.agent.ActionOutcome
@@ -30,10 +31,13 @@ import com.licencereclaim.agent.ProposalKey
 import com.licencereclaim.agent.ProposalKind
 import com.licencereclaim.agent.SettingsVisibility
 import com.licencereclaim.agent.ProposalState
+import com.licencereclaim.agent.Realisable
 import com.licencereclaim.agent.RoutineKind
 import com.licencereclaim.agent.RoutineScheduler
 import com.licencereclaim.agent.RoutineStatus
 import com.licencereclaim.agent.RoutineSwitch
+import com.licencereclaim.agent.ScheduleRules
+import com.licencereclaim.agent.OpenProposalFigures
 import com.licencereclaim.agent.SwitchResult
 import com.licencereclaim.agent.WeeklyOnUpgrade
 import com.licencereclaim.api.dto.ActionCallDto
@@ -61,6 +65,9 @@ import com.licencereclaim.api.dto.ProposalDto
 import com.licencereclaim.api.dto.RefusedDto
 import com.licencereclaim.api.dto.RoutineDto
 import com.licencereclaim.api.dto.RoutineUpdateRequestDto
+import com.licencereclaim.api.dto.ScheduleDto
+import com.licencereclaim.api.dto.CurrentFigureDto
+import com.licencereclaim.api.dto.ScheduleOptionsDto
 import com.licencereclaim.api.dto.WatchLineDto
 import com.licencereclaim.api.dto.toDto
 import com.licencereclaim.billing.BillingReasons
@@ -143,6 +150,8 @@ class AgentController(
     private val leaverChecklists: LeaverChecklistService,
     private val clock: Clock = Clock.systemUTC(),
     private val gates: FeatureGates = FeatureGates(props),
+    /** The figure a plan-changed schedule stands at under the plan now (ruling 659). Absent: no `currentFigure` is sent. */
+    private val figures: OpenProposalFigures? = null,
 ) {
     private val log = LoggerFactory.getLogger(AgentController::class.java)
 
@@ -331,7 +340,11 @@ class AgentController(
         if (reason != null && reason.length > MAX_REASON) return badRequest("REASON_TOO_LONG")
         val days = body.snoozeDays ?: DEFAULT_SNOOZE_DAYS
         if (body.decision == ProposalDecision.SNOOZE && days !in 1..MAX_SNOOZE_DAYS) return badRequest("SNOOZE_DAYS_OUT_OF_RANGE")
-        if (body.decision == ProposalDecision.APPROVE) return approvalResponse(tenant, decisions.approve(tenant, id, who(http, tenant)))
+        // Scheduled actions spec §8: the date is read with APPROVE only; any other decision ignores it.
+        if (body.decision == ProposalDecision.APPROVE) {
+            val date = approvalDate(body.scheduledFor) ?: return badRequest(SCHEDULED_FOR_INVALID)
+            return approvalResponse(tenant, decisions.approve(tenant, id, who(http, tenant), scheduledFor = date.date))
+        }
         val r = decisions.decide(tenant, id, body.decision, reason, days, body.never == true, who(http, tenant))
         if (r == ProposalOutcome.Done) log.info("tenant {}: proposal {} {}", tenant.id, id, body.decision)
         return outcome(r)
@@ -348,15 +361,18 @@ class AgentController(
     /**
      * Approves exactly the ids given, each judged on its own (the answer lists what was refused and
      * why). The paid check is the service's, so a free tenant gets one 402 and a paid one the full
-     * list; this handler carries no `@PaidFeature`.
+     * list; this handler carries no `@PaidFeature`. With a date (scheduled actions spec §6) one outside the window is a 400 for
+     * the whole call and nothing is approved; `SCHEDULE_FULL` and `NOT_SCHEDULABLE` are refusals per id.
      */
     @PostMapping("/proposals/approve-all")
     fun approveAll(@RequestBody body: ApproveAllRequestDto, http: HttpServletRequest): ResponseEntity<Any> {
         val tenant = tenant(http) ?: return unauthorized()
         if (body.ids.isEmpty()) return badRequest("IDS_REQUIRED")
         if (body.ids.size > MAX_BULK) return badRequest("TOO_MANY_IDS")
-        val r = decisions.approveAll(tenant, body.ids, who(http, tenant)) ?: return paidFeature()
-        if (r.approved.isNotEmpty()) log.info("tenant {}: {} proposals approved together", tenant.id, r.approved.size)
+        val date = approvalDate(body.scheduledFor) ?: return badRequest(SCHEDULED_FOR_INVALID)
+        val r = decisions.approveAll(tenant, body.ids, who(http, tenant), scheduledFor = date.date) ?: return paidFeature()
+        r.callRefused?.let { return refusal(it) }
+        if (r.approved.isNotEmpty()) log.info("tenant {}: {} proposals approved together{}", tenant.id, r.approved.size, if (date.date != null) ", scheduled" else "")
         val grant = if (r.needsGrant) grantUrl("/home") else null
         return ResponseEntity.ok(ApproveAllResponseDto(r.approved, r.refused.map { RefusedDto(it.first, it.second) }, grant))
     }
@@ -371,7 +387,73 @@ class AgentController(
         }
         ApproveOutcome.PaidFeature -> paidFeature()
         ApproveOutcome.NotFound -> ResponseEntity.notFound().build()
-        is ApproveOutcome.Refused -> conflict(r.reason)
+        is ApproveOutcome.Refused -> refusal(r.reason)
+    }
+
+    /** What an approval's `scheduledFor` asks for: [date] null is now. */
+    private data class ApprovalDate(val date: LocalDate?)
+
+    /**
+     * Ruling 653: on POST approve and approve-all, only an absent key or an explicit JSON null means now; a string must be an ISO
+     * date as it stands (no trimming). Anything else (an empty or blank string, a word, a number, an object) is null here, a 400,
+     * and nothing is approved: an approval asked with something that is not a date is never stored as an immediate one.
+     */
+    private fun approvalDate(field: JsonNode?): ApprovalDate? = when {
+        field == null || field.isNull || field.isMissingNode -> ApprovalDate(null)
+        field.isTextual -> runCatching { LocalDate.parse(field.asText()) }.getOrNull()?.let(::ApprovalDate)
+        else -> null
+    }
+
+    /** Spec §8: a date outside the window is the request's fault (400 `error`); every other refusal is the row's state (409 `reason`). */
+    private fun refusal(reason: String): ResponseEntity<Any> =
+        if (reason == ProposalDecisionService.DATE_OUT_OF_RANGE) badRequest(reason) else conflict(reason)
+
+    /**
+     * Scheduled actions spec §4.1: a new date for a scheduled approval that is only waiting, or `{"scheduledFor": null}` to run it
+     * now. The key must be there (ruling 632): Run now reaches Google at once, so an empty body never means it. Approve's gates are
+     * the service's (actions on, the suspension gate, the connected admin, paid); 204, or 400 / 402 / 404 / 409 as approve answers.
+     * 404 while actions are off. The answer carries no proposal: the app reads it back (ruling 70's reading of an unknown outcome).
+     */
+    @PutMapping("/proposals/{id}/schedule")
+    fun reschedule(@PathVariable id: UUID, @RequestBody body: JsonNode, http: HttpServletRequest): ResponseEntity<Any> {
+        val tenant = tenant(http) ?: return unauthorized()
+        if (!props.actionsEnabled) return ResponseEntity.notFound().build()
+        val field = body.takeIf { it.isObject }?.get("scheduledFor") ?: return badRequest(SCHEDULED_FOR_REQUIRED)
+        val date = when {
+            field.isNull -> null
+            field.isTextual -> runCatching { LocalDate.parse(field.asText()) }.getOrNull() ?: return badRequest(SCHEDULED_FOR_REQUIRED)
+            else -> return badRequest(SCHEDULED_FOR_REQUIRED)
+        }
+        return when (val r = decisions.reschedule(tenant, id, date, who(http, tenant))) {
+            is ApproveOutcome.Approved -> {
+                log.info("tenant {}: proposal {} {}", tenant.id, id, if (date == null) "set to run now" else "rescheduled")
+                ResponseEntity.noContent().build()
+            }
+            ApproveOutcome.PaidFeature -> paidFeature()
+            ApproveOutcome.NotFound -> ResponseEntity.notFound().build()
+            is ApproveOutcome.Refused -> refusal(r.reason)
+        }
+    }
+
+    /**
+     * Spec §1.3, §2, §8: the dates the Approve dialog may offer, in the tenant's zone now. A read, so not paid: the approval that
+     * uses them is (ruling 634). [ScheduleOptionsDto.beforeRenewal] is judged for a figure realisable at renewal; the dialog
+     * offers it only on such a proposal (ruling 633). 404 while actions are off; 409 `RENEWAL_DATE_PASSED` when no date is left.
+     */
+    @GetMapping("/schedule-options")
+    fun scheduleOptions(http: HttpServletRequest): ResponseEntity<Any> {
+        val tenant = tenant(http) ?: return unauthorized()
+        if (!props.actionsEnabled) return ResponseEntity.notFound().build()
+        val today = ScheduleRules.today(tenant, clock.instant())
+        // Ruling 643: an annual renewal date past or tomorrow leaves no date; the dialog offers Now and says to update it in Settings.
+        val w = ScheduleRules.window(tenant, today) ?: return conflict(ProposalDecisionService.RENEWAL_DATE_PASSED)
+        return ResponseEntity.ok(
+            ScheduleOptionsDto(
+                today = today, earliest = w.earliest, latest = w.latest, latestReason = w.latestReason,
+                beforeRenewal = ScheduleRules.beforeRenewal(tenant, today, Realisable.AT_RENEWAL),
+                zone = tenant.timeZone.id, dueTime = ScheduleRules.DUE_TIME.toString(),
+            ),
+        )
     }
 
     private fun paidFeature(): ResponseEntity<Any> =
@@ -598,8 +680,13 @@ class AgentController(
             // Spec §3.1: the release of a suspended seat and the departed-account review carry the leaver's summary.
             val onLeaver = rows.filter { p -> p.subjectId != null && leaverProposal(p, p.findingIds.mapNotNull(byFinding::get)) }
             val leaverSeats = onLeaver.mapNotNull { it.subjectId }.toSet()
-            val leaverSummaries = if (leaverSeats.isEmpty()) emptyMap() else leaverSummaries(leaverSeats)
+            val leavers = if (leaverSeats.isEmpty()) emptyMap() else leavers(leaverSeats)
             val onLeaverIds = onLeaver.map { it.id }.toSet()
+            // Ruling 659: a waiting schedule whose plan changed says what it would cost under the plan now; read once for the page,
+            // and priced from one set of reads for all its rows (ruling 664).
+            val planChanged = rows.filter { p -> p.state == ProposalState.APPROVED && p.schedule != null && p.kind == ProposalKind.RELEASE_LICENCE }
+            val tenantNow = if (planChanged.isEmpty() || figures == null) null else tenants.find(tenantId)
+            val currentFigures = tenantNow?.let { t -> currentFigures(t, planChanged.filter { ScheduleRules.planChanged(it.schedule!!, t) }) }.orEmpty()
             return rows.map { p ->
                 val days = p.findingIds.firstNotNullOfOrNull { byFinding[it]?.details?.get("daysInactive") as? Number }?.toInt()
                 ProposalDto(
@@ -614,15 +701,28 @@ class AgentController(
                     withdrawable = p.state == ProposalState.APPROVED && p.holdReason != HoldReason.UNKNOWN_OUTCOME &&
                         latest[p.id]?.outcome.let { it != ActionOutcome.RUNNING && it != ActionOutcome.UNKNOWN_OUTCOME },
                     addOn = AddOnRelease.of(p, p.findingIds.mapNotNull(byFinding::get)),
-                    leaver = p.subjectId?.takeIf { p.id in onLeaverIds }?.let(leaverSummaries::get)?.toDto(),
+                    leaver = p.subjectId?.takeIf { p.id in onLeaverIds }?.let(leavers::get)?.summary?.toDto(),
                     reviewOf = if (p.kind == ProposalKind.REVIEW) ProposalKey.about(p.key) ?: p.findingIds.firstNotNullOfOrNull { byFinding[it]?.kind } else null,
+                    // Only while it is still an approval: a withdrawn, expired, run or skipped row keeps its columns but is no longer "Scheduled".
+                    schedule = p.schedule?.takeIf { p.state == ProposalState.APPROVED }?.let { ScheduleDto(it.scheduledFor, it.zone.id, it.dueAt, it.runBy, it.scheduledAt) },
+                    // Spec §2: context beside the date field on a suspended leaver's release; nothing is suggested from it (ruling 607).
+                    suspendedOn = p.subjectId?.takeIf { p.id in onLeaverIds && p.kind == ProposalKind.RELEASE_LICENCE }?.let(leavers::get)?.suspendedOn,
+                    currentFigure = currentFigures[p.id],
                 )
             }
         }
 
-        /** A summary is extra: a failure building one leaves the proposal without it, never fails the answer (logged by seat id only). */
-        private fun leaverSummaries(seatIds: Set<UUID>): Map<UUID, com.licencereclaim.adminlog.LeaverSummary> = try {
-            tenants.find(tenantId)?.let { t -> leaverChecklists.summaries(t, jobs.latestFinished(tenantId), seatIds) }.orEmpty()
+        /** Extra, like the leaver's summary: a pricing failure leaves the page's rows without it (logged by ids and type only). */
+        private fun currentFigures(t: Tenant, rows: List<Proposal>): Map<UUID, CurrentFigureDto> = if (rows.isEmpty()) emptyMap() else try {
+            figures?.current(t, rows).orEmpty().mapValues { (_, f) -> CurrentFigureDto(f.monthlyMinor, f.currency, f.provenance, f.realisable) }
+        } catch (e: Exception) {
+            log.warn("tenant {}: the current figures of proposals {} failed: {}", tenantId, rows.map { it.id }.sorted(), e.javaClass.simpleName)
+            emptyMap()
+        }
+
+        /** A summary (and a suspension date) is extra: a failure building one leaves the proposal without it, never fails the answer (logged by seat id only). */
+        private fun leavers(seatIds: Set<UUID>): Map<UUID, com.licencereclaim.adminlog.LeaverEntry> = try {
+            tenants.find(tenantId)?.let { t -> leaverChecklists.entries(t, jobs.latestFinished(tenantId), seatIds) }.orEmpty()
         } catch (e: Exception) {
             log.warn("tenant {}: leaver summary failed for seats {}: {}", tenantId, seatIds.sorted(), e.javaClass.simpleName)
             emptyMap()
@@ -657,6 +757,8 @@ class AgentController(
                     precheck = if (withCalls) a.precheck?.let { ActionCallDto(it.endpoint, it.verb, it.requestJson, it.status, it.responseJson) } else null,
                     write = if (withCalls) a.write?.let { ActionCallDto(it.endpoint, it.verb, it.requestJson, it.status, it.responseJson) } else null,
                     identity = if (withCalls) a.identity?.let { ActionCallDto(it.endpoint, it.verb, it.requestJson, it.status, it.responseJson) } else null,
+                    scheduledFor = a.scheduled?.scheduledFor, scheduledZone = a.scheduled?.zone?.id,
+                    dueAt = a.scheduled?.dueAt, scheduledAt = a.scheduled?.scheduledAt, runNowAt = a.runNowAt,
                 )
             }
         }
@@ -695,6 +797,10 @@ class AgentController(
          */
         val LEAD_ORDER = listOf(BriefingPart.NUMBER, BriefingPart.PROPOSE, BriefingPart.CHANGES, BriefingPart.WATCH, BriefingPart.ADMIN_LOG, BriefingPart.FLAGGED)
         const val ALREADY_SET = "ALREADY_SET"
+        /** `PUT /proposals/{id}/schedule` without `scheduledFor` (a date, or an explicit null for Run now): ruling 632. */
+        const val SCHEDULED_FOR_REQUIRED = "SCHEDULED_FOR_REQUIRED"
+        /** POST approve or approve-all with a `scheduledFor` that is neither absent, null nor an ISO date (ruling 653). */
+        const val SCHEDULED_FOR_INVALID = "SCHEDULED_FOR_INVALID"
         const val MAX_REASON = 200
         /** Most ids one approve-all takes. */
         const val MAX_BULK = 200

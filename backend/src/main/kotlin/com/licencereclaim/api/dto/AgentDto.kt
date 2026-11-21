@@ -1,9 +1,11 @@
 package com.licencereclaim.api.dto
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.licencereclaim.agent.AdminState
 import com.licencereclaim.agent.CreatedVia
 import com.licencereclaim.agent.FindingKind
 import com.licencereclaim.agent.HoldReason
+import com.licencereclaim.agent.LatestReason
 import com.licencereclaim.agent.PreferenceKind
 import com.licencereclaim.agent.ProposalDecision
 import com.licencereclaim.agent.ProposalKind
@@ -142,6 +144,39 @@ data class ProposalDto(
     val leaver: LeaverSummaryDto? = null,
     /** For a REVIEW: the kind of finding it is about (its key, else its first finding), so the card can word its link; null otherwise. */
     val reviewOf: FindingKind? = null,
+    /** Scheduled actions spec §8: the date an approval runs on, as approved; null for an immediate approval or an open proposal. */
+    val schedule: ScheduleDto? = null,
+    /** Spec §2: for a release of a suspended seat, the day the admin log shows it suspended (the latest `SUSPEND_USER`); null when not known. */
+    val suspendedOn: LocalDate? = null,
+    /**
+     * Ruling 659: on a waiting scheduled release whose plan changed since it was scheduled, its figure under the plan declared now
+     * (the dialog that confirms the date says what waiting costs on it); null otherwise. The row's own figure stays the approved one.
+     */
+    val currentFigure: CurrentFigureDto? = null,
+)
+
+/** A release's figure under the plan declared now (ruling 659): the monthly amount, its currency and provenance, and when it lands. */
+data class CurrentFigureDto(val monthlyMinor: Long?, val currency: Currency?, val provenance: PriceProvenance?, val realisable: Realisable)
+
+/**
+ * Scheduled actions spec §8: an approval's date and the zone it was scheduled in (an IANA id), when it is due (06:00 local), the
+ * last moment it may still run, and when the date was set. Fixed once stored: a later time-zone change in Settings does not move it.
+ */
+data class ScheduleDto(val scheduledFor: LocalDate, val zone: String, val dueAt: Instant, val runBy: Instant, val scheduledAt: Instant)
+
+/**
+ * `GET /schedule-options` (spec §1.3, §2, §8): the dates the Approve dialog may offer, both ends included, in the tenant's zone
+ * now. [beforeRenewal] is the renewal date − 7 when the plan and the window allow it; the dialog offers it only for a proposal
+ * realisable at renewal (ruling 633).
+ */
+data class ScheduleOptionsDto(
+    val today: LocalDate,
+    val earliest: LocalDate,
+    val latest: LocalDate,
+    val latestReason: LatestReason,
+    val beforeRenewal: LocalDate?,
+    val zone: String,
+    val dueTime: String,
 )
 
 /** One line of "what changed". [kind] is one of [KINDS]; [estimated]: the figure rests on at least one list-price estimate. */
@@ -233,6 +268,12 @@ data class DecisionRequestDto(
     val snoozeDays: Int? = null,
     /** With DECLINE: for a release or suspension, never propose on this seat again (an `IGNORE_SEAT` preference); for a review, its findings are ignored. */
     val never: Boolean? = null,
+    /**
+     * With APPROVE only (scheduled actions spec §8): the date to run it on, an ISO date string; absent or JSON null runs it now.
+     * Anything else that is not a date is a 400 (ruling 653): read as JSON, since Jackson reads "" as a null [LocalDate].
+     * Ignored with any other decision.
+     */
+    val scheduledFor: JsonNode? = null,
 )
 
 data class FindingStateRequestDto(val state: AdminState, val until: LocalDate? = null, val reason: String? = null)

@@ -363,7 +363,7 @@ function Dashboard({
       />
       {/* Annual-commitment tenants only: the plan for their renewal (docs/FEATURES.md, feature 3). */}
       {jobId !== null && savings?.planType === "ANNUAL_COMMITMENT" && (
-        <RenewalPlan jobId={jobId} onDeclarePlan={onDeclarePlan} />
+        <RenewalPlan jobId={jobId} onDeclarePlan={onDeclarePlan} currency={sessionCurrency} />
       )}
       {status === "ROSTER_READY" && (
         <Stack spacing={1} sx={{ mt: 2.5 }}>

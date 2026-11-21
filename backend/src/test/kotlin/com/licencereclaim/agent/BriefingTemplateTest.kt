@@ -307,4 +307,136 @@ class BriefingTemplateTest {
         val one = f.copy(watch = f.watch.copy(neverUsedNeverSignedIn = 1))
         assertThat(BriefingTemplate.lead(BriefingPart.WATCH, one)).contains("(1 seat was never signed in to)")
     }
+
+    // ---- Scheduled actions spec §5.6: the SCHEDULED part, the template's only ----
+
+    private val dec15 = LocalDate.of(2026, 12, 15)
+    private fun row(sku: String? = "Business Standard", on: LocalDate = dec15, kind: ProposalKind = ProposalKind.RELEASE_LICENCE, held: Boolean = false) =
+        BriefingScheduledRow(java.util.UUID.randomUUID(), sku, on, kind, held)
+    private fun scheduled(s: BriefingScheduled, base: BriefingFacts = BriefingFixtures.priced(PlanType.FLEXIBLE)) = base.copy(scheduled = s)
+    private val emailLinks = BriefingEmail.Links("https://app.test/home", { "https://app.test/p/$it" }, "https://app.test/u", "https://app.test/s")
+
+    @Test
+    fun `the scheduled lead says what comes up this week and what waits for the admin, in the spec's words`() {
+        assertThat(BriefingTemplate.scheduledLead(BriefingScheduled(dueThisWeek = 2, firstDue = dec15)))
+            .isEqualTo("Coming up: 2 releases scheduled this week, the first on Tuesday 15 December.")
+        assertThat(BriefingTemplate.scheduledLead(BriefingScheduled(dueThisWeek = 1, firstDue = dec15)))
+            .isEqualTo("Coming up: 1 release scheduled this week, on Tuesday 15 December.")
+        assertThat(BriefingTemplate.scheduledLead(BriefingScheduled(missed = 1)))
+            .isEqualTo("1 scheduled release is waiting for you: it could not run on its date.")
+        assertThat(BriefingTemplate.scheduledLead(BriefingScheduled(planChanged = 2)))
+            .isEqualTo("2 scheduled releases are waiting for you: your plan or renewal date changed, so their dates need confirming.")
+        assertThat(BriefingTemplate.scheduledLead(BriefingScheduled(notPaid = 1)))
+            .isEqualTo("1 scheduled release is waiting for you: your plan has ended, so it runs only if the plan is renewed in time.")
+        assertThat(BriefingTemplate.scheduledLead(BriefingScheduled(dueThisWeek = 3, firstDue = dec15, missed = 2, notPaid = 1))).isEqualTo(
+            "Coming up: 3 releases scheduled this week, the first on Tuesday 15 December. " +
+                "2 scheduled releases are waiting for you: they could not run on their dates. " +
+                "1 scheduled release is waiting for you: your plan has ended, so it runs only if the plan is renewed in time.",
+        )
+        assertThat(BriefingTemplate.scheduledLead(BriefingScheduled(dueThisWeek = 2, firstDue = dec15, allReleases = false)))
+            .describedAs("a suspension among them").isEqualTo("Coming up: 2 changes scheduled this week, the first on Tuesday 15 December.")
+    }
+
+    @Test
+    fun `the scheduled part sits between DONE and CHANGES, is never the model's, and a week with only it is not all clear`() {
+        val s = BriefingScheduled(dueThisWeek = 1, firstDue = dec15, rows = listOf(row()))
+        val f = scheduled(s, BriefingFixtures.everything(PlanType.FLEXIBLE, renewal).copy(done = BriefingDone(BriefingAmount(1, 1380, 0, false), 0, 0, null, LocalDate.of(2026, 11, 2))))
+        val parts = f.parts()
+        assertThat(parts.indexOf(BriefingPart.SCHEDULED)).isEqualTo(parts.indexOf(BriefingPart.DONE) + 1)
+        assertThat(parts.indexOf(BriefingPart.CHANGES)).isEqualTo(parts.indexOf(BriefingPart.SCHEDULED) + 1)
+        assertThat(BriefingTemplate.MODEL_PARTS).doesNotContain(BriefingPart.SCHEDULED)
+        assertThat(f.stable().scheduled).isEqualTo(BriefingScheduled.NONE)
+        assertThat(f.stable().parts()).doesNotContain(BriefingPart.SCHEDULED)
+        // The model's words for another part never replace it.
+        val model = BriefingText("Model headline", mapOf(BriefingPart.SCHEDULED to "model words", BriefingPart.NUMBER to "model number"))
+        assertThat(BriefingTemplate.complete(f, model).leads[BriefingPart.SCHEDULED]).isEqualTo(BriefingTemplate.scheduledLead(s))
+
+        val only = scheduled(BriefingScheduled(missed = 1), BriefingFixtures.empty())
+        assertThat(only.parts()).containsExactly(BriefingPart.SCHEDULED)
+        assertThat(BriefingTemplate.write(only).headline).isEqualTo("Scheduled releases on ${only.primaryDomain}").isNotEqualTo(BriefingTemplate.CLEAN_HEADLINE)
+    }
+
+    /**
+     * Batch B review: the fixtures carry no schedule, so comparing a fixture with itself proved nothing. These literals are the
+     * pre-scheduling template's words (its diff in this branch only adds lines), so a schedule-free briefing is pinned as it was.
+     */
+    @Test
+    fun `every briefing without a schedule reads as it did before scheduling, pinned to its rendered words`() {
+        for ((name, f) in cases()) {
+            assertThat(f.scheduled).describedAs(name).isEqualTo(BriefingScheduled.NONE)
+            assertThat(f.parts()).describedAs(name).doesNotContain(BriefingPart.SCHEDULED)
+            val text = BriefingEmail.render(f, BriefingTemplate.write(f), emptyMap(), emailLinks, "Radar", "a@example.test").text
+            assertThat(text).describedAs(name).doesNotContain("Coming up").doesNotContain("waiting for you:").doesNotContain("(waiting for you)").doesNotContain("Scheduled releases")
+        }
+        val propose = BriefingFixtures.proposeOnly()
+        assertThat(BriefingEmail.render(propose, BriefingTemplate.write(propose), emptyMap(), emailLinks, "Radar", "a@example.test").text).isEqualTo(
+            """
+            1 thing to decide
+
+            From the scan of 21 October 2026.
+
+            1 proposal is waiting for your decision. Nothing happens until you approve one in the app.
+
+            1. Release a Business Standard licence on a seat with no activity for 94 days (13.80 EUR a month, at renewal if you renew for fewer licences)
+              Review in the app: https://app.test/p/00000000-0000-0000-0000-000000000042
+
+            Open the app: https://app.test/home
+
+            — Radar
+
+            You're getting this because the weekly briefing is on for example.test.
+            I change nothing without your approval, and I log every change.
+            Settings: https://app.test/s
+            Stop these emails: https://app.test/u
+            """.trimIndent() + "\n",
+        )
+        val everything = BriefingTemplate.write(BriefingFixtures.everything(PlanType.FLEXIBLE, renewal))
+        assertThat(everything.headline).isEqualTo("916.90 EUR a month on 60 seats nobody has used in 90 days")
+        assertThat(everything.leads).containsExactlyEntriesOf(
+            linkedMapOf(
+                BriefingPart.NUMBER to "You're paying 916.90 EUR a month for 60 seats with no activity in 90 days, 1 of them you've asked me to ignore. " +
+                    "2 of them hold a licence we could not price. On the Flexible plan that saving starts the cycle after the licences are released.",
+                BriefingPart.CHANGES to "Since the scan on 14 October 2026: 2 seats became inactive, 1 seat returned to activity, 1 licence released, 1 new user, " +
+                    "1 user gone, 1 new admin role, 2 accounts started forwarding mail outside the domain.",
+                BriefingPart.PROPOSE to "2 proposals are waiting for your decision. Nothing happens until you approve one in the app.",
+                BriefingPart.WATCH to "Worth watching: 4 seats likely unused by renewal, 1 licence never used, 3 accounts without 2-step verification, " +
+                    "2 admin roles. Renewal in 40 days.",
+            ),
+        )
+    }
+
+    @Test
+    fun `with names on each row is named, five at most then how many more, and with names off only the counts`() {
+        val rows = List(7) { row(on = dec15.plusDays(it.toLong())) }
+        val s = BriefingScheduled(dueThisWeek = 7, firstDue = dec15, rows = rows)
+        val f = scheduled(s, BriefingFixtures.empty())
+        val labels = rows.mapIndexed { i, r -> r.id to "person$i@example.test" }.toMap()
+        val named = BriefingEmail.render(f, BriefingTemplate.write(f), labels, emailLinks, "Radar", "a@example.test").text
+        assertThat(named).contains("Coming up: 7 releases scheduled this week, the first on Tuesday 15 December.")
+            .contains("person0@example.test: Business Standard on Tuesday 15 December")
+            .contains("person4@example.test: Business Standard on Saturday 19 December")
+            .doesNotContain("person5@example.test").contains("and 2 more")
+        val unnamed = BriefingEmail.render(f, BriefingTemplate.write(f), emptyMap(), emailLinks, "Radar", "a@example.test").text
+        assertThat(unnamed).contains("Coming up: 7 releases scheduled this week").doesNotContain("@example.test:").doesNotContain("and 2 more")
+        val noSku = scheduled(BriefingScheduled(missed = 1, rows = listOf(row(sku = null))), BriefingFixtures.empty())
+        assertThat(BriefingEmail.render(noSku, BriefingTemplate.write(noSku), mapOf(noSku.scheduled.rows.single().id to "x@example.test"), emailLinks, "Radar", "a@example.test").text)
+            .contains("x@example.test: a licence on Tuesday 15 December")
+        assertThat(named.lines().filter { it.contains(": Business Standard on ") }).describedAs("never a figure in this part").hasSize(5).noneMatch { it.contains("EUR") }
+    }
+
+    @Test
+    fun `a named suspension says suspension, not a licence, and a held row says it waits for the admin`() {
+        val suspension = row(sku = null, kind = ProposalKind.SUSPEND_USER, on = dec15.plusDays(1))
+        val missed = row(held = true)
+        val due = row(on = dec15.plusDays(2))
+        val s = BriefingScheduled(dueThisWeek = 2, firstDue = dec15.plusDays(1), missed = 1, allReleases = false, rows = listOf(missed, suspension, due))
+        val f = scheduled(s, BriefingFixtures.empty())
+        val labels = mapOf(missed.id to "m@example.test", suspension.id to "s@example.test", due.id to "d@example.test")
+        val text = BriefingEmail.render(f, BriefingTemplate.write(f), labels, emailLinks, "Radar", "a@example.test").text
+        assertThat(text).contains("m@example.test: Business Standard on Tuesday 15 December (waiting for you)")
+            .contains("s@example.test: suspension on Wednesday 16 December")
+            .contains("d@example.test: Business Standard on Thursday 17 December")
+            .doesNotContain("s@example.test: a licence")
+        assertThat(text.lines().filter { it.contains("(waiting for you)") }).describedAs("only the held row").hasSize(1)
+    }
 }

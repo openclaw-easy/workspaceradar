@@ -47,7 +47,23 @@ import { fetchJson } from "../api/client";
 import type { AgentSettingsDto, MessageDto, PlanType, ProposalDecision, ProposalDto, ProposalState, ScanStatus, SessionDto } from "../api/types";
 import { formatShortDateTime } from "../format/date";
 import { useBilling } from "../hooks/useBilling";
-import { type ApproveResult, approvedResult, approveResultLink, approveResultText, grantUrlFor, keepsCard, type Said, saidOf, WITHDRAW_TOO_LATE, type WithdrawOutcome, withdrawApproval, WITHDRAWN } from "../lib/actions";
+import {
+  type ApproveResult,
+  approvedResult,
+  approveResultLink,
+  approveResultText,
+  grantUrlFor,
+  isScheduled,
+  keepsCard,
+  waitsForDate,
+  type Said,
+  saidOf,
+  WITHDRAW_TOO_LATE,
+  type WithdrawOutcome,
+  withdrawApproval,
+  WITHDRAWN,
+} from "../lib/actions";
+import { CHANGE_ON_HOME, scheduledChip } from "../lib/scheduleCopy";
 import { messageStatus, proposalOutcomeText, proposalTitle, routineLabel } from "../lib/agent";
 import { isLocked } from "../lib/billing";
 import ActionsTab from "./ActionsTab";
@@ -413,7 +429,8 @@ function Proposals({ planType, renewalDate, pollMs }: { planType: PlanType; rene
       return;
     }
     release(p.id);
-    setAnswered((ids) => [...ids, p.id]);
+    // Approved for a later date: it is listed among the decided ones, with its date, once the tab is read again.
+    if (!isScheduled(result)) setAnswered((ids) => [...ids, p.id]);
     const line = saidOf(p, decision, result);
     setSaid((all) => [...all.filter((x) => x.id !== p.id), line]);
   };
@@ -494,6 +511,7 @@ function Proposals({ planType, renewalDate, pollMs }: { planType: PlanType; rene
                         <PendingNote
                           proposal={p}
                           canSuspend={load.canSuspend}
+                          actionsEnabled={load.actionsEnabled}
                           onChanged={(line) => {
                             if (line) setSaid((all) => [...all.filter((x) => x.id !== line.id), line]);
                             if (line?.severity === "success") setAnswered((ids) => [...ids, p.id]);
@@ -517,7 +535,17 @@ function Proposals({ planType, renewalDate, pollMs }: { planType: PlanType; rene
 }
 
 /** An approval still pending, in the decided table: why it waits, what fixes that, and the way to stop it. */
-function PendingNote({ proposal: p, canSuspend, onChanged }: { proposal: ProposalDto; canSuspend: boolean; onChanged: (line: Said | null) => void }) {
+function PendingNote({
+  proposal: p,
+  canSuspend,
+  actionsEnabled,
+  onChanged,
+}: {
+  proposal: ProposalDto;
+  canSuspend: boolean;
+  actionsEnabled: boolean;
+  onChanged: (line: Said | null) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Extract<WithdrawOutcome, { kind: "failed" }> | null>(null);
   const result = approvedResult(p, canSuspend);
@@ -536,11 +564,20 @@ function PendingNote({ proposal: p, canSuspend, onChanged }: { proposal: Proposa
     else onChanged(saidOf(p, "DECLINE", WITHDRAWN));
   }
 
+  // Scheduled actions spec §5.4: an approval with a date carries its chip; the date is changed on its card (Home, by its link),
+  // which offers it only while actions are on (review item 7). One whose call has started is under way: no chip (review item 1).
+  const schedule = waitsForDate(p) ? (p.schedule ?? null) : null;
   return (
     <Box sx={{ mt: 0.25, maxWidth: 320 }}>
+      {schedule && <Chip size="small" color="primary" variant="outlined" label={scheduledChip(schedule.scheduledFor)} sx={{ mt: 0.25, mb: 0.5 }} />}
       <Typography component="span" variant="caption" sx={{ display: "block", color: "text.secondary" }}>
         {approveResultText(result, p.kind)}
       </Typography>
+      {schedule && actionsEnabled && (
+        <Link component={RouterLink} to={`/home?proposal=${encodeURIComponent(p.id)}`} variant="caption" sx={{ display: "inline-block", mt: 0.25 }}>
+          {CHANGE_ON_HOME}
+        </Link>
+      )}
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", mt: 0.5 }}>
         {link && (
           <Button size="small" variant="outlined" href={link.href}>

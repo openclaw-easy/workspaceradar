@@ -33,6 +33,8 @@ object BriefingTemplate {
             // Never "Nothing needs your attention" over security changes, even when every idle seat is ignored.
             !f.adminLog.empty -> adminLogHeadline(f.primaryDomain)
             !f.flagged.empty -> flaggedHeadline(f.primaryDomain)
+            // Scheduled actions spec §5.6: never "Nothing needs your attention" over a schedule waiting for the admin (ruling 650).
+            !f.scheduled.empty -> scheduledHeadline(f)
             else -> quiet
         }
         return BriefingText(headline, parts.associateWith { lead(it, f) })
@@ -69,6 +71,7 @@ object BriefingTemplate {
             val failed = d.notThrough.takeIf { it > 0 }?.let { "${if (it == 1) "1 approved change" else "$it approved changes"} did not go through; Activity says why." }
             "$since " + listOfNotNull(released, undo, undone, failed).joinToString(" ")
         }
+        BriefingPart.SCHEDULED -> scheduledLead(f.scheduled)
         BriefingPart.CHANGES -> {
             val c = f.changes
             val bits = listOfNotNull(
@@ -110,6 +113,40 @@ object BriefingTemplate {
             "Worth watching: " + bits.joinToString(", ") + "." + (renewalNote(f)?.let { " $it" } ?: "")
         }
     }
+
+    /** Ruling 650: the headline when scheduled approvals are the only thing to say. */
+    fun scheduledHeadline(f: BriefingFacts) = "Scheduled ${if (f.scheduled.allReleases) "releases" else "changes"} on ${f.primaryDomain}"
+
+    /** "Tuesday 15 December": the day a scheduled approval is due, as spec §5.6 writes it. */
+    val SCHEDULED_DAY: java.time.format.DateTimeFormatter = java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.UK)
+
+    /**
+     * Scheduled actions spec §5.6, verbatim: "Coming up: {2} releases scheduled this week, the first on {Tuesday 15 December}."
+     * (one: "..., on {date}."), then for each hold the admin must act on, "{1} scheduled release is waiting for you: {the hold in a
+     * few words}." Counts and dates only, never a figure. The template's alone: not in [MODEL_PARTS].
+     */
+    fun scheduledLead(s: BriefingScheduled): String {
+        val noun = if (s.allReleases) "release" else "change"
+        fun things(n: Int) = "$n $noun${if (n == 1) "" else "s"}"
+        fun waiting(n: Int, one: String, many: String) =
+            "${n} scheduled $noun${if (n == 1) " is" else "s are"} waiting for you: ${if (n == 1) one else many}."
+        val coming = s.firstDue?.takeIf { s.dueThisWeek > 0 }?.let { d ->
+            "Coming up: ${things(s.dueThisWeek)} scheduled this week, ${if (s.dueThisWeek == 1) "on" else "the first on"} ${d.format(SCHEDULED_DAY)}."
+        }
+        return listOfNotNull(
+            coming,
+            s.missed.takeIf { it > 0 }?.let { waiting(it, "it could not run on its date", "they could not run on their dates") },
+            s.planChanged.takeIf { it > 0 }?.let {
+                waiting(it, "your plan or renewal date changed, so its date needs confirming", "your plan or renewal date changed, so their dates need confirming")
+            },
+            s.notPaid.takeIf { it > 0 }?.let {
+                waiting(it, "your plan has ended, so it runs only if the plan is renewed in time", "your plan has ended, so they run only if the plan is renewed in time")
+            },
+        ).joinToString(" ")
+    }
+
+    /** Spec §5.6: with names in email on, at most this many rows are named, then "and {N} more". */
+    const val MAX_SCHEDULED_LINES = 5
 
     /** Spec 2026-11-19 (admin log) §2.2, verbatim: the headline when the admin log is the only thing to say. */
     fun adminLogHeadline(domain: String) = "Admin changes on $domain"
@@ -341,6 +378,17 @@ object BriefingEmail {
                     lines += Line("Approve all ${b.count} licence releases$figure", b.url, "Open")
                 }
                 if (links.namesHint) lines += Line("To approve straight from this email, turn on names in email in Settings.", links.settings, "Settings")
+            }
+            // Spec §5.6: one line per row only with names in email on (labels by proposal id, never in the facts); counts only otherwise.
+            // A held row says it waits for the admin; a suspension is named as one (Batch B review).
+            if (part == BriefingPart.SCHEDULED && f.scheduled.rows.any { it.id in labels }) {
+                val rows = f.scheduled.rows
+                rows.take(BriefingTemplate.MAX_SCHEDULED_LINES).forEach { r ->
+                    val what = if (r.kind == ProposalKind.SUSPEND_USER) "suspension" else r.skuName ?: "a licence"
+                    val waits = if (r.held) " (waiting for you)" else ""
+                    lines += Line("${labels[r.id] ?: "an account no longer in the directory"}: $what on ${r.on.format(BriefingTemplate.SCHEDULED_DAY)}$waits")
+                }
+                if (rows.size > BriefingTemplate.MAX_SCHEDULED_LINES) lines += Line("and ${rows.size - BriefingTemplate.MAX_SCHEDULED_LINES} more", links.home, "Open the app")
             }
         }
         // The DONE figure is a sum of the proposals' own figures, so a list price can feed it when the scan's does not.

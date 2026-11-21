@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchJson, startScan } from "./client";
+import { approve, approveAll, fetchJson, reschedule, scheduleOptions, startScan } from "./client";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -222,5 +222,72 @@ describe("startScan", () => {
   it("treats any other 402 on a scan start as a failure", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(402, { reason: "PAID_FEATURE" }));
     expect(await startScan({})).toEqual({ kind: "failed" });
+  });
+});
+
+describe("approvals and dates (scheduled actions spec §8)", () => {
+  beforeEach(() => vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 204 }))));
+  afterEach(() => vi.unstubAllGlobals());
+
+  const sent = () => {
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    return { url: String(url), method: init?.method, body: init?.body === undefined ? undefined : JSON.parse(String(init.body)) };
+  };
+
+  it("approves with exactly the body it always sent when no date is given", async () => {
+    await approve("p 1");
+    expect(sent()).toEqual({ url: "/api/v1/agent/proposals/p%201/decision", method: "POST", body: { decision: "APPROVE" } });
+  });
+
+  it("approves for a date", async () => {
+    await approve("p1", "2026-12-15");
+    expect(sent().body).toEqual({ decision: "APPROVE", scheduledFor: "2026-12-15" });
+  });
+
+  it("approves all with or without one date", async () => {
+    await approveAll(["a", "b"]);
+    expect(sent()).toEqual({ url: "/api/v1/agent/proposals/approve-all", method: "POST", body: { ids: ["a", "b"] } });
+    vi.mocked(fetch).mockClear();
+    await approveAll(["a"], "2027-05-25");
+    expect(sent().body).toEqual({ ids: ["a"], scheduledFor: "2027-05-25" });
+  });
+
+  it("always sends the key on a date change, an explicit null for Run now (ruling 632)", async () => {
+    await reschedule("p1", null);
+    const now = sent();
+    expect(now.method).toBe("PUT");
+    expect(now.url).toBe("/api/v1/agent/proposals/p1/schedule");
+    expect(vi.mocked(fetch).mock.calls[0][1]?.body).toBe('{"scheduledFor":null}');
+    vi.mocked(fetch).mockClear();
+    await reschedule("p1", "2026-12-20");
+    expect(sent().body).toEqual({ scheduledFor: "2026-12-20" });
+  });
+
+  describe("scheduleOptions", () => {
+    const dto = { today: "2026-11-21", earliest: "2026-11-22", latest: "2027-02-19", latestReason: "NINETY_DAYS", beforeRenewal: null, zone: "Europe/Berlin", dueTime: "06:00" };
+
+    it("reads the window", async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, dto));
+      expect(await scheduleOptions()).toEqual({ kind: "ok", options: dto });
+      expect(String(vi.mocked(fetch).mock.calls[0][0])).toBe("/api/v1/agent/schedule-options");
+    });
+
+    it("tells no date left before an annual renewal apart (ruling 643)", async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(409, { reason: "RENEWAL_DATE_PASSED" }));
+      expect(await scheduleOptions()).toEqual({ kind: "renewalPassed" });
+    });
+
+    it("offers no date on anything else: actions off, a failure, offline, or a window it cannot read", async () => {
+      for (const response of [new Response(null, { status: 404 }), new Response(null, { status: 500 }), jsonResponse(409, { reason: "SIGN_IN_AGAIN" })]) {
+        vi.mocked(fetch).mockResolvedValueOnce(response);
+        expect(await scheduleOptions()).toEqual({ kind: "unavailable" });
+      }
+      vi.mocked(fetch).mockRejectedValueOnce(new TypeError("offline"));
+      expect(await scheduleOptions()).toEqual({ kind: "unavailable" });
+      for (const body of [null, {}, { ...dto, earliest: "tomorrow" }, { ...dto, earliest: "2027-03-01" }, { ...dto, beforeRenewal: 7 }, { ...dto, zone: null }, { ...dto, dueTime: null }, { ...dto, latestReason: 3 }]) {
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, body));
+        expect(await scheduleOptions()).toEqual({ kind: "unavailable" });
+      }
+    });
   });
 });

@@ -79,6 +79,11 @@ contains `LR_TOKEN_KEY`.
 **Normally: push a `v*` tag** (e.g. `git tag v0.2.0 && git push origin v0.2.0`), or run
 *Actions → Deploy → Run workflow* on `master`. Running it on an older tag is the rollback.
 
+**Rolling back past V47 (scheduled actions, 2026-11-21):** stop the app and run `rollback-past-v47.sql` first, or the older
+build releases every waiting scheduled approval within a minute. The steps, and why `deploy.sh`'s automatic rollback is only
+safe on that release's first deploy, are in `docs/superpowers/specs/2026-11-21-scheduled-actions-design.md`, "Rolling back past
+this release".
+
 The workflow (`.github/workflows/deploy.yml`):
 1. runs CI;
 2. gets AWS credentials through OIDC (no stored keys);

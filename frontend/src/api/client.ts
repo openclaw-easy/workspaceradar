@@ -39,7 +39,17 @@
  * mid-response) resolves as an error carrying the status that did arrive.
  */
 
-import type { PaymentRequiredDto, ScanCreateRequestDto, ScanCreatedDto } from "./types";
+import type {
+  ApprovalDto,
+  ApproveAllRequestDto,
+  ApproveAllResponseDto,
+  DecisionRequestDto,
+  PaymentRequiredDto,
+  RescheduleRequestDto,
+  ScanCreateRequestDto,
+  ScanCreatedDto,
+  ScheduleOptionsDto,
+} from "./types";
 
 export type FetchResult<T> =
   | { kind: "ok"; value: T }
@@ -184,4 +194,60 @@ export async function startScan(request: ScanCreateRequestDto): Promise<StartSca
   }
   if (result.kind === "error" && result.reason === "SIGN_IN_AGAIN") return { kind: "signInAgain" };
   return { kind: "failed" };
+}
+
+// ---- approvals (agent spec §4.7; scheduled actions spec 2026-11-21 §8) ----
+
+const AGENT = "/api/v1/agent";
+
+function postJson<T>(url: string, body: unknown, method = "POST"): Promise<FetchResult<T>> {
+  return fetchJson<T>(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+
+/**
+ * `POST /proposals/{id}/decision` with APPROVE. Without [scheduledFor] the body is exactly `{"decision":"APPROVE"}`, as it was
+ * before dates existed: Run now is the approval it always was. With one, it is scheduled for that date (spec §1).
+ */
+export function approve(id: string, scheduledFor?: string): Promise<FetchResult<ApprovalDto>> {
+  const body: DecisionRequestDto = scheduledFor === undefined ? { decision: "APPROVE" } : { decision: "APPROVE", scheduledFor };
+  return postJson<ApprovalDto>(`${AGENT}/proposals/${encodeURIComponent(id)}/decision`, body);
+}
+
+/** `POST /proposals/approve-all`: exactly [ids]; with [scheduledFor], one date for all of them (spec §6), else `{"ids":[…]}` as before. */
+export function approveAll(ids: string[], scheduledFor?: string): Promise<FetchResult<ApproveAllResponseDto>> {
+  const body: ApproveAllRequestDto = scheduledFor === undefined ? { ids } : { ids, scheduledFor };
+  return postJson<ApproveAllResponseDto>(`${AGENT}/proposals/approve-all`, body);
+}
+
+/**
+ * `PUT /proposals/{id}/schedule` (spec §4.1): a new date, or `null` to run it now. The key is always sent (ruling 632), so an
+ * explicit null is the only way to ask for Run now. 204 carries no proposal: the caller reads it back.
+ */
+export function reschedule(id: string, scheduledFor: string | null): Promise<FetchResult<void>> {
+  const body: RescheduleRequestDto = { scheduledFor };
+  return postJson<void>(`${AGENT}/proposals/${encodeURIComponent(id)}/schedule`, body, "PUT");
+}
+
+/** What `GET /schedule-options` came to: the dates to offer, no date left before an annual renewal (ruling 643), or nothing to offer. */
+export type ScheduleOptions =
+  | { kind: "ok"; options: ScheduleOptionsDto }
+  | { kind: "renewalPassed" }
+  /** Not readable (actions off: 404; signed out; offline; a body this app cannot read): only Now is offered. */
+  | { kind: "unavailable" };
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isOptions(v: unknown): v is ScheduleOptionsDto {
+  if (typeof v !== "object" || v === null) return false;
+  const o = v as Record<string, unknown>;
+  const date = (x: unknown) => typeof x === "string" && ISO_DATE.test(x);
+  return date(o.today) && date(o.earliest) && date(o.latest) && (o.beforeRenewal === null || date(o.beforeRenewal)) && typeof o.zone === "string" && typeof o.dueTime === "string" && typeof o.latestReason === "string" && String(o.earliest) <= String(o.latest);
+}
+
+/** `GET /schedule-options`, read once per dialog. Anything but a well-formed window offers no date: never a guessed one. */
+export async function scheduleOptions(): Promise<ScheduleOptions> {
+  const result = await fetchJson<ScheduleOptionsDto>(`${AGENT}/schedule-options`);
+  if (result.kind === "ok") return isOptions(result.value) ? { kind: "ok", options: result.value } : { kind: "unavailable" };
+  if (result.kind === "error" && result.status === 409 && result.reason === "RENEWAL_DATE_PASSED") return { kind: "renewalPassed" };
+  return { kind: "unavailable" };
 }

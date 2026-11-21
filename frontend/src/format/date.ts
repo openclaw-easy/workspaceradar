@@ -85,3 +85,55 @@ export function formatRelativeDays(isoInstant: string, now: Date = new Date()): 
   if (days < 730) return relativeFormatter.format(-Math.floor(days / 30), "month");
   return relativeFormatter.format(-Math.floor(days / 365), "year");
 }
+
+// ---- scheduled actions (spec 2026-11-21 §5) ----
+//
+// A scheduled date (`scheduledFor`) is a wire `LocalDate` like `renewalDate`, so it is formatted pinned to UTC as above: the day
+// the server said. A due time, a run-by time or the moment a date was set is an instant, and is shown in the zone the date was
+// set in (`ScheduleDto.zone`), never the browser's: "06:00 (Europe/Berlin)" must mean 06:00 in Berlin on every machine.
+
+const weekdayFormatter = new Intl.DateTimeFormat(LOCALE, { weekday: "long", timeZone: "UTC" });
+
+const mediumDateFormatter = new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/** "Tuesday 15 December 2026": a scheduled date in the dialog and on the card (en-GB's own form has a comma the spec's has not). */
+export function formatWeekdayDate(isoDate: string): string {
+  return `${weekdayFormatter.format(parseIsoDate(isoDate))} ${formatLongDate(isoDate)}`;
+}
+
+/** "15 Dec 2026": a scheduled date in a chip or a table, where the year still matters. */
+export function formatMediumDate(isoDate: string): string {
+  return mediumDateFormatter.format(parseIsoDate(isoDate));
+}
+
+/** A formatter for [zone], or null when this browser does not know the zone (its ICU may lag the server's tz data). */
+function inZone(zone: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat | null {
+  try {
+    return new Intl.DateTimeFormat(LOCALE, { ...options, timeZone: zone });
+  } catch {
+    return null;
+  }
+}
+
+const TIME: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+
+/** The calendar date of [isoInstant] in [zone], as `YYYY-MM-DD`; in UTC when the zone is unknown here. */
+export function isoDateIn(isoInstant: string, zone: string): string {
+  const f = inZone(zone, { year: "numeric", month: "2-digit", day: "2-digit" }) ?? new Intl.DateTimeFormat(LOCALE, { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "UTC" });
+  const parts = Object.fromEntries(f.formatToParts(new Date(isoInstant)).map((p) => [p.type, p.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+/**
+ * "06:00 (Europe/Berlin)": the time of [isoInstant] in [zone], labelled with the zone. A zone this browser does not know is
+ * shown in UTC and labelled so, never in the viewer's own zone.
+ */
+export function formatTimeIn(isoInstant: string, zone: string): string {
+  const f = inZone(zone, TIME);
+  return f ? `${f.format(new Date(isoInstant))} (${zone})` : `${new Intl.DateTimeFormat(LOCALE, { ...TIME, timeZone: "UTC" }).format(new Date(isoInstant))} (UTC)`;
+}
+
+/** "18 December 2026, 06:00 (Europe/Berlin)": a moment in [zone], with its date. */
+export function formatDateTimeIn(isoInstant: string, zone: string): string {
+  return `${formatLongDate(isoDateIn(isoInstant, zone))}, ${formatTimeIn(isoInstant, zone)}`;
+}

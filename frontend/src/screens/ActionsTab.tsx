@@ -35,6 +35,7 @@ import { fetchJson } from "../api/client";
 import type { ActionCallDto, ActionDto } from "../api/types";
 import { formatShortDateTime } from "../format/date";
 import { actionOutcomeText, actionTitle } from "../lib/actions";
+import { actionScheduleLine } from "../lib/scheduleCopy";
 import { ACTIONS_CSV_URL, DOWNLOAD_CSV, DOWNLOAD_CSV_LABEL } from "../lib/hygieneCopy";
 import { visuallyHidden } from "../styles/visuallyHidden";
 import { useUndoing } from "../hooks/useUndoing";
@@ -155,6 +156,7 @@ export default function ActionsTab({ pollMs }: ActionsTabProps) {
           <TableBody>
             {undo.withKept(load.items).map((a) => {
               const outcome = actionOutcomeText(a);
+              const scheduled = actionScheduleLine(a);
               return (
                 <TableRow key={a.id}>
                   <TableCell>
@@ -163,6 +165,12 @@ export default function ActionsTab({ pollMs }: ActionsTabProps) {
                     <Typography component="span" variant="caption" sx={{ display: { xs: "block", md: "none" }, color: "text.secondary", overflowWrap: "anywhere" }}>
                       {a.primaryEmail ?? "Not recorded"}
                     </Typography>
+                    {/* Beside "Approved by", which a phone does not show: here instead (spec §5.4). */}
+                    {scheduled && (
+                      <Typography component="span" variant="caption" sx={{ display: { xs: "block", md: "none" }, color: "text.secondary" }}>
+                        {scheduled}
+                      </Typography>
+                    )}
                   </TableCell>
                   <TableCell sx={{ color: "text.secondary", overflowWrap: "anywhere", display: { xs: "none", md: "table-cell" } }}>
                     {a.primaryEmail ?? "Not recorded"}
@@ -175,7 +183,14 @@ export default function ActionsTab({ pollMs }: ActionsTabProps) {
                       </Typography>
                     )}
                   </TableCell>
-                  <TableCell sx={{ overflowWrap: "anywhere", display: { xs: "none", md: "table-cell" } }}>{a.approvedBy ?? "Not recorded"}</TableCell>
+                  <TableCell sx={{ overflowWrap: "anywhere", display: { xs: "none", md: "table-cell" } }}>
+                    {a.approvedBy ?? "Not recorded"}
+                    {scheduled && (
+                      <Typography component="span" variant="caption" sx={{ display: "block", color: "text.secondary", mt: 0.25 }}>
+                        {scheduled}
+                      </Typography>
+                    )}
+                  </TableCell>
                   <TableCell sx={{ color: "text.secondary", whiteSpace: "nowrap", display: { xs: "none", sm: "table-cell" } }}>
                     {formatShortDateTime(a.finishedAt ?? a.startedAt)}
                   </TableCell>
@@ -299,6 +314,11 @@ function DetailsDialog({ action, onClose }: { action: ActionDto; onClose: () => 
           Approved by {action.approvedBy ?? "an admin (not recorded)"}
           {action.approvedAt ? ` on ${formatShortDateTime(action.approvedAt)}` : ""}.
         </Typography>
+        {actionScheduleLine(action) && (
+          <Typography component="p" variant="body2" sx={{ mb: 0.5 }}>
+            {actionScheduleLine(action)}.
+          </Typography>
+        )}
         <Typography component="p" variant="body2" sx={{ mb: 2 }}>
           <Link component={RouterLink} to="/activity?tab=proposals" onClick={onClose}>
             See the proposal and why it was made

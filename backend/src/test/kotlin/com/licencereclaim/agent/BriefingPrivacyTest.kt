@@ -84,4 +84,25 @@ class BriefingPrivacyTest {
         )
         assertThat(BriefingTemplate.flaggedLead(facts.flagged)).doesNotContain("@")
     }
+
+    @Test
+    fun `the scheduled part is counts, dates, SKU names and proposal ids, never an address or a seat id`() {
+        val now = Instant.parse("2026-12-14T06:00:00Z")
+        val seat = UUID.randomUUID()
+        val zone = ZoneId.of("Europe/Berlin")
+        val s = Schedule(LocalDate.of(2026, 12, 15), zone, Instant.parse("2026-12-15T05:00:00Z"), Instant.parse("2026-12-18T05:00:00Z"), PlanType.FLEXIBLE, null, now)
+        val p = Proposal(
+            id = UUID.randomUUID(), tenantId = UUID.randomUUID(), kind = ProposalKind.RELEASE_LICENCE, subjectType = SubjectType.SEAT, subjectId = seat, skuId = "std",
+            key = "pk", findingIds = emptyList(), monthlyMinor = 1380, currency = Currency.EUR, provenance = PriceProvenance.LIST_PRICE_ESTIMATE,
+            realisable = Realisable.NOW, explanation = "jane.doe@example.test is idle", reviewUrl = null, state = ProposalState.APPROVED,
+            createdVia = CreatedVia.RULES, createdAt = now, expiresAt = now.plusSeconds(86400 * 30), decidedAt = now, decidedBy = "jane.admin@example.test",
+            decidedVia = DecisionChannel.APP, declineReason = null, snoozedUntil = null, doneDeclaredAt = null, schedule = s,
+        )
+        val scheduled = BriefingFactsBuilder.scheduled(listOf(p), now, mapOf("std" to "Business Standard"))
+        val json = ObjectMapper().findAndRegisterModules().writeValueAsString(scheduled)
+        assertThat(json).doesNotContain("jane").doesNotContain(seat.toString()).doesNotContain("@")
+        assertThat(json).contains("\"id\":\"${p.id}\"").contains("Business Standard")
+        assertThat(json.replace(Regex("\"id\":\"[0-9a-f-]{36}\""), "")).doesNotContainPattern(uuid.pattern)
+        assertThat(BriefingTemplate.scheduledLead(scheduled)).doesNotContain("@")
+    }
 }

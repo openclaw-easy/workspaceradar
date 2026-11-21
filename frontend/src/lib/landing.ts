@@ -81,7 +81,7 @@ export const FAQ: ReadonlyArray<{ q: string; a: string }> = [
   },
   {
     q: "Does WorkspaceRadar remove licences?",
-    a: "Only when you approve that specific release. The agent proposes; you approve one proposal or a listed set; each release is made after a fresh check that the licence is still assigned, and is logged with Google's request and response. You can undo a release for 14 days. Approving is part of WorkspaceRadar Paid. Where approvals are not switched on, releasing a licence stays something you do in the Admin console.",
+    a: "Only when you approve that specific release. The agent proposes; you approve one proposal or a listed set; each release is made after a fresh check that the licence is still assigned, and is logged with Google's request and response. You can also approve a release for a later date, such as the week before your renewal: nothing changes until then, and on the day it runs only if the seat still looks as approved. You can undo a release for 14 days. Approving is part of WorkspaceRadar Paid. Where approvals are not switched on, releasing a licence stays something you do in the Admin console.",
   },
   {
     q: "How does it know a seat is idle?",

@@ -2,6 +2,7 @@ package com.licencereclaim.persistence
 
 import com.licencereclaim.agent.ActionOutcome
 import com.licencereclaim.agent.ActionRecord
+import com.licencereclaim.agent.ActionSchedule
 import com.licencereclaim.agent.Proposal
 import com.licencereclaim.agent.ProposalKind
 import com.licencereclaim.agent.RecordedCall
@@ -10,6 +11,8 @@ import org.springframework.stereotype.Repository
 import java.sql.ResultSet
 import java.sql.Timestamp
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 
 /** One claim the reap marked UNKNOWN_OUTCOME; [held] is whether its proposal was still APPROVED and is now held. */
@@ -36,6 +39,8 @@ data class ActionExportRow(
     val finishedAt: Instant?,
     val precheckStatus: Int?,
     val writeStatus: Int?,
+    /** The date the approval was scheduled for (V47), kept on the evidence row; null for an immediate one. */
+    val scheduledFor: LocalDate? = null,
 )
 
 @Repository
@@ -45,15 +50,22 @@ class ActionRepository(private val jdbc: JdbcClient) {
      * The claim: a RUNNING row. Null when the proposal already has one (the partial unique index), so a second runner stops.
      * `on conflict do nothing`, not a caught duplicate-key error: the claim runs inside the tenant-lock transaction, and a
      * failed insert would abort it, rolling back the checks made before it and failing the commit.
+     * The proposal's schedule, if it has one, is copied onto the row (scheduled actions spec §3.2), so it outlives the proposal;
+     * so is the moment of a Run now (ruling 657).
      */
-    fun claim(tenantId: UUID, p: Proposal, productId: String?, approvedBy: String?, approvedAt: Instant?, now: Instant): UUID? =
-        jdbc.sql(
-            """insert into action_evidence (id, tenant_id, proposal_id, kind, subject_id, sku_id, product_id, outcome, approved_by, approved_at, undo_of_action_id, started_at)
-               values (?, ?, ?, ?, ?, ?, ?, 'RUNNING', ?, ?, ?, ?)
+    fun claim(tenantId: UUID, p: Proposal, productId: String?, approvedBy: String?, approvedAt: Instant?, now: Instant): UUID? {
+        val s = p.schedule
+        return jdbc.sql(
+            """insert into action_evidence (id, tenant_id, proposal_id, kind, subject_id, sku_id, product_id, outcome, approved_by, approved_at, undo_of_action_id, started_at,
+                                            scheduled_for, scheduled_zone, due_at, scheduled_at, run_now_at)
+               values (?, ?, ?, ?, ?, ?, ?, 'RUNNING', ?, ?, ?, ?, ?, ?, ?, ?, ?)
                on conflict (tenant_id, proposal_id) where outcome = 'RUNNING' do nothing
                returning id""",
-        ).params(UUID.randomUUID(), tenantId, p.id, p.kind.name, p.subjectId, p.skuId, productId, approvedBy, approvedAt?.let(Timestamp::from), p.undoOfActionId, Timestamp.from(now))
-            .query { rs, _ -> rs.getObject("id", UUID::class.java) }.optional().orElse(null)
+        ).params(
+            UUID.randomUUID(), tenantId, p.id, p.kind.name, p.subjectId, p.skuId, productId, approvedBy, approvedAt?.let(Timestamp::from), p.undoOfActionId, Timestamp.from(now),
+            s?.scheduledFor, s?.zone?.id, s?.dueAt?.let(Timestamp::from), s?.scheduledAt?.let(Timestamp::from), p.runNowAt?.let(Timestamp::from),
+        ).query { rs, _ -> rs.getObject("id", UUID::class.java) }.optional().orElse(null)
+    }
 
     /** The time on the clock `scan_job.started_at` is written by. */
     fun databaseNow(): Instant = jdbc.sql("select clock_timestamp()").query(Timestamp::class.java).single().toInstant()
@@ -90,7 +102,7 @@ class ActionRepository(private val jdbc: JdbcClient) {
     fun export(tenantId: UUID, limit: Int): List<ActionExportRow> =
         jdbc.sql(
             """select id, proposal_id, kind, subject_id, sku_id, outcome, reason, approved_by, approved_at, undo_of_action_id,
-                      started_at, finished_at, precheck_status, write_status
+                      started_at, finished_at, precheck_status, write_status, scheduled_for
                from action_evidence where tenant_id = ? order by started_at desc, id limit ?""",
         ).params(tenantId, limit).query { rs, _ ->
             fun status(col: String) = rs.getInt(col).let { if (rs.wasNull()) null else it }
@@ -109,6 +121,7 @@ class ActionRepository(private val jdbc: JdbcClient) {
                 finishedAt = rs.getTimestamp("finished_at")?.toInstant(),
                 precheckStatus = status("precheck_status"),
                 writeStatus = status("write_status"),
+                scheduledFor = rs.getObject("scheduled_for", LocalDate::class.java),
             )
         }.list()
 
@@ -250,6 +263,10 @@ class ActionRepository(private val jdbc: JdbcClient) {
         finishedAt = rs.getTimestamp("finished_at")?.toInstant(),
         identity = call(rs, "identity"),
         undoClosedAt = rs.getTimestamp("undo_closed_at")?.toInstant(),
+        scheduled = rs.getDate("scheduled_for")?.let { date ->
+            ActionSchedule(date.toLocalDate(), ZoneId.of(rs.getString("scheduled_zone")), rs.getTimestamp("due_at").toInstant(), rs.getTimestamp("scheduled_at").toInstant())
+        },
+        runNowAt = rs.getTimestamp("run_now_at")?.toInstant(),
     )
 
     private companion object {
@@ -257,6 +274,7 @@ class ActionRepository(private val jdbc: JdbcClient) {
             precheck_endpoint, precheck_verb, precheck_request, precheck_status, precheck_response,
             write_endpoint, write_verb, write_request, write_status, write_response,
             identity_endpoint, identity_verb, identity_request, identity_status, identity_response,
-            outcome, reason, approved_by, approved_at, undo_of_action_id, started_at, finished_at, undo_closed_at from action_evidence"""
+            outcome, reason, approved_by, approved_at, undo_of_action_id, started_at, finished_at, undo_closed_at,
+            scheduled_for, scheduled_zone, due_at, scheduled_at, run_now_at from action_evidence"""
     }
 }

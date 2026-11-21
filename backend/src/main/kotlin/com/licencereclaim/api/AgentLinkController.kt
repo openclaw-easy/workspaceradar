@@ -44,6 +44,7 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -60,6 +61,9 @@ import java.util.UUID
  *    tenant's), names in email still on, and the proposal being one that message carried.
  *
  * A link whose recipient is no longer the connected admin reads and decides nothing (ruling 7).
+ *
+ * An approval from here is always immediate (scheduled actions spec §5.7, ruling 616): the page offers no date. A proposal
+ * scheduled in the app since the email went says so, "Already approved for {date}", and the batch reports it as not approved.
  *
  * Nothing here logs a seat's or the recipient's address.
  */
@@ -149,7 +153,10 @@ class AgentLinkController(
         val p = linkable(link, id) ?: return invalid()
         val now = clock.instant()
         val seen = Seen.of(this, link.tenant)
-        if (!open(p, now)) return ok(page(closedTitle(p, now), seen.block(p) + closedWords(link.tenant, p, now) + HOME))
+        if (!open(p, now)) {
+            scheduledFor(p)?.let { return alreadyScheduled(seen, p, it) }
+            return ok(page(closedTitle(p, now), seen.block(p) + closedWords(link.tenant, p, now) + HOME))
+        }
         return ok(
             page(
                 "Release this licence?",
@@ -219,7 +226,7 @@ class AgentLinkController(
         val now = clock.instant()
         return when (reason) {
             ProposalDecisionService.SIGN_IN_AGAIN -> replacedAdmin(link.message.recipient)
-            ProposalDecisionService.ALREADY_DECIDED, ProposalDecisionService.EXPIRED ->
+            ProposalDecisionService.ALREADY_DECIDED, ProposalDecisionService.EXPIRED -> scheduledFor(p)?.let { alreadyScheduled(Seen.of(this, link.tenant), p, it) } ?:
                 ok(page(if (reason == ProposalDecisionService.EXPIRED) "This proposal has expired" else "Already decided", Seen.of(this, link.tenant).block(p) + closedWords(link.tenant, p, now) + HOME))
             else -> decideInApp()
         }
@@ -228,8 +235,10 @@ class AgentLinkController(
     /** Runs once over what is still open of the frozen list; reports per seat what was approved, refused and already decided. */
     private fun approveBatch(link: Link): Pair<ResponseEntity<String>, String> {
         val now = clock.instant()
-        val (open, closed) = batch(link, now)
+        val (open, decided) = batch(link, now)
         if (open.isEmpty()) return showBatch(link) to "NOTHING_OPEN"
+        // Spec §5.7: a row scheduled in the app since the email went is reported as not approved, with its date.
+        val (scheduled, closed) = decided.partition { scheduledFor(it) != null }
         val r = decisions.approveAll(link.tenant, open.map { it.id }, link.message.recipient, DecisionChannel.SIGNED_LINK)
             ?: return paid() to "PAID_FEATURE"
         if (r.approved.isEmpty() && r.refused.all { it.second == ProposalDecisionService.SIGN_IN_AGAIN }) {
@@ -245,15 +254,16 @@ class AgentLinkController(
             approved.forEach { body.append("<li>${seen.line(it)}</li>") }
             body.append("</ul>")
         }
-        if (r.refused.isNotEmpty()) {
+        if (r.refused.isNotEmpty() || scheduled.isNotEmpty()) {
             body.append("<h2 style=\"font-size:1.1rem\">Not approved</h2><ul>")
-            r.refused.forEach { (id, reason) -> body.append("<li>${seen.address(byId[id])} — ${esc(reasonWords(reason))}</li>") }
+            r.refused.forEach { (id, reason) -> body.append("<li>${seen.address(byId[id])} — ${esc(refusedWords(link.tenant, id, reason))}</li>") }
+            scheduled.forEach { body.append("<li>${seen.address(it)} — ${esc(scheduledWords(scheduledFor(it)!!))}</li>") }
             body.append("</ul>")
         }
         body.append(alreadyDecided(seen, link.tenant, closed, now)).append(HOME)
         val title = if (approved.isEmpty()) "Nothing approved" else "Approved"
         val response = if (approved.isEmpty()) ok(page(title, body.toString())) else approved(link, null, body.toString())
-        return response to "APPROVED ${approved.size}, REFUSED ${r.refused.size}"
+        return response to "APPROVED ${approved.size}, REFUSED ${r.refused.size + scheduled.size}"
     }
 
     // ---- what the pages show ----
@@ -262,6 +272,22 @@ class AgentLinkController(
     private fun linkable(link: Link, id: UUID): Proposal? = proposals.find(link.tenant.id, id)?.takeIf { it.kind.approvableByLink }
 
     private fun open(p: Proposal, now: Instant) = p.state == ProposalState.PROPOSED && p.expiresAt.isAfter(now)
+
+    /** The date an approval made in the app is scheduled for, while it is still approved and not yet done; null otherwise. */
+    private fun scheduledFor(p: Proposal): LocalDate? = p.schedule?.scheduledFor?.takeIf { p.state == ProposalState.APPROVED }
+
+    /** Spec §5.7, verbatim: the date, and where to change it. No button: the page never offers a date (ruling 616). */
+    private fun alreadyScheduled(seen: Seen, p: Proposal, date: LocalDate) = ok(
+        page("Already approved", seen.block(p) + "<p>${esc("Already approved for ${date.format(SavingsLabels.longDate)}. Change the date in the app.")}</p>$HOME"),
+    )
+
+    private fun scheduledWords(date: LocalDate) = "already scheduled for ${date.format(SavingsLabels.longDate)}"
+
+    /** A row the batch could not approve because it was scheduled in the app meanwhile says so with its date (re-read: it changed under us). */
+    private fun refusedWords(tenant: Tenant, id: UUID, reason: String): String {
+        val date = if (reason == ProposalDecisionService.ALREADY_DECIDED) proposals.find(tenant.id, id)?.let(::scheduledFor) else null
+        return date?.let(::scheduledWords) ?: reasonWords(reason)
+    }
 
     /** The batch's frozen list as it stands: still open, and already decided. Ids no longer stored are dropped. */
     private fun batch(link: Link, now: Instant): Pair<List<Proposal>, List<Proposal>> {
@@ -357,7 +383,7 @@ class AgentLinkController(
         }
         return when (p.state) {
             ProposalState.PROPOSED -> if (p.expiresAt.isAfter(now)) "Waiting for your decision." else "Expired."
-            ProposalState.APPROVED -> "Approved$on; waiting to run."
+            ProposalState.APPROVED -> p.schedule?.let { "Approved$on; scheduled for ${it.scheduledFor.format(SavingsLabels.longDate)}." } ?: "Approved$on; waiting to run."
             ProposalState.EXECUTED -> "Approved$on; $did."
             ProposalState.FAILED -> "Approved$on; it did not go through."
             ProposalState.SKIPPED_CHANGED -> if (p.decidedAt != null) "Approved$on; skipped, because the seat changed since the scan." else "Skipped: the seat changed since the scan."

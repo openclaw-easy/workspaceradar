@@ -1,6 +1,6 @@
 # Project Status — pick-up notes
 
-**Last updated:** 2026-11-20 (the hygiene extras built on branch `hygiene-extras-2026-11`, not merged and not deployed, §0; before that, 2026-11-10: the Marketplace listing approved and live; the site links it, not yet deployed; before that, 2026-11-08: agent step 3a built on branch `agent-step3a`, not merged and not deployed: the weekly briefing on at the first paid subscription, "what I did", the quiet week, approval from the email by a signed confirm page, the domain profile on Home; final review's fix wave done, rulings 135 to 162. Production runs `master`: agent and approved actions on since 2026-10-31, first live Google write 2026-11-03, data-access verification approved 2026-11-05) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
+**Last updated:** 2026-11-21 (scheduled approved actions built on branch `scheduled-actions-2026-11`, not merged and not deployed, §0; before that, 2026-11-20: the hygiene extras built on branch `hygiene-extras-2026-11`, not merged and not deployed, §0; before that, 2026-11-10: the Marketplace listing approved and live; the site links it, not yet deployed; before that, 2026-11-08: agent step 3a built on branch `agent-step3a`, not merged and not deployed: the weekly briefing on at the first paid subscription, "what I did", the quiet week, approval from the email by a signed confirm page, the domain profile on Home; final review's fix wave done, rulings 135 to 162. Production runs `master`: agent and approved actions on since 2026-10-31, first live Google write 2026-11-03, data-access verification approved 2026-11-05) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
 (private, branch `master`)
 
 This file is the **current state**. What happened each day, and why, is in
@@ -9,6 +9,27 @@ This file is the **current state**. What happened each day, and why, is in
 ---
 
 ## 0. Where it stands
+
+**2026-11-21: scheduled approved actions (should-have item 14) built on branch `scheduled-actions-2026-11`, not merged, not
+deployed** (spec `docs/superpowers/specs/2026-11-21-scheduled-actions-design.md`, plan `docs/superpowers/plans/2026-11-21-scheduled-actions.md`,
+rulings 600 to 652 in `docs/decisions/2026-11-21-scheduled-actions-rulings.md`, feature register §20 "Scheduled approvals" and §3).
+An approval may carry a date. It runs at 06:00 in the tenant's zone through the same executor, fresh reads and evidence row. It is
+held for the admin when the date is missed, the plan or annual renewal date changed, or the paid plan lapsed. Each scan before
+the date ends it when the finding resolves. Home has a Scheduled section, the card has Change date / Run now / Withdraw, Activity
+and the action CSV carry the date, the renewal planner offers "Schedule these releases for {renewal − 7}", and the weekly has a
+`SCHEDULED` part. Migration V47 (expand-only; renumber if another branch merges a V47 first). No new scope, no new Google write,
+no new flag (behind `AGENT_ACTIONS_ENABLED`). The data inventory and the support page are dated 2026-11-21 (re-date them if it
+ships later); `llms.txt` has the sentence.
+- **The landing FAQ sentence of spec §9 is not yet in `frontend/index.html`.** It was held because the frontend was under
+  review. When it is added, bump `SitemapController.HOME_UPDATED` and keep `landing.test.tsx` green.
+- **E2E:** `docs/E2E.md` step 14 was walked on 2026-11-21 with steps 1–2, and the rollback SQL was run against the harness
+  database. Stubbed: `NOT_PAID` (the harness domain is complimentary) and the 50-per-date cap; both are unit-tested.
+- **Before the owner deploys:** `scripts/e2e-server.sh` with step 14, then the live check of spec §10.3. Schedule a release on a
+  test seat for the next day and watch it run at 06:00 Berlin with automatic licensing off; then undo it.
+- **Ruling 602 is the owner's question:** a release on a still-active person's last day is not built.
+- **Rolling back past V47** needs `infra/lightsail/rollback-past-v47.sql` first, with the app stopped. Without it the older
+  build releases every waiting scheduled approval within a minute. See the spec's "Rolling back past this release" (ruling 641),
+  which also covers a weekly queued but not yet sent (ruling 652).
 
 **2026-11-20: hygiene extras built on branch `hygiene-extras-2026-11`, not merged, not deployed** (should-haves 9, 10, 11, 12,
 13, 15, 17; spec `docs/superpowers/specs/2026-11-20-hygiene-extras-design.md`, rulings 400 to 492 in

@@ -96,7 +96,7 @@ class LegalController(private val operator: OperatorDetails) {
                 "support.md",
                 "Answers on WorkspaceRadar: why idle seats are judged by usage reports rather than last sign-in, " +
                     "why Google says the app can manage licences, the weekly scan, and deleting your data.",
-                updated = LocalDate.of(2026, 11, 3),
+                updated = LocalDate.of(2026, 11, 21),
             ),
             "/dpa" to Source(
                 "data-processing-agreement.md",

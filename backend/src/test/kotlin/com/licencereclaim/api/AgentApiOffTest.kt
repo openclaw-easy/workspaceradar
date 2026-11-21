@@ -35,10 +35,13 @@ class AgentApiOffTest : ApiTestBase() {
             HttpMethod.GET to "/api/v1/agent/profile",
             HttpMethod.PUT to "/api/v1/agent/profile/answered",
             HttpMethod.GET to "/api/v1/agent/ask/SAVINGS_WHEN?jobId=$id",
+            HttpMethod.PUT to "/api/v1/agent/proposals/$id/schedule",
+            HttpMethod.GET to "/api/v1/agent/schedule-options",
         )
         val bodies = mapOf(
             "/api/v1/agent/proposals" to """{"seatId":"$id","kind":"SUSPEND_USER"}""",
             "/api/v1/agent/proposals/$id/decision" to """{"decision":"DECLINE"}""",
+            "/api/v1/agent/proposals/$id/schedule" to """{"scheduledFor":null}""",
             "/api/v1/agent/findings/$id/state" to """{"state":"OPEN"}""",
             "/api/v1/agent/routines/WEEKLY_BRIEFING" to """{"enabled":true}""",
             "/api/v1/agent/preferences" to """{"kind":"IGNORE_KIND","value":"NO_2SV"}""",

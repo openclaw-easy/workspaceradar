@@ -54,6 +54,10 @@ class LeaverApiTest : AgentTestBase() {
         assertThat(release["leaver"]["seen"].asInt()).isEqualTo(1)
         assertThat(release["leaver"]["total"].asInt()).isEqualTo(4)
         assertThat(json(tenant.id, "/api/v1/agent/proposals/${releaseOf("bs-dormant-0@")}")["leaver"]?.isNull ?: true).isTrue()
+        // Scheduled actions spec §2: the release carries the day the log shows the suspension, in the tenant's zone; none without one.
+        assertThat(release["suspendedOn"].asText()).isEqualTo(at.atZone(java.time.ZoneId.of("Europe/Berlin")).toLocalDate().toString())
+        assertThat(json(tenant.id, "/api/v1/agent/proposals/${releaseOf("bs-suspended-1@")}")["suspendedOn"].isNull).describedAs("no SUSPEND_USER in the log").isTrue()
+        assertThat(json(tenant.id, "/api/v1/agent/proposals/${releaseOf("bs-dormant-0@")}")["suspendedOn"].isNull).isTrue()
     }
 
     @Test

@@ -820,7 +820,7 @@ class SettingsTest(
      *  change digest's switch was removed with the digest, 2026-10-28). Like the first two they
      *  write only this app's settings, never the Workspace. */
     @Test
-    fun `exactly nine PUT handler methods exist, all writes of this app's own settings`() {
+    fun `exactly ten PUT handler methods exist, each one named here`() {
         val putHandlers = handlerMapping.handlerMethods.entries
             .filter { (info, _) -> RequestMethod.PUT in info.methodsCondition.methods }
             .map { (info, handler) -> handler.beanType.simpleName to info.patternValues.single() }
@@ -838,6 +838,9 @@ class SettingsTest(
             "AgentController" to "/api/v1/agent/settings",
             // Agent step 3a: the admin answered "your domain as I see it". A timestamp of ours.
             "AgentController" to "/api/v1/agent/profile/answered",
+            // Scheduled actions (2026-11-21): the date of an approval the admin already made, or `null` to run it now. It writes
+            // only the proposal row; the change itself reaches Google only through ActionExecutor, as every approval does.
+            "AgentController" to "/api/v1/agent/proposals/{id}/schedule",
         )
     }
 }

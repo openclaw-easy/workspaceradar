@@ -9,6 +9,7 @@ import { Link as RouterLink } from "react-router";
 import type { ActionDto } from "../api/types";
 import { formatShortDateTime } from "../format/date";
 import { actionOutcomeText, actionTitle } from "../lib/actions";
+import { runNowSuffix, scheduledForSuffix } from "../lib/scheduleCopy";
 import { useUndoing } from "../hooks/useUndoing";
 import SaidList from "./SaidList";
 import UndoButton from "./UndoButton";
@@ -50,6 +51,18 @@ export default function RecentActions({ actions, onUndone, pollMs }: RecentActio
               <Box sx={{ minWidth: 0 }}>
                 <Typography component="p" sx={{ fontWeight: 600 }}>
                   {actionTitle(a)}
+                  {/* Scheduled actions spec §5.3: a scheduled run or preflight skip says so after its title. */}
+                  {a.scheduledFor && (
+                    <Typography component="span" variant="body2" sx={{ fontWeight: 400, color: "text.secondary" }}>
+                      {`, ${scheduledForSuffix(a.scheduledFor)}`}
+                    </Typography>
+                  )}
+                  {/* Ruling 657: one whose date the admin overrode says it was run now. */}
+                  {!a.scheduledFor && a.runNowAt && (
+                    <Typography component="span" variant="body2" sx={{ fontWeight: 400, color: "text.secondary" }}>
+                      {`, ${runNowSuffix(a.runNowAt)}`}
+                    </Typography>
+                  )}
                 </Typography>
                 {a.primaryEmail && (
                   <Typography component="p" variant="body2" sx={{ overflowWrap: "anywhere" }}>

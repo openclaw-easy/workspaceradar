@@ -19,6 +19,11 @@ data class RenewalSeatDto(
     val confidence: Confidence,
     val daysInactive: Int?,
     val suspended: Boolean,
+    /**
+     * Scheduled actions spec §5.5: the soonest date a waiting scheduled release of one of this seat's licences runs on (ruling
+     * 635); null when none is scheduled. The CSV's `scheduled_for` says the same.
+     */
+    val scheduledFor: LocalDate? = null,
 )
 
 /** `GET /api/v1/scans/{id}/renewal-plan` -- docs/FEATURES.md, Batch 4 feature 3. */

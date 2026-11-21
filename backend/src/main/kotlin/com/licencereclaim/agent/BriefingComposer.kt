@@ -88,14 +88,17 @@ class BriefingComposer(
                 doneProposals = doneProposals.associateBy { it.id },
                 addOnReleaseIds = base.addOnReleaseIds + addOnIds(tenant.id, doneProposals),
                 radarReleasesInChange = inChange,
+                // Scheduled actions spec §5.6: only while actions are on, when a schedule can run at all.
+                scheduled = if (props.actionsEnabled) proposals.scheduledWaiting(tenant.id) else emptyList(),
                 cameOnWithSubscription = routines.find(tenant.id, RoutineKind.WEEKLY_BRIEFING)?.via == RoutineVia.UPGRADE &&
                     previous == null,
             )
         } else base
         val built = BriefingFactsBuilder.build(inputs)
-        val labels = labels(tenant, inputs, built, sample)
+        val proposalLabels = labels(tenant, inputs, built, sample)
         // Confirm links only when seat addresses are named and actions are on; a sample and a quiet briefing carry none.
-        val linksOn = props.actionsEnabled && !sample && !built.quiet && tenant.namesInEmail && labels.isNotEmpty()
+        val linksOn = props.actionsEnabled && !sample && !built.quiet && tenant.namesInEmail && proposalLabels.isNotEmpty()
+        val labels = proposalLabels + scheduledLabels(tenant, inputs, built, sample)
         val facts = built.copy(approveFromEmail = linksOn)
         // A quiet week is the template's alone: the model never writes it.
         val quietText = if (facts.quiet) BriefingTemplate.write(facts) else null
@@ -245,6 +248,14 @@ class BriefingComposer(
         val emails = seats.emails(tenant.id)
         val subjects = inputs.openProposals.associate { it.id to it.subjectId }
         return facts.proposals.mapNotNull { p -> subjects[p.id]?.let(emails::get)?.let { p.id to it } }.toMap()
+    }
+
+    /** Spec §5.6: the scheduled rows' addresses, on the same terms as the proposal lines' ([labels]); never in the facts. */
+    private fun scheduledLabels(tenant: Tenant, inputs: BriefingInputs, facts: BriefingFacts, sample: Boolean): Map<UUID, String> {
+        if (sample || !tenant.namesInEmail || facts.scheduled.rows.isEmpty()) return emptyMap()
+        val emails = seats.emails(tenant.id)
+        val subjects = inputs.scheduled.associate { it.id to it.subjectId }
+        return facts.scheduled.rows.mapNotNull { r -> subjects[r.id]?.let(emails::get)?.let { r.id to it } }.toMap()
     }
 
     private fun linkUrl(token: String) = props.appBaseUrl.trimEnd('/') + "/agent/a?t=" + URLEncoder.encode(token, StandardCharsets.UTF_8)

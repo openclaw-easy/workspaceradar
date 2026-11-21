@@ -4,7 +4,8 @@
  * Ask Radar (spec 2026-11-20) sits under the lead: the questions an admin asks next.
  * It loads on its own, once the scan has finished, so the dashboard never waits for it.
  *
- * One part does not wait: approvals still pending, and the notice from Google's permission screen.
+ * One part does not wait: approvals still pending (and those scheduled for a later date, in their own
+ * section, scheduled actions spec §5.3), and the notice from Google's permission screen.
  * A pending change to the domain is always on the page (Rule 8), whatever became of the latest
  * scan, and a hold that says "run a scan" must not hide the card it is about. Until Home can be
  * read, `/agent/settings` says what those cards need.
@@ -22,7 +23,7 @@ import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
 import { Alert, Box, Button, Card, Chip, Link, Skeleton, Stack, Typography } from "@mui/material";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link as RouterLink } from "react-router";
-import { fetchJson } from "../api/client";
+import { fetchJson, type FetchResult } from "../api/client";
 import type { AgentSettingsDto, HomeDto, PlanType, ProposalDecision, ProposalDto, RoutineDto, ScanStatus } from "../api/types";
 import { formatLongDate } from "../format/date";
 import { useBilling } from "../hooks/useBilling";
@@ -34,13 +35,16 @@ import {
   approveResultText,
   approveSeverity,
   grantRetryUrl,
+  isScheduled,
   keepsCard,
+  waitsForDate,
   proposalResult,
   type Said,
   saidOf,
 } from "../lib/actions";
 import { isLocked } from "../lib/billing";
 import { figureText, planRealisable } from "../lib/agent";
+import { SCHEDULED_HEADING, SCHEDULED_INTRO } from "../lib/scheduleCopy";
 import { wrappingChip } from "../styles/wrappingChip";
 import { AgentLines, FindingChips } from "./AgentLines";
 import { useApproveAll } from "./ApproveAll";
@@ -70,6 +74,31 @@ type View = { kind: "ok"; home: HomeDto } | { kind: "off" } | { kind: "error" };
 
 /** The page size `/proposals` allows at most. */
 const APPROVED_SIZE = 200;
+/** Pages read at most: a domain has at most 200 waiting for a date, and approve all takes 200 at a time (ruling 661). */
+const APPROVED_MAX_PAGES = 10;
+
+/**
+ * Every approval still pending, page by page until a short page (ruling 661): with more than one page's worth, the oldest would
+ * otherwise drop off Home, a scheduled one among them, and a pending change to the domain must always be on the page (Rule 8).
+ * A page that fails fails the read, so what is on screen is kept rather than replaced by a partial list.
+ */
+async function readApproved(): Promise<FetchResult<ProposalDto[]>> {
+  const all: ProposalDto[] = [];
+  for (let page = 0; page < APPROVED_MAX_PAGES; page++) {
+    const result = await fetchJson<ProposalDto[]>(`/api/v1/agent/proposals?state=APPROVED&page=${page}&size=${APPROVED_SIZE}`);
+    if (result.kind !== "ok" || !result.value) return page === 0 || result.kind === "error" ? result : { kind: "error", status: 0 };
+    all.push(...result.value);
+    if (result.value.length < APPROVED_SIZE) break;
+  }
+  // A row approved or run between two pages can be on both: the first copy is kept.
+  const seen = new Set<string>();
+  const unique = all.filter((p) => {
+    if (seen.has(p.id)) return false;
+    seen.add(p.id);
+    return true;
+  });
+  return { kind: "ok", value: unique };
+}
 /** Approvals shown before "Show all": a bulk approval can leave dozens waiting on the daily rate. */
 const APPROVED_SHOWN = 10;
 
@@ -118,7 +147,7 @@ export default function AgentPanel({ jobId, status, openProposalId = null, planT
 
   useEffect(() => {
     let cancelled = false;
-    fetchJson<ProposalDto[]>(`/api/v1/agent/proposals?state=APPROVED&page=0&size=${APPROVED_SIZE}`).then((result) => {
+    readApproved().then((result) => {
       if (cancelled) return;
       if (result.kind === "ok" && result.value) setApproved({ items: result.value.filter((p) => p.state === "APPROVED"), failed: false });
       // A 404 is the agent being off, which the panel shows by showing nothing.
@@ -157,10 +186,13 @@ export default function AgentPanel({ jobId, status, openProposalId = null, planT
     }
     release(p.id);
     const said = saidOf(p, decision, result);
-    setDecided((d) => ({ ids: [...d.ids, p.id], said: [...d.said.filter((x) => x.id !== p.id), said] }));
+    // Approved for a later date: said here, and listed under Scheduled once Home is read again, so its id is not hidden.
+    const hide = !isScheduled(result);
+    setDecided((d) => ({ ids: hide ? [...d.ids, p.id] : d.ids.filter((id) => id !== p.id), said: [...d.said.filter((x) => x.id !== p.id), said] }));
   };
   // Worth saying only if something can actually run on it: a hold for the rate, or a stale scan, still waits.
-  const canRunNow = approved.items.some((p) => p.holdReason === null || p.holdReason === "SCOPE_REQUIRED");
+  // One waiting for its date does not run now (spec §3.1); one held for the permission is already due.
+  const canRunNow = approved.items.some((p) => (p.holdReason === null && !waitsForDate(p)) || p.holdReason === "SCOPE_REQUIRED");
 
   const notice = grantNotice && (
     <Alert
@@ -368,6 +400,50 @@ function linkedFrom(p: ProposalDto, now: number): LinkedProposal {
   }
 }
 
+/** A pending card's key: a new hold or a new date is a new reading, so the card opens again on what it now stands at. */
+function pendingKey(p: ProposalDto): string {
+  return `${p.id}:${p.holdReason}:${p.schedule?.scheduledAt ?? ""}`;
+}
+
+/** Spec §5.3: held ones first (each says what to do), then the soonest; rows due together in the order they were approved. */
+function scheduledOrder(a: ProposalDto, b: ProposalDto): number {
+  const held = Number(b.holdReason !== null) - Number(a.holdReason !== null);
+  if (held !== 0) return held;
+  const due = (a.schedule?.dueAt ?? "").localeCompare(b.schedule?.dueAt ?? "");
+  return due !== 0 ? due : (a.decidedAt ?? "").localeCompare(b.decidedAt ?? "");
+}
+
+/**
+ * Spec §5.3: approvals with a date, neither run nor skipped, after the pending approvals: up to ten and then "Show all". Home
+ * reads them with the other approvals and splits them by `schedule` (ruling 615).
+ */
+function ScheduledSection({ scheduled, first = null, card }: { scheduled: ProposalDto[]; first?: string | null; card: (p: ProposalDto) => ReactNode }) {
+  const [showAll, setShowAll] = useState(false);
+  if (scheduled.length === 0) return null;
+  const sorted = [...scheduled].sort(scheduledOrder);
+  // The one a link opened first, so it is never behind "Show all".
+  const ordered = [...sorted.filter((p) => p.id === first), ...sorted.filter((p) => p.id !== first)];
+  const shown = showAll ? ordered : ordered.slice(0, APPROVED_SHOWN);
+  return (
+    <Box component="section" aria-labelledby="agent-scheduled-heading" sx={{ mb: 3 }}>
+      <Typography id="agent-scheduled-heading" variant="h3" component="h2">
+        {SCHEDULED_HEADING}
+      </Typography>
+      <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 0.25 }}>
+        {SCHEDULED_INTRO}
+      </Typography>
+      <Stack spacing={1.5} sx={{ mt: 1.5 }}>
+        {shown.map((p) => card(p))}
+      </Stack>
+      {ordered.length > shown.length && (
+        <Button size="small" sx={{ mt: 1 }} onClick={() => setShowAll(true)}>
+          Show all {ordered.length}
+        </Button>
+      )}
+    </Box>
+  );
+}
+
 /** What is approved and has not finished, in whichever state of the page: its own section, up to ten and then "Show all". */
 function ApprovedSection({ pending, failed, card }: { pending: ProposalDto[]; failed: boolean; card: (p: ProposalDto) => ReactNode }) {
   const [showAll, setShowAll] = useState(false);
@@ -430,10 +506,12 @@ function PendingOnly({
 }) {
   const { billing } = useBilling();
   const locked = isLocked(billing);
-  const pending = approved.items.filter((p) => !decided.ids.includes(p.id));
+  const all = approved.items.filter((p) => !decided.ids.includes(p.id));
+  const pending = all.filter((p) => !waitsForDate(p));
+  const scheduled = all.filter(waitsForDate);
   // The opened one first, so it is never behind "Show all".
   const ordered = [...pending.filter((p) => p.id === openProposalId), ...pending.filter((p) => p.id !== openProposalId)];
-  const openedShown = pending.some((p) => p.id === openProposalId);
+  const openedShown = all.some((p) => p.id === openProposalId);
   const focusedFor = useRef<string | null>(null);
 
   useEffect(() => {
@@ -447,7 +525,7 @@ function PendingOnly({
 
   const card = (p: ProposalDto) => (
     <ProposalCard
-      key={`${p.id}:${p.holdReason}`}
+      key={pendingKey(p)}
       proposal={p}
       resume={p.id === openProposalId}
       jobId={jobId ?? undefined}
@@ -465,6 +543,7 @@ function PendingOnly({
     <>
       <SaidList said={decided.said} sx={{ mb: 2 }} />
       <ApprovedSection pending={ordered} failed={approved.failed} card={card} />
+      <ScheduledSection scheduled={scheduled} first={openProposalId} card={card} />
     </>
   );
 }
@@ -505,6 +584,7 @@ function Proposals({
     locked,
     pollMs,
     onFinished,
+    renewalDate,
   });
   const onHome = openProposalId !== null && home.proposals.some((p) => p.id === openProposalId);
   const [linked, setLinked] = useState<{ id: string; state: LinkedProposal } | null>(null);
@@ -540,10 +620,15 @@ function Proposals({
     el.focus({ preventScroll: true });
   }, [openProposalId, targetShown]);
 
-  const listed = home.proposals.filter((p) => !decided.ids.includes(p.id) && p.id !== extra?.id);
-  const shown = [...listed, ...kept.filter((k) => !listed.some((p) => p.id === k.id) && k.id !== extra?.id)];
+  // Review item 3: a proposal the approved read already has waiting for its date is listed under Scheduled only, even while Home's
+  // own read still lists it as open, so no card (and no element id) is shown twice.
+  const scheduledIds = new Set(approved.items.filter(waitsForDate).map((p) => p.id));
+  const listed = home.proposals.filter((p) => !decided.ids.includes(p.id) && p.id !== extra?.id && !scheduledIds.has(p.id));
+  const shown = [...listed, ...kept.filter((k) => !listed.some((p) => p.id === k.id) && k.id !== extra?.id && !scheduledIds.has(k.id))];
   // A card with a copy of its own already says all this, and holds a poll that must not be remounted.
-  const pending = approved.items.filter((p) => !decided.ids.includes(p.id) && !kept.some((k) => k.id === p.id) && p.id !== extra?.id);
+  const waitingNow = approved.items.filter((p) => !decided.ids.includes(p.id) && !kept.some((k) => k.id === p.id) && p.id !== extra?.id);
+  const pending = waitingNow.filter((p) => !waitsForDate(p));
+  const scheduled = waitingNow.filter(waitsForDate);
   const total =
     home.releaseCount > 0 && home.releaseMonthlyMinor !== null && home.number
       ? figureText({
@@ -575,7 +660,7 @@ function Proposals({
   const card = (p: ProposalDto, opened = false) => (
     <ProposalCard
       // Keyed on the hold for a pending card, since it opens on what it stands at: a new hold is a new reading.
-      key={p.state === "APPROVED" ? `${p.id}:${p.holdReason}` : p.id}
+      key={p.state === "APPROVED" ? pendingKey(p) : p.id}
       proposal={p}
       resume={opened}
       jobId={jobId ?? undefined}
@@ -593,6 +678,7 @@ function Proposals({
   return (
     <>
     <ApprovedSection pending={pending} failed={approved.failed} card={card} />
+    <ScheduledSection scheduled={scheduled} card={card} />
     <Box component="section" aria-labelledby="agent-proposals-heading" sx={{ mb: 3 }}>
       <Stack direction="row" spacing={2} sx={{ alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap" }}>
         <Typography id="agent-proposals-heading" variant="h3" component="h2">

@@ -331,6 +331,11 @@ for the admin to retry.
 Rate: at most 50 actions per tenant per day; above that, `APPROVED` proposals wait and the
 admin is told.
 
+*(Amended 2026-11-21, [scheduled actions spec](2026-11-21-scheduled-actions-design.md) §3: an approval may carry a date. It is not
+pending before its `due_at` (06:00 local), and the claim inserts four checks: past its 72-hour window → `SCHEDULE_MISSED`, a
+changed plan or annual renewal date → `PLAN_CHANGED`, a lapsed paid plan → `NOT_PAID` (every approval but an undo), each held for
+the admin. Each scan before the date judges a scheduled row with the claim's own skip rule, with no Google call.)*
+
 ### 4.4 Undo
 
 `REASSIGN_LICENCE` is offered on an executed release for 14 days from the Activity view, as its

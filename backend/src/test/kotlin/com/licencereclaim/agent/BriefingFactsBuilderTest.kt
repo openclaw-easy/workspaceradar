@@ -13,6 +13,7 @@ import com.licencereclaim.savings.PlanType
 import com.licencereclaim.savings.SavingsSummary
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -559,5 +560,53 @@ class BriefingFactsBuilderTest {
         val facts = BriefingFactsBuilder.build(inputs(findings = listOf(signedNever, other)))
         assertThat(facts.watch.neverUsedInGrace).isEqualTo(2)
         assertThat(facts.watch.neverUsedNeverSignedIn).isEqualTo(1)
+    }
+
+    // ---- Scheduled actions spec §5.6 ----
+
+    private val sendAt = Instant.parse("2026-10-28T06:00:00Z")
+
+    private fun scheduledRow(dueIn: Duration, hold: HoldReason? = null, kind: ProposalKind = ProposalKind.RELEASE_LICENCE): Proposal {
+        val due = sendAt.plus(dueIn)
+        val zone = ZoneId.of("UTC")
+        val s = Schedule(due.atZone(zone).toLocalDate(), zone, due, due.plus(Duration.ofHours(72)), PlanType.FLEXIBLE, null, t0)
+        return proposal(kind, 1380).copy(state = ProposalState.APPROVED, decidedAt = t0, schedule = s, holdReason = hold)
+    }
+
+    @Test
+    fun `the scheduled facts count what is due within seven days of the send and every row held for the admin`() {
+        val soon = scheduledRow(Duration.ofDays(2))
+        val sooner = scheduledRow(Duration.ofHours(30))
+        val later = scheduledRow(Duration.ofDays(8))
+        val missed = scheduledRow(Duration.ofDays(-4), HoldReason.SCHEDULE_MISSED)
+        val changed = scheduledRow(Duration.ofDays(20), HoldReason.PLAN_CHANGED)
+        val unpaid = scheduledRow(Duration.ofDays(1), HoldReason.NOT_PAID)
+        val s = BriefingFactsBuilder.scheduled(listOf(soon, later, missed, changed, sooner, unpaid), sendAt, mapOf("std" to "Business Standard"))
+        assertThat(s.dueThisWeek).describedAs("not a held one, not one 8 days out").isEqualTo(2)
+        assertThat(s.firstDue).isEqualTo(sooner.schedule!!.scheduledFor)
+        assertThat(Triple(s.missed, s.planChanged, s.notPaid)).isEqualTo(Triple(1, 1, 1))
+        assertThat(s.rows.map { it.id }).describedAs("held first, then the soonest").containsExactly(missed.id, unpaid.id, changed.id, sooner.id, soon.id)
+        assertThat(s.rows.first().skuName).isEqualTo("Business Standard")
+        assertThat(s.rows.map { it.held }).describedAs("each named row says whether it waits for the admin").containsExactly(true, true, true, false, false)
+        assertThat(s.rows.map { it.kind }.toSet()).containsExactly(ProposalKind.RELEASE_LICENCE)
+        assertThat(s.allReleases).isTrue()
+        val suspension = scheduledRow(Duration.ofDays(3), kind = ProposalKind.SUSPEND_USER)
+        val mixed = BriefingFactsBuilder.scheduled(listOf(soon, suspension), sendAt, emptyMap())
+        assertThat(mixed.allReleases).isFalse()
+        assertThat(mixed.rows.single { it.id == suspension.id }.kind).describedAs("the row carries its kind").isEqualTo(ProposalKind.SUSPEND_USER)
+        assertThat(BriefingFactsBuilder.scheduled(listOf(later), sendAt, emptyMap()).empty).describedAs("nothing this week, nothing held").isTrue()
+        assertThat(BriefingFactsBuilder.scheduled(listOf(proposal(ProposalKind.RELEASE_LICENCE, 1380)), sendAt, emptyMap()).empty).describedAs("an open proposal is not a schedule").isTrue()
+    }
+
+    @Test
+    fun `a week whose only news is a schedule is not quiet, and the sample never has one`() {
+        val old = proposal(ProposalKind.RELEASE_LICENCE, 1380, createdAt = prev.minusSeconds(3600))
+        val due = scheduledRow(Duration.ofDays(2))
+        val f = BriefingFactsBuilder.build(quietInputs(proposals = listOf(old)).copy(now = sendAt, scheduled = listOf(due)))
+        assertThat(f.quiet).isFalse()
+        assertThat(f.scheduled.dueThisWeek).isEqualTo(1)
+        assertThat(f.parts()).contains(BriefingPart.SCHEDULED)
+        assertThat(BriefingFactsBuilder.build(quietInputs(proposals = listOf(old)).copy(now = sendAt)).quiet).describedAs("parity: without it, quiet").isTrue()
+        assertThat(BriefingFactsBuilder.build(quietInputs().copy(now = sendAt, scheduled = listOf(due), sample = true)).scheduled).isEqualTo(BriefingScheduled.NONE)
     }
 }

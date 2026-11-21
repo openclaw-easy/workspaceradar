@@ -96,6 +96,14 @@ data class StubDriveEvent(
 )
 
 /**
+ * Token log spec (2026-11-21) §7: one event in the stub's `token` log. [app] and [client] are Google's `app_name` and `client_id`
+ * (either may be absent); [requester] is a request's `requester_email`. Every event also carries the canary scope.
+ */
+data class StubTokenEvent(
+    val qualifier: String, val name: String, val actor: String, val at: Instant, val app: String?, val client: String?, val requester: String? = null,
+)
+
+/**
  * The fixture domain (docs/E2E.md has the table). Its dates hang on "today" as the harness's clock sees it. [State] is the whole
  * of what can change: the scenario controls move it, and an approved release or its undo moves the licences.
  */
@@ -224,6 +232,51 @@ object StubDomain {
             // Outside every window: it must never be asked for.
             StubDriveEvent("d15", vis, e("alice"), at(40), e("alice"), 13, params = link("private", "public_on_the_web") + external),
         )
+    }
+
+    // ---- the token log (token log spec 2026-11-21 §7) ----
+
+    /** On every token event as its `scope`, and never in a table, an evidence row, a log line or an answer (`tokenSecretStored`). */
+    const val TOKEN_CANARY_SCOPE = "https://www.googleapis.com/auth/CANARY-token-scope"
+
+    /** The three names the app may ask the token log for (spec §2); anything else is unrecognised. */
+    val TOKEN_EVENT_NAMES = listOf("request", "revoke", "authorize")
+
+    /** What `scenario/token-unknown-event` makes Google refuse with a 400: the second name. */
+    const val TOKEN_UNKNOWN_NAME = "revoke"
+    /** What `scenario/token-flood` floods: 6 pages at the app's 1,000 a page, one more than it reads. */
+    const val TOKEN_FLOOD_NAME = "authorize"
+    const val TOKEN_FLOOD_EVENTS = 5_500
+
+    /**
+     * Spec §7's fixture, anchored as the Drive log. Requests: Miro by alice@ (twice) and bob@, Notion (no client ID) by carol@.
+     * Grants: Zoom by alice@ and bob@, Calendly by dave@, one event naming no app. Removals: Slack (by the admin), Calendly (dave@).
+     * One request 40 days back, outside every window.
+     */
+    fun tokenEvents(day: LocalDate): List<StubTokenEvent> {
+        fun at(daysAgo: Long, minutes: Long = 0) = at(day, daysAgo).plusSeconds(minutes * 60)
+        val miro = "444-miro.apps.googleusercontent.com"
+        return listOf(
+            StubTokenEvent("t01", "request", e("alice"), at(4), "Miro", miro, requester = e("alice")),
+            StubTokenEvent("t02", "request", e("bob"), at(2), "Miro", miro, requester = e("bob")),
+            StubTokenEvent("t03", "request", e("alice"), at(1), "Miro", miro, requester = e("alice")),
+            StubTokenEvent("t04", "request", e("carol"), at(6), "Notion", null, requester = e("carol")),
+            StubTokenEvent("t05", "authorize", e("alice"), at(10), "Zoom for Google Workspace", "111-zoom.apps.googleusercontent.com"),
+            StubTokenEvent("t06", "authorize", e("bob"), at(3), "Zoom for Google Workspace", "111-zoom.apps.googleusercontent.com"),
+            StubTokenEvent("t07", "authorize", e("dave"), at(5), "Calendly", "333-calendly.apps.googleusercontent.com"),
+            StubTokenEvent("t08", "authorize", e("carol"), at(8), null, null),
+            StubTokenEvent("t09", "revoke", ADMIN_EMAIL, at(7), "Slack", "222-slack.apps.googleusercontent.com"),
+            StubTokenEvent("t10", "revoke", e("dave"), at(2, 5), "Calendly", "333-calendly.apps.googleusercontent.com"),
+            StubTokenEvent("t11", "request", e("alice"), at(40), "Old App", "999-old.apps.googleusercontent.com", requester = e("alice")),
+        )
+    }
+
+    /** `scenario/next`: alice@ gives Miro access now, once, for the second scan. */
+    fun tokenNext(now: Instant) = StubTokenEvent("t-next-alice", "authorize", e("alice"), now, "Miro", "444-miro.apps.googleusercontent.com")
+
+    /** `scenario/token-flood`: grants to Zoom, older than the fixture's, one person each. */
+    fun tokenFlood(day: LocalDate): List<StubTokenEvent> = (0 until TOKEN_FLOOD_EVENTS).map { i ->
+        StubTokenEvent("tflood-$i", TOKEN_FLOOD_NAME, "flood$i@$DOMAIN", at(day, 15).minusSeconds(i.toLong()), "Zoom for Google Workspace", "111-zoom.apps.googleusercontent.com")
     }
 
     /** `scenario/next`: bob@ makes a file public now, once, for the second scan's briefing line. */
@@ -437,6 +490,15 @@ object StubDomain {
         @Volatile var driveSilent: Boolean = false
         /** `scenario/drive-unknown-event`: Google answers 400 for [DRIVE_UNKNOWN_NAME]. */
         @Volatile var driveUnknown: Boolean = false
+        /** Google's `token` log (token log spec §7), anchored as the admin log. */
+        val tokenEvents: MutableList<StubTokenEvent> = java.util.concurrent.CopyOnWriteArrayList(tokenEvents(adminLogDay))
+        /** `scenario/token-refused`: every token log request answers 403 `forbidden`. */
+        @Volatile var tokenRefused: Boolean = false
+        /** `scenario/token-flood`: [TOKEN_FLOOD_NAME] serves 6 pages. */
+        @Volatile var tokenFlood: Boolean = false
+        val tokenFloodEvents: List<StubTokenEvent> by lazy { tokenFlood(adminLogDay) }
+        /** `scenario/token-unknown-event`: Google answers 400 for [TOKEN_UNKNOWN_NAME]. */
+        @Volatile var tokenUnknown: Boolean = false
         /** `POST /__stub/scenario/admin-log-refused`: every admin log request answers 403. */
         @Volatile var adminLogRefused: Boolean = false
         /** `POST /__stub/scenario/admin-log-flood`: `CHANGE_APPLICATION_SETTING` has six pages. */
@@ -496,7 +558,9 @@ object StubDomain {
             }
             // Drive sharing spec §9: a file bob@ makes public, new on the second scan. Once, as the warning.
             if (driveEvents.none { it.qualifier == "d-next-bob" }) driveEvents += driveNext(now.truncatedTo(java.time.temporal.ChronoUnit.SECONDS))
-            label = "second-scan: $GONE_ON_NEXT@$DOMAIN removed, a government-backed attack warning on alice@$DOMAIN, a file made public by bob@$DOMAIN"
+            // Token log spec §7: alice@ gives Miro access, once.
+            if (tokenEvents.none { it.qualifier == "t-next-alice" }) tokenEvents += tokenNext(now.truncatedTo(java.time.temporal.ChronoUnit.SECONDS))
+            label = "second-scan: $GONE_ON_NEXT@$DOMAIN removed, a government-backed attack warning on alice@$DOMAIN, a file made public by bob@$DOMAIN, Miro given access by alice@$DOMAIN"
         }
 
         /** The pool Business Standard gives these seats, or Google's negative total. */

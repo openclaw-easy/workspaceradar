@@ -17,6 +17,7 @@ the app and 8089 for the stub; `E2E_PORT` and `E2E_STUB_PORT` change them. Every
 `E2E_SECURITY_READS=false scripts/e2e-server.sh start` runs it with the settings audit off (`licencereclaim.security-reads.enabled=false`),
 for the flag-off regression walk (step 13); unset or `true` it is on, anything else refuses to start. The banner says which.
 `E2E_DRIVE_SHARING=false` does the same for the Drive sharing read (`licencereclaim.drive-sharing.enabled`, step 15).
+`E2E_TOKEN_LOG=false` does the same for the token log read (`licencereclaim.token-log.enabled`, step 16).
 The detached form logs to `backend/build/e2e/server.log`. Restart it after changing code: it runs the classes it started with.
 
 | | |
@@ -29,7 +30,7 @@ The detached form logs to `backend/build/e2e/server.log`. Restart it after chang
 | Move the clock | `POST http://localhost:8080/__e2e/clock?date=2027-01-15[&time=09:00]` (the time is UTC); with no date, back to real time |
 | Every request Google would have seen | `GET http://localhost:8089/__stub/log[?contains=used_quota]`; `POST /__stub/log/clear` |
 | The fixture as it stands, with ids | `GET http://localhost:8089/__stub/fixture` |
-| Scenario | `POST http://localhost:8089/__stub/scenario/{next,admin-signed-in,second-super-admin,negative-total-quota,reject-mail-app-keys,accept-mail-app-keys,addon-refused,addon-accepted,admin-log-refused,admin-log-flood,admin-log-unknown-event,hygiene-empty,forwarding-refused,reject-strength-keys,recovery-refused,apps-odd-shape,bands-refused,dns-clean,dns-unknown,policies-refused,policies-disabled,policies-type-400,orgunits-refused,roles-refused,drive-refused,drive-flood,drive-silent,drive-unknown-event,reset}` |
+| Scenario | `POST http://localhost:8089/__stub/scenario/{next,admin-signed-in,second-super-admin,negative-total-quota,reject-mail-app-keys,accept-mail-app-keys,addon-refused,addon-accepted,admin-log-refused,admin-log-flood,admin-log-unknown-event,hygiene-empty,forwarding-refused,reject-strength-keys,recovery-refused,apps-odd-shape,bands-refused,dns-clean,dns-unknown,policies-refused,policies-disabled,policies-type-400,orgunits-refused,roles-refused,drive-refused,drive-flood,drive-silent,drive-unknown-event,token-refused,token-flood,token-unknown-event,reset}` |
 | Google's consent screen for an incremental grant | `http://localhost:8080/__e2e/consent` (the app sends you there; `&untick=<scope>` answers at once, for curl) |
 
 A second scan needs `{"force":true}`: the app's 30-minute reuse window stands, because the frontend asks for a scan on every
@@ -655,3 +656,37 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      seen live: whether Business Starter gets the log at all (live check 1, the gate), which events a link change writes, `owner` for a
      shared drive item, `id.time`'s format, and the error a domain without the log gets (spec §9, checks 1 to 10) are the owner's live
      checks, before the flag goes on.
+16. **Token log (spec 2026-11-21 token log).** Walk it on a fresh start (`scripts/e2e-server.sh stop`, `start`; the banner says "Token
+   log: on"), signed in at `/__e2e/login?next=/security#app-requests`; the first scan runs. The sentences are the ones in
+   `frontend/src/lib/tokenLog.ts` at the time of writing (rulings 800 to 826); a mismatch means read the code, not the doc. Days are
+   counted back from the day the harness started.
+   - `/__stub/log?contains=applications/token`: 3 requests, `eventName=request`, `revoke`, `authorize` in that order, each
+     `maxResults=1000`, `startTime` 30 days before the scan, the spec's mask, no `endTime`. The app's log has one `token log for scan`
+     line with names, states, pages and event counts (`request=READ/1p/4`, `revoke=READ/1p/2`, `authorize=READ/1p/4`), `apps=5
+     unattributed=1`, and no address, app name or client ID.
+   - Security, "App requests and recent access changes", right after "Apps with access to your users' data". "Apps people asked for":
+     Miro (`Client ID: 444-miro.apps.googleusercontent.com`), "2 people (3 requests)", last asked 1 day back; Notion (no client ID),
+     "1 person", 6 days back. Nothing for "Old App" (40 days back, outside the window). Under it, "Radar cannot see whether a request was
+     answered. … look under Apps pending review."
+   - "Access given or removed", most recent first: Calendly, "1 person, last on {5 days back}" and "On {2 days back}"; Zoom for Google
+     Workspace, "2 people, last on {3 days back}"; Slack, removed "On {7 days back}" (the admin removed it: no people count, ruling
+     810). Under it, "This shows changes, not which apps are in use …" and "1 more event in the log named no app."
+   - `POST /__stub/scenario/next`, force a rescan: Miro appears first under "Access given or removed", "1 person, last on {today}".
+   - **Each scenario**, then force a rescan, read Security, then `POST /__stub/scenario/reset`:
+     - `token-refused`: one token request (`request`, 403) and none after it; "Google did not return its token log for your domain
+       (Google's answer: 403 forbidden). …"; no table, never "Nobody asked".
+     - `token-flood`: `authorize` asked 5 times (the name cap), the others once; "Access given or removed" has "Google's token log had
+       more changes than Radar reads in one scan. …" and Zoom's "at least {n} people"; requests as above, not "at least".
+     - `token-unknown-event`: `revoke` answers 400; "Access removed could not be read from Google's token log on this scan. …"; Slack is
+       gone, Calendly shows only the access given; requests as above.
+   - `/__e2e/status`: `tokenSecretStored` false (no canary scope anywhere, no address in the token tables or the token evidence),
+     `outboundRefused` empty; `/__stub/log`: `unrecognised` empty. The canary scope (`CANARY-token-scope`) is in no API answer and not in
+     `backend/build/e2e/server.log`.
+   - **The flag off** (regression, on its own start: `scripts/e2e-server.sh stop`, then `E2E_TOKEN_LOG=false scripts/e2e-server.sh
+     start`; the banner says "Token log: off"): the first scan finishes as in step 1; `/__stub/log?contains=applications/token` is
+     empty; `/api/v1/scans/{id}/token-log` answers `{"state":"OFF", …}`; the session's `tokenLogEnabled` is false; Security has no
+     section; `token_log_scan`, `token_log_app` and the token evidence are empty and the log has no `token log for scan` line. Then stop
+     it and start again without the variable.
+   - **What stays stubbed:** Google's token log itself. Every answer above is the shape Google's reference describes, not one seen
+     live: whether Business editions get `request` events, who the actor of a request and a removal is, whether `authorize` lists
+     Google's own clients, and `id.time`'s format are the owner's live checks (spec §8), before the flag goes on.

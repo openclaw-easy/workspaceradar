@@ -207,6 +207,8 @@ class E2eController(
         "recoveryValueStored" to recoveryValueStored(),
         // Drive sharing spec §9: must be false. A file's canary title or id, the canary shared drive name, or an outside person's address.
         "driveSecretStored" to driveSecretStored(),
+        // Token log spec §7: must be false. The canary scope anywhere, or any address in the token tables or the token evidence.
+        "tokenSecretStored" to tokenSecretStored(),
         "dnsQueries" to dns.queries.size,
         "dnsUnrecognised" to dns.unrecognised,
     )
@@ -243,6 +245,28 @@ class E2eController(
             jdbc.sql("""select exists (select 1 from "${table.replace("\"", "\"\"")}" r where $clause)""")
                 .params(needles).query(Boolean::class.java).single()
         }
+    }
+
+    /**
+     * Token log spec §4 (rulings 809, 819): every table searched for the canary scope Google sends on each token event, and the token
+     * tables and the token evidence rows for any address at all (people are counted, never kept, and the evidence keeps ordinals).
+     */
+    private fun tokenSecretStored(): Boolean {
+        val tables = jdbc.sql(
+            "select table_name from information_schema.tables where table_schema = current_schema() and table_type = 'BASE TABLE'",
+        ).query(String::class.java).list()
+        val scope = "%${StubDomain.TOKEN_CANARY_SCOPE}%"
+        val scopeStored = tables.any { table ->
+            jdbc.sql("""select exists (select 1 from "${table.replace("\"", "\"\"")}" r where r::text ilike ?)""")
+                .params(scope).query(Boolean::class.java).single()
+        }
+        val addressInTables = listOf("token_log_scan", "token_log_app").filter { it in tables }.any { table ->
+            jdbc.sql("select exists (select 1 from $table r where r::text like '%@%')").query(Boolean::class.java).single()
+        }
+        val addressInEvidence = jdbc.sql(
+            "select exists (select 1 from scan_evidence where endpoint like 'activities.list token%' and (response_body::text like '%@%' or request_params::text like '%@%'))",
+        ).query(Boolean::class.java).single()
+        return scopeStored || addressInTables || addressInEvidence
     }
 
     /** What reached the sender's hand, and the outbox behind it: a dropped message shows here with its reason. */

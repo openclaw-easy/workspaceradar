@@ -161,6 +161,9 @@ class ArchitectureTest {
             "https://www.googleapis.com/drive/v3/files", "https://drive.googleapis.com/drive/v3/files?q=x",
             "https://www.googleapis.com/auth/drive", "https://www.googleapis.com/auth/drive.readonly",
             "https://www.googleapis.com/auth/drive.metadata", "https://www.googleapis.com/auth/drive.metadata.readonly",
+            // Final review 7: the Drive Activity and Drive Labels APIs are Drive APIs too.
+            "https://driveactivity.googleapis.com/v2/activity:query", "https://drivelabels.googleapis.com/v2/labels",
+            "https://www.googleapis.com/auth/drive.activity.readonly", "https://www.googleapis.com/auth/drive.labels.readonly",
         ).forEach { assertThat(DRIVE_API.containsMatchIn(it)).describedAs(it).isTrue() }
         val dir = kotlin.io.path.createTempDirectory("drive-guard").toFile()
         try {
@@ -354,8 +357,11 @@ class ArchitectureTest {
     }
 
     private companion object {
-        /** Ruling 677: a Drive API host, or a Drive scope (`drive`, `drive.readonly`, `drive.metadata`, `drive.metadata.readonly`, ...). */
-        val DRIVE_API = Regex("""googleapis\.com/drive\b|drive\.googleapis\.com|/auth/drive\b""")
+        /**
+         * Ruling 677: a Drive API host, or a Drive scope (`drive`, `drive.readonly`, `drive.metadata`, `drive.metadata.readonly`, ...);
+         * final review 7: the Drive Activity and Drive Labels hosts too.
+         */
+        val DRIVE_API = Regex("""googleapis\.com/drive\b|(drive|driveactivity|drivelabels)\.googleapis\.com|/auth/drive\b""")
         /** The clock type itself, not a name that merely contains it (`RoutineClock` is a pure class). */
         val CLOCK_TYPE = Regex("""\bClock\b|java\.time\.Clock""")
         val PURE_AGENT_FILES = setOf(

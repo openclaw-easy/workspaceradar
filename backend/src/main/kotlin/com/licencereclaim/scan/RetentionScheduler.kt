@@ -49,6 +49,7 @@ class RetentionScheduler(
     private val actions: ActionRepository,
     private val abandonWarning: AbandonWarning,
     private val adminLogs: com.licencereclaim.persistence.AdminLogRepository,
+    private val driveSharing: com.licencereclaim.persistence.DriveSharingRepository,
 ) {
 
     private val log = LoggerFactory.getLogger(RetentionScheduler::class.java)
@@ -81,6 +82,18 @@ class RetentionScheduler(
     fun pruneAdminLog() {
         val removed = adminLogs.pruneOutsideWindows(Instant.now())
         if (removed > 0) log.info("pruned {} admin_log_event row(s) past their window", removed)
+    }
+
+    /**
+     * Drive sharing spec §4.5: a person's sharing counts are kept 180 days after their scan's read (what Google keeps), and the
+     * boundary keys 30 days. The scan row, states and codes only, follows its scan.
+     */
+    @Scheduled(fixedDelay = SWEEP_INTERVAL_MS, initialDelay = FIRST_SWEEP_AFTER_MS)
+    fun pruneDriveSharing() {
+        val now = Instant.now()
+        val owners = driveSharing.pruneOwners(now.minus(DRIVE_OWNER_RETENTION))
+        val boundaries = driveSharing.clearBoundaries(now.minus(DRIVE_BOUNDARY_RETENTION))
+        if (owners > 0 || boundaries > 0) log.info("pruned {} drive_sharing_owner row(s) and emptied {} boundary list(s)", owners, boundaries)
     }
 
     /**
@@ -195,6 +208,12 @@ class RetentionScheduler(
 
         /** Scan results, and the details of people no kept scan refers to. */
         val HISTORY_RETENTION: Duration = Duration.ofDays(365)
+
+        /** Drive sharing spec §4.5: per-owner sharing counts, as long as Google keeps the Drive log. */
+        val DRIVE_OWNER_RETENTION: Duration = Duration.ofDays(180)
+
+        /** Drive sharing spec §4.5: the boundary keys of a scan's last hour. */
+        val DRIVE_BOUNDARY_RETENTION: Duration = Duration.ofDays(30)
 
         /** An agent email's rendered text and HTML. */
         val AGENT_MESSAGE_BODY_RETENTION: Duration = Duration.ofDays(30)

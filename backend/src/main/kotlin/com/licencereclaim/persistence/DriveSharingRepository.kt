@@ -1,0 +1,257 @@
+package com.licencereclaim.persistence
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.stereotype.Repository
+import org.springframework.transaction.annotation.Transactional
+import java.sql.ResultSet
+import java.sql.Timestamp
+import java.time.Instant
+import java.util.UUID
+
+/** Drive sharing spec (2026-11-21) §2.3: whose files a `drive_sharing_owner` row counts. */
+enum class DriveOwnerKind { SEAT, SHARED_DRIVE, UNMATCHED }
+
+/**
+ * Spec §3.4: whether Google's Drive log covers the own files of one SKU's accounts. Only LOGGED and NO_SIGNAL let an absence be
+ * said; SILENT and UNREAD are "not covered", never "none".
+ */
+enum class SkuCoverage { LOGGED, SILENT, NO_SIGNAL, UNREAD }
+
+/**
+ * Spec §4.4, one `drive_sharing_owner` row. [seatId]: the owner (SEAT), the seat that changed the sharing (SHARED_DRIVE, null
+ * when that was no seat), null (UNMATCHED). [outsideDomains]: domains only, never an address; stored sorted, at most 10, the
+ * rest counted in [moreDomains]. Counts are of files (once per kind per owner), [outsideMembers] of distinct outside people.
+ */
+data class DriveOwnerRow(
+    val kind: DriveOwnerKind,
+    val seatId: UUID?,
+    val publicFiles: Int,
+    val linkFiles: Int,
+    val publishedFiles: Int,
+    val outsideFiles: Int,
+    val viaFolder: Int,
+    val folders: Int,
+    val restrictedAgain: Int,
+    val outsideMembers: Int,
+    val outsideDomains: List<String>,
+    val moreDomains: Int,
+    val firstAt: Instant,
+    val lastAt: Instant,
+)
+
+/**
+ * Spec §2.5 and §4.4, `drive_sharing_scan.news`: tenant-wide counts new on the scan, for the briefing. Counts only: no address,
+ * no domain, no file. [since]: where "new" starts (the previous read's end, or 7 days back on a first look). [notCovered]: the
+ * SKU ids whose coverage is SILENT or UNREAD.
+ */
+data class DriveNews(
+    val since: Instant?,
+    val firstLook: Boolean,
+    val public: Int = 0,
+    val link: Int = 0,
+    val published: Int = 0,
+    val outside: Int = 0,
+    val outsideDomains: Int = 0,
+    val members: Int = 0,
+    val incomplete: Boolean = false,
+    val notCovered: List<String> = emptyList(),
+) {
+    companion object {
+        val NONE = DriveNews(since = null, firstLook = false)
+    }
+}
+
+/**
+ * Spec §4.4, one `drive_sharing_scan` row: what one scan's read of the Drive log could see. A name in none of the four sets was
+ * not asked. [fetched] false: refused, unread as a whole, or the stage threw; nothing is then claimed. [boundaryKeys]: Google's
+ * event keys of the counted events in the window's last hour (§2.5), never a file, owner or target.
+ */
+data class DriveSharingScanRecord(
+    val fetched: Boolean,
+    val unavailableReason: String?,
+    val windowStart: Instant,
+    val windowEnd: Instant,
+    val read: Set<String>,
+    val partial: Set<String>,
+    val unread: Set<String>,
+    val notReadable: Set<String>,
+    val eventsSeen: Int,
+    val outsideOwnerEvents: Int,
+    val coverage: Map<String, SkuCoverage>,
+    val news: DriveNews,
+    val boundaryKeys: List<String>,
+    val boundaryComplete: Boolean,
+)
+
+@Repository
+class DriveSharingRepository(private val jdbc: JdbcClient, private val jdbcTemplate: JdbcTemplate, private val mapper: ObjectMapper) {
+
+    /**
+     * The scan row and its owner rows, replacing the job's earlier ones; only while the job is in flight, under its row lock.
+     * Domains are sorted, cut to 253 characters and capped at [MAX_DOMAINS] (the rest in `more_domains`); more than
+     * [MAX_BOUNDARY_KEYS] boundary keys are not kept, and the boundary is then incomplete (spec §2.5).
+     */
+    @Transactional
+    fun save(tenantId: UUID, jobId: UUID, scan: DriveSharingScanRecord, owners: List<DriveOwnerRow>) {
+        jdbc.lockJobInFlight(tenantId, jobId)
+        deleteRows(jdbc, tenantId, jobId)
+        val keys = scan.boundaryKeys.distinct().sorted()
+        val keysKept = keys.size <= MAX_BOUNDARY_KEYS
+        jdbc.sql(
+            """insert into drive_sharing_scan (scan_job_id, tenant_id, fetched, unavailable_reason, window_start, window_end, read_events,
+                                               partial_events, unread_events, not_readable_events, events_seen, outside_owner_events,
+                                               coverage, news, boundary_keys, boundary_complete)
+               values (?, ?, ?, ?, ?, ?, ?::text[], ?::text[], ?::text[], ?::text[], ?, ?, ?::jsonb, ?::jsonb, ?::text[], ?)""",
+        ).params(
+            jobId, tenantId, scan.fetched, scan.unavailableReason?.take(MAX_REASON), Timestamp.from(scan.windowStart), Timestamp.from(scan.windowEnd),
+            scan.read.sorted().toTypedArray(), scan.partial.sorted().toTypedArray(), scan.unread.sorted().toTypedArray(), scan.notReadable.sorted().toTypedArray(),
+            scan.eventsSeen.coerceAtLeast(0), scan.outsideOwnerEvents.coerceAtLeast(0),
+            mapper.writeValueAsString(coverageJson(scan.coverage)), mapper.writeValueAsString(newsJson(scan.news)),
+            (if (keysKept) keys else emptyList()).toTypedArray(), scan.boundaryComplete && keysKept,
+        ).update()
+        // One row per owner key: a duplicate key would break the unique constraint, so the first is kept.
+        val rows = owners.distinctBy { it.kind to it.seatId }
+        if (rows.isEmpty()) return
+        jdbcTemplate.batchUpdate(
+            """insert into drive_sharing_owner (tenant_id, scan_job_id, owner_kind, seat_id, public_files, link_files, published_files,
+                                                outside_files, via_folder, folders, restricted_again, outside_members, outside_domains,
+                                                more_domains, first_at, last_at)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::text[], ?, ?, ?)""",
+            rows.map { r ->
+                val seat = if (r.kind == DriveOwnerKind.UNMATCHED) null else r.seatId
+                val domains = r.outsideDomains.map { it.trim().lowercase() }.filter { it.isNotEmpty() && it.length <= MAX_DOMAIN }.distinct().sorted()
+                val kept = domains.take(MAX_DOMAINS)
+                arrayOf<Any?>(
+                    tenantId, jobId, r.kind.name, seat, r.publicFiles, r.linkFiles, r.publishedFiles, r.outsideFiles, r.viaFolder,
+                    r.folders, r.restrictedAgain, r.outsideMembers, kept.toTypedArray(), r.moreDomains + (domains.size - kept.size),
+                    Timestamp.from(minOf(r.firstAt, r.lastAt)), Timestamp.from(maxOf(r.firstAt, r.lastAt)),
+                )
+            },
+        )
+    }
+
+    fun scan(tenantId: UUID, jobId: UUID): DriveSharingScanRecord? =
+        jdbc.sql("$SELECT_SCAN where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId)
+            .query { rs, _ -> mapScan(rs) }.optional().orElse(null)
+
+    /** The scan's owner rows, in a stable order (kind, then seat). */
+    fun owners(tenantId: UUID, jobId: UUID): List<DriveOwnerRow> =
+        jdbc.sql(
+            """select owner_kind, seat_id, public_files, link_files, published_files, outside_files, via_folder, folders, restricted_again,
+                      outside_members, outside_domains, more_domains, first_at, last_at
+               from drive_sharing_owner where tenant_id = ? and scan_job_id = ? order by owner_kind, seat_id nulls last""",
+        ).params(tenantId, jobId).query { rs, _ ->
+            DriveOwnerRow(
+                DriveOwnerKind.valueOf(rs.getString("owner_kind")), rs.getObject("seat_id", UUID::class.java),
+                rs.getInt("public_files"), rs.getInt("link_files"), rs.getInt("published_files"), rs.getInt("outside_files"),
+                rs.getInt("via_folder"), rs.getInt("folders"), rs.getInt("restricted_again"), rs.getInt("outside_members"),
+                texts(rs, "outside_domains").toList(), rs.getInt("more_domains"),
+                rs.getTimestamp("first_at").toInstant(), rs.getTimestamp("last_at").toInstant(),
+            )
+        }.list()
+
+    /**
+     * Spec §2.5's P: the latest earlier finished scan (COMPLETE or PARTIAL, so never a FAILED one, nor one still running) whose
+     * Drive read was fetched, earlier meaning it started before [beforeJobId] did. Null on a first look.
+     */
+    fun previousFetched(tenantId: UUID, beforeJobId: UUID): DriveSharingScanRecord? =
+        jdbc.sql(
+            """$SELECT_SCAN s where s.tenant_id = ? and s.fetched and s.scan_job_id <> ?
+                 and exists (select 1 from scan_job j where j.tenant_id = s.tenant_id and j.id = s.scan_job_id and j.status in ('COMPLETE', 'PARTIAL')
+                             and j.started_at < (select b.started_at from scan_job b where b.tenant_id = ? and b.id = ?))
+               order by s.window_end desc limit 1""",
+        ).params(tenantId, beforeJobId, tenantId, beforeJobId).query { rs, _ -> mapScan(rs) }.optional().orElse(null)
+
+    /**
+     * Spec §3.4: this scan's `drive:timestamp_last_active_usage` per seat (the latest the usage report gave), for choosing which
+     * seats the coverage probe asks about. Only for that choice: never a sharing fact, and nothing here is a use signal.
+     */
+    fun driveActive(tenantId: UUID, jobId: UUID): Map<UUID, Instant> =
+        jdbc.sql(
+            """select seat_id, max(last_active_at) as at from seat_activity
+               where tenant_id = ? and scan_job_id = ? and signal_key = ? and last_active_at is not null group by seat_id""",
+        ).params(tenantId, jobId, DRIVE_ACTIVE_KEY)
+            .query { rs, _ -> rs.getObject("seat_id", UUID::class.java) to rs.getTimestamp("at").toInstant() }.list().toMap()
+
+    /** Spec §4.5: owner rows go 180 days after their scan's read ended. */
+    fun pruneOwners(olderThan: Instant): Int =
+        jdbc.sql(
+            """delete from drive_sharing_owner o using drive_sharing_scan s
+               where s.tenant_id = o.tenant_id and s.scan_job_id = o.scan_job_id and s.window_end < ?""",
+        ).param(Timestamp.from(olderThan)).update()
+
+    /**
+     * Spec §4.5: boundary keys are emptied 30 days after the read. The boundary is then marked incomplete, so a later scan that
+     * still measured against this one would count only what came after its end: missed at worst, never twice (ruling 681).
+     */
+    fun clearBoundaries(olderThan: Instant): Int =
+        jdbc.sql(
+            """update drive_sharing_scan set boundary_keys = '{}', boundary_complete = false
+               where window_end < ? and cardinality(boundary_keys) > 0""",
+        ).param(Timestamp.from(olderThan)).update()
+
+    private fun mapScan(rs: ResultSet): DriveSharingScanRecord = DriveSharingScanRecord(
+        fetched = rs.getBoolean("fetched"), unavailableReason = rs.getString("unavailable_reason"),
+        windowStart = rs.getTimestamp("window_start").toInstant(), windowEnd = rs.getTimestamp("window_end").toInstant(),
+        read = texts(rs, "read_events"), partial = texts(rs, "partial_events"), unread = texts(rs, "unread_events"),
+        notReadable = texts(rs, "not_readable_events"), eventsSeen = rs.getInt("events_seen"), outsideOwnerEvents = rs.getInt("outside_owner_events"),
+        coverage = coverageOf(mapper.readTree(rs.getString("coverage"))), news = newsOf(mapper.readTree(rs.getString("news"))),
+        boundaryKeys = texts(rs, "boundary_keys").sorted(), boundaryComplete = rs.getBoolean("boundary_complete"),
+    )
+
+    private fun texts(rs: ResultSet, column: String): Set<String> =
+        (rs.getArray(column)?.array as? Array<*>)?.map { it as String }?.toCollection(LinkedHashSet()).orEmpty()
+
+    companion object {
+        const val MAX_DOMAINS = 10
+        const val MAX_DOMAIN = 253
+        const val MAX_BOUNDARY_KEYS = 1000
+        const val MAX_REASON = 120
+        /** The coverage column's own check is 2000 bytes; far more SKUs than any domain holds. */
+        const val MAX_COVERAGE_SKUS = 40
+        /** The news column's own check is 1000 bytes. */
+        const val MAX_NOT_COVERED = 20
+        const val DRIVE_ACTIVE_KEY = "drive:timestamp_last_active_usage"
+        private const val SELECT_SCAN = """select scan_job_id, fetched, unavailable_reason, window_start, window_end, read_events, partial_events,
+                                                  unread_events, not_readable_events, events_seen, outside_owner_events, coverage::text as coverage,
+                                                  news::text as news, boundary_keys, boundary_complete from drive_sharing_scan"""
+
+        /** The two tables, children first: what [ScanResultRepository.deleteResults] clears for a failed scan (spec §4.5). */
+        val TABLES = listOf("drive_sharing_owner", "drive_sharing_scan")
+
+        fun deleteRows(jdbc: JdbcClient, tenantId: UUID, jobId: UUID) {
+            TABLES.forEach { table -> jdbc.sql("delete from $table where tenant_id = ? and scan_job_id = ?").params(tenantId, jobId).update() }
+        }
+
+        private fun coverageJson(coverage: Map<String, SkuCoverage>): Map<String, String> =
+            coverage.entries.sortedBy { it.key }.take(MAX_COVERAGE_SKUS).associate { it.key.take(64) to it.value.name }
+
+        private fun coverageOf(node: JsonNode?): Map<String, SkuCoverage> =
+            node?.takeIf { it.isObject }?.fields()?.asSequence()?.mapNotNull { (sku, v) ->
+                SkuCoverage.entries.firstOrNull { it.name == v.asText() }?.let { sku to it }
+            }?.toMap().orEmpty()
+
+        private fun newsJson(n: DriveNews): Map<String, Any?> = linkedMapOf(
+            "since" to n.since?.toString(), "firstLook" to n.firstLook, "public" to n.public, "link" to n.link, "published" to n.published,
+            "outside" to n.outside, "outsideDomains" to n.outsideDomains, "members" to n.members, "incomplete" to n.incomplete,
+            "notCovered" to n.notCovered.distinct().sorted().take(MAX_NOT_COVERED).map { it.take(64) },
+        )
+
+        /** An empty or unreadable `news` is [DriveNews.NONE]: nothing new is claimed. */
+        private fun newsOf(node: JsonNode?): DriveNews {
+            if (node == null || !node.isObject || node.isEmpty) return DriveNews.NONE
+            fun int(name: String) = node[name]?.takeIf { it.canConvertToInt() }?.intValue()?.coerceAtLeast(0) ?: 0
+            return DriveNews(
+                since = node["since"]?.takeIf { it.isTextual }?.let { runCatching { Instant.parse(it.asText()) }.getOrNull() },
+                firstLook = node["firstLook"]?.asBoolean() ?: false,
+                public = int("public"), link = int("link"), published = int("published"), outside = int("outside"),
+                outsideDomains = int("outsideDomains"), members = int("members"),
+                incomplete = node["incomplete"]?.asBoolean() ?: false,
+                notCovered = node["notCovered"]?.takeIf { it.isArray }?.mapNotNull { it.takeIf { n -> n.isTextual }?.asText() }.orEmpty(),
+            )
+        }
+    }
+}

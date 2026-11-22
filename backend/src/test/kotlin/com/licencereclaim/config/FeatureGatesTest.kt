@@ -161,4 +161,33 @@ class FeatureGatesTest {
         val yml = java.io.File("src/main/resources/application.yml").readText()
         assertThat(yml).contains("drive-sharing:\n    enabled: \${DRIVE_SHARING_ENABLED:false}")
     }
+
+    @Test
+    fun `final review N-6 - four preview lists naming four different customers each open only their own feature, flags off`() {
+        val alerts = tenant("C-alerts")
+        val devices = tenant("C-devices")
+        val groups = tenant("C-groups")
+        val transfers = tenant("C-transfers")
+        val none = tenant("C-none")
+        val gates = FeatureGates(
+            agent(true, false), securityReadsEnabled = false, securityReadsPreviewCustomerIds = "",
+            alertCenterEnabled = false, alertCenterPreviewCustomerIds = "C-alerts",
+            mobileDevicesEnabled = false, mobileDevicesPreviewCustomerIds = "C-devices",
+            groupsAuditEnabled = false, groupsAuditPreviewCustomerIds = "C-groups",
+            dataTransferEnabled = false, dataTransferPreviewCustomerIds = "C-transfers",
+        )
+        fun on(t: Tenant) = listOf(gates.alertCenter(t), gates.mobileDevices(t), gates.groupsAudit(t), gates.dataTransfer(t))
+        fun grants(t: Tenant) = listOf(GrantFeature.ALERT_CENTER, GrantFeature.DEVICES_READ, GrantFeature.GROUPS_READ, GrantFeature.DATA_TRANSFER).map { gates.grantEnabled(t, it) }
+        assertThat(on(alerts)).isEqualTo(listOf(true, false, false, false))
+        assertThat(on(devices)).isEqualTo(listOf(false, true, false, false))
+        assertThat(on(groups)).isEqualTo(listOf(false, false, true, false))
+        assertThat(on(transfers)).isEqualTo(listOf(false, false, false, true))
+        assertThat(on(none)).isEqualTo(listOf(false, false, false, false))
+        for (t in listOf(alerts, devices, groups, transfers, none)) assertThat(grants(t)).describedAs(t.googleCustomerId).isEqualTo(on(t))
+        assertThat(gates.hiddenKinds(devices)).doesNotContainAnyElementsOf(com.licencereclaim.agent.FindingKind.DEVICE_KINDS).containsAll(com.licencereclaim.agent.FindingKind.GROUPS_KINDS)
+        assertThat(gates.hiddenKinds(groups)).doesNotContainAnyElementsOf(com.licencereclaim.agent.FindingKind.GROUPS_KINDS).containsAll(com.licencereclaim.agent.FindingKind.DEVICE_KINDS)
+        assertThat(gates.hiddenKinds(none)).containsAll(com.licencereclaim.agent.FindingKind.DEVICE_KINDS + com.licencereclaim.agent.FindingKind.GROUPS_KINDS)
+        assertThat(gates.dataTransferAnywhere()).isTrue()
+        assertThat(gates.securityReads(alerts) || gates.securityReads(none)).isFalse()
+    }
 }

@@ -362,6 +362,7 @@ Resources:
             - { Name: AGENT_LINK_KEY, Value: "" }
             - { Name: AGENT_SWEEP_INTERVAL_MS, Value: "900000" }
             - { Name: AGENT_ACTION_SWEEP_INTERVAL_MS, Value: "60000" }
+            - { Name: AGENT_TRANSFER_POLL_INTERVAL_MS, Value: "120000" }
             # Rotating LR_TOKEN_KEY (main README): raise the id with the new key, and move the retired
             # keys to Secrets, as the link key above: they decrypt every older stored token.
             - { Name: LR_TOKEN_KEY_ID, Value: "1" }

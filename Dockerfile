@@ -31,7 +31,9 @@ COPY backend/src ./src
 COPY docs/legal /src/docs/legal
 COPY --from=frontend /src/frontend/dist /src/frontend/dist
 # The bundle is already built above: skip the npm step, keep the copy into the jar.
-RUN ./gradlew --no-daemon bootJar -x buildFrontend \
+# 2 GB for Gradle and the Kotlin compiler: Gradle's 512 MB default ran out compiling the backend on 2026-11-22
+# (OutOfMemoryError in compileKotlin, twice, under amd64 emulation on the deploying Mac).
+RUN ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx2g -Pkotlin.daemon.jvmargs=-Xmx2g bootJar -x buildFrontend \
  && find build/libs -name '*.jar' ! -name '*-plain.jar' -exec cp {} /app.jar \; \
  && jar tf /app.jar | grep -q '^BOOT-INF/classes/static/index.html$' \
  && jar tf /app.jar | grep -q '^BOOT-INF/classes/legal/privacy-policy.md$'

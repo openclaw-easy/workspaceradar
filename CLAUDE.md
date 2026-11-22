@@ -40,7 +40,7 @@
 > allow-lists exactly those four.** Rulings: [step 1](docs/decisions/2026-10-28-agent-step1-rulings.md),
 > [step 2](docs/decisions/2026-10-31-agent-step2-rulings.md).
 >
-> **2026-11-20:** settings audit and admin roles built on branch `settings-audit-2026-11` (not merged, not deployed), behind
+> **2026-11-20:** settings audit and admin roles built on branch `settings-audit-2026-11`, merged and deployed 2026-11-20 (V44+V45; off in production, the preview list empty), behind
 > `SECURITY_READS_ENABLED` (default `false`): three new **read-only** scopes (`cloud-identity.policies.readonly`,
 > `admin.directory.orgunit.readonly`, `admin.directory.rolemanagement.readonly`; none on Google's restricted list, the console's
 > "sensitive" label is checked when the owner adds them), asked incrementally from Security, never at

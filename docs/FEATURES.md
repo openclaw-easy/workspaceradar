@@ -411,9 +411,9 @@ Google write has run live yet (no test user on the domain).
     evidence row), and if the seat is gone, a finding has resolved or the licence's product is
     unknown the action is `SKIPPED_CHANGED` there. Outside the lock it makes a **fresh read from
     Google** (if the seat no longer looks as the proposal says the action is `SKIPPED_CHANGED`
-    and nothing is written), then writes. Only these three calls exist (`google/write/`): `DELETE` a licence
+    and nothing is written), then writes. Only these calls exist (`google/write/`): `DELETE` a licence
     assignment, `POST` a licence assignment (the undo of a release) and `PUT` a user's
-    `suspended` flag. An approval the checks hold stays `APPROVED` with a reason
+    `suspended` flag; since 2026-11-21 a fourth, `POST` a data transfer (§30, behind `DATA_TRANSFER_ENABLED`). An approval the checks hold stays `APPROVED` with a reason
     (`SCOPE_REQUIRED`, `RATE_LIMITED`, `SCAN_STALE`, `UNKNOWN_OUTCOME`) and is looked at again.
   - *The evidence row* (`action_evidence`, V29): per attempt, the seat, SKU and product, the
     precondition read and the write verbatim with Google's status and response, who approved and
@@ -441,7 +441,8 @@ Google write has run live yet (no test user on the domain).
     without the admin's approval of that specific change, and logs every change it makes) on
     Connect, `index.html`, the Security screen, the FAQ, the guide, `llms.txt` and the legal pages.
     True with actions off and on.
-  - *The build guard*: `ArchitectureTest` allow-lists exactly the three mutating calls and lets
+  - *The build guard*: `ArchitectureTest` allow-lists exactly the mutating calls (three in step 2, four since the data transfer
+    of 2026-11-21) and lets
     only `agent/ActionExecutor.kt` reference the writer; a test proves the deny rule still fails
     on a synthetic offender.
 - **Deliberate limits:**
@@ -516,7 +517,7 @@ Identity Policy listing per type, paced at 1.1 s, 90 s budget), the org unit tre
 unit (2-step verification, forwarding, mail apps, third-party apps, Drive sharing, Marketplace) as Risky / Fine / Could not tell,
 with the source and a console link. Five settings findings and `ADMIN_ROLE_VIA_GROUP` each raise one REVIEW, no figure; role names
 reach the hygiene table, an "Admin roles" list and Ask Radar's "Who can administer the domain?". The reads never fail a scan
-and never touch a verdict, price or total (ruling 512); nothing is written to Google (three writes, as before). The **archive
+and never touch a verdict, price or total (ruling 512); nothing is written to Google (no new write). The **archive
 action was dropped** (ruling 513), so `admin.directory.user` stays out. Google has not verified the three scopes: the submission
 package, first preview run and rollback SQL are in `OAUTH-VERIFICATION.md`, "Third submission"; walked on the local harness as
 `docs/E2E.md` step 13.
@@ -531,7 +532,7 @@ outside your domain" lists, per file owner (or, for shared drives, the account t
 web, published, made shareable with anyone who has the link, or shared outside with the outside domains, and outside people added
 to shared drives; Home gets a "What changed" line and a chip, the briefing a counts-only `DRIVE_SHARING` part that names nobody and
 no outside domain, Ask Radar one chip. `DRIVE_FILES_PUBLIC` raises one REVIEW per seat with files still open to anyone, no figure and
-no action: Radar never changes sharing (three writes, as before). Unknown is never "none": a refused, cut-short or silent read, or an
+no action: Radar never changes sharing (no new write). Unknown is never "none": a refused, cut-short or silent read, or an
 edition Google does not log, says which. Radar keeps no file name, no file id (raw or hashed) and no shared drive name, and keeps
 outside people as domains only; `DriveSharingPrivacyTest` and the harness's `driveSecretStored` check it. It is a history of changes,
 not the current state. Walked on the local harness as `docs/E2E.md` step 15; the owner's live checks (spec §9, check 1 the gate:
@@ -562,7 +563,13 @@ for a new admin, 2-step verification off for an admin, an email monitor, a mailb
 Google's hijacked, password-leak and government-attack warnings. Migration V50; rollback past it needs
 `infra/lightsail/rollback-admin-log-poll.sql`. Walked on the local harness as `docs/E2E.md` step 17.
 
-### 27. Google's alerts — built 2026-11-21 on `alert-center-2026-11`, not merged, not deployed, off
+> **§27 to §30 in production (2026-11-22):** merged to master at 2918125e and deployed 2026-11-22; `ALERT_CENTER_ENABLED`,
+> `MOBILE_DEVICES_ENABLED`, `GROUPS_AUDIT_ENABLED` and `DATA_TRANSFER_ENABLED` are off, and each preview list holds the owner's tenant
+> only. Their five scopes are not yet on Google's consent screen, so each grant fails at Google (`invalid_scope`) until the owner adds
+> them after the Product Hunt launch on 24 Nov (`OAUTH-VERIFICATION.md`, "Fourth submission"). The final review's fixes are on branch
+> `wave2-fixes-2026-11`, not merged, not deployed.
+
+### 27. Google's alerts — built 2026-11-21 on `alert-center-2026-11`; merged to master (2918125e) and deployed 2026-11-22, off (owner's tenant in the preview list)
 
 Behind `ALERT_CENTER_ENABLED` and `ALERT_CENTER_PREVIEW_CUSTOMER_IDS` (default off/empty) ([spec](superpowers/specs/2026-11-21-alert-center-design.md),
 rulings 900 to 922 in `docs/decisions/2026-11-21-alert-center-rulings.md`; research item #18). **One new sensitive scope,
@@ -577,7 +584,7 @@ finding, no Ask chip. Migration V51; rollback past it needs `infra/lightsail/rol
 as `docs/E2E.md` step 18. **Google's guide says the API needs a service account with domain-wide delegation; live check 1 (spec §9)
 decides whether the admin's own grant works at all.**
 
-### 28. Phones and tablets — built 2026-11-21 on `mobile-devices-2026-11`, not merged, off
+### 28. Phones and tablets — built 2026-11-21 on `mobile-devices-2026-11`; merged to master (2918125e) and deployed 2026-11-22, off (owner's tenant in the preview list)
 
 Behind `MOBILE_DEVICES_ENABLED` (default off) and `MOBILE_DEVICES_PREVIEW_CUSTOMER_IDS` ([spec](superpowers/specs/2026-11-21-mobile-devices-design.md),
 rulings 1000 to 1040 in `docs/decisions/2026-11-21-mobile-devices-rulings.md`; research item #22). **One new optional read-only scope,**
@@ -593,7 +600,7 @@ An empty list is never "no phones" (Google lists devices only while mobile manag
 `docs/E2E.md` step 20; the owner's live checks (spec §10) come before the flag goes on. Rolling back past V53 once the read was on:
 `infra/lightsail/rollback-mobile-devices.sql` first.
 
-### 29. Groups open to the internet or to outside members — built 2026-11-21 on `groups-audit-2026-11`, merged on the integration branch, not deployed, off
+### 29. Groups open to the internet or to outside members — built 2026-11-21 on `groups-audit-2026-11`; merged to master (2918125e) and deployed 2026-11-22, off (owner's tenant in the preview list)
 
 Behind `GROUPS_AUDIT_ENABLED` (default off) and `GROUPS_AUDIT_PREVIEW_CUSTOMER_IDS` ([spec](superpowers/specs/2026-11-21-groups-audit-design.md),
 rulings 950 to 999 in `docs/decisions/2026-11-21-groups-audit-rulings.md`; research item #20). **Two new optional scopes**, asked together
@@ -610,7 +617,7 @@ it needs `infra/lightsail/rollback-groups-audit.sql`. Walked on the local harnes
 
 ---
 
-### 30. Transfer a leaver's files — built 2026-11-21 on `data-transfer-2026-11`, not merged, off
+### 30. Transfer a leaver's files — built 2026-11-21 on `data-transfer-2026-11`; merged to master (2918125e) and deployed 2026-11-22, off (owner's tenant in the preview list)
 
 Research item #19, extending the leaver checklist (#6 of the gap analysis; admin-log spec §3). Spec
 `docs/superpowers/specs/2026-11-21-data-transfer-design.md`, rulings 1050 to 1085 in `docs/decisions/2026-11-21-data-transfer-rulings.md`.

@@ -82,6 +82,17 @@ class MobileDeviceRepository(private val jdbc: JdbcClient, private val jdbcTempl
                 )
             }.optional().orElse(null)
 
+    /**
+     * Ruling 1041 (final review M-3, ruling 933 carried over): whether the tenant's latest finished scan asked Google for the devices and
+     * was told the token may not read them (REFUSED `PERMISSION_DENIED`, ruling 1031). Then "Allow again" starts a scan at once.
+     */
+    fun latestReadDenied(tenantId: UUID): Boolean =
+        jdbc.sql(
+            """select s.status = 'REFUSED' and s.reason = ? from scan_job j
+               left join mobile_device_scan s on s.tenant_id = j.tenant_id and s.scan_job_id = j.id
+               where j.tenant_id = ? and j.status in ('COMPLETE', 'PARTIAL') order by j.started_at desc limit 1""",
+        ).params(com.licencereclaim.google.MobileDeviceRead.PERMISSION_DENIED, tenantId).query { rs, _ -> rs.getBoolean(1) }.optional().orElse(false)
+
     /** The scan's rows, in a stable order (seat, then last sync, newest first). */
     fun devices(tenantId: UUID, jobId: UUID): List<MobileDeviceRow> =
         jdbc.sql(

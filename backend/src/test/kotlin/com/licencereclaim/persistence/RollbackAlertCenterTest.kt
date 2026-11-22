@@ -56,4 +56,18 @@ class RollbackAlertCenterTest : ApiTestBase() {
         run()
         assertThat(listOf("agent_finding", "agent_proposal", "agent_briefing", "alert_center_alert").map { count(it, t) }).isEqualTo(before)
     }
+
+    @Test
+    fun `final review M-4 - a pending ALERT_CENTER grant mark goes, another feature's stays, and a second run changes nothing`() {
+        val t = tenants.create("C-rb-ac", "rb-ac.test").id
+        val ids = listOf("rb-ac-own", "rb-ac-other")
+        RollbackGrantMarks.session(jdbc, ids[0], RollbackGrantMarks.serialised(t, com.licencereclaim.auth.GrantFeature.ALERT_CENTER, "/security?grant=ALERT_CENTER#google-alerts"))
+        RollbackGrantMarks.session(jdbc, ids[1], RollbackGrantMarks.serialised(t, com.licencereclaim.auth.GrantFeature.DEVICES_READ))
+
+        run()
+        assertThat(RollbackGrantMarks.remaining(jdbc, ids)).containsExactly(ids[1])
+        run()
+        assertThat(RollbackGrantMarks.remaining(jdbc, ids)).containsExactly(ids[1])
+        RollbackGrantMarks.drop(jdbc, ids)
+    }
 }

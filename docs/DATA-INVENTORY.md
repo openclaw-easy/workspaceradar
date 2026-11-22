@@ -10,8 +10,10 @@ files, this document is out of date until you update it. A privacy policy built 
 inventory makes claims that are no longer true, which is Rule 9 applied to legal text.
 
 *Derived from `backend/src/main/resources/db/migration/` (V1–V54) and the classes named below;
-re-checked 2026-11-21 for Google's alerts, the groups audit, phones and tablets and data transfers, merged on the integration branch,
-not deployed, all off (`ALERT_CENTER_ENABLED`; V51: `alert_center_scan`, `alert_center_alert`; the new optional scope `apps.alerts`, asked only from
+re-checked 2026-11-21 for Google's alerts, the groups audit, phones and tablets and data transfers, merged to `master` (2918125e) and
+deployed 2026-11-22, all four flags off, the owner's tenant in each preview list, the five new scopes not yet on Google's consent
+screen (re-checked 2026-11-22 after the final review: the transfer grant's return now carries `?grant=DATA_TRANSFER`, and the rollback
+files clear their own pending grant marks; nothing stored changed) (`ALERT_CENTER_ENABLED`; V51: `alert_center_scan`, `alert_center_alert`; the new optional scope `apps.alerts`, asked only from
 Security; per alert only, no address kept; `GROUPS_AUDIT_ENABLED`; V52: `groups_audit_scan`, `groups_audit_group`; two new optional
 scopes, `admin.directory.group.readonly` and `apps.groups.settings`, read only; no member address or outside person kept, only counts
 and domains; three `agent_finding` kinds naming groups, up to 500 group addresses each to carry them across capped reads;
@@ -74,9 +76,10 @@ scopes, checked 2026-09-27 (support.google.com/cloud/answer/13464325), contains 
 never uses the manage half except for an approved action (agent step 2, built 2026-10-31, only
 with `AGENT_ACTIONS_ENABLED=true`, which is on in production since 2026-10-31; no Google write had
 run live by that evening). `google/HttpGoogleWorkspaceClient.kt` (scans) only issues `GET`
-requests. The mutating calls live in `google/write/` and are exactly three: `DELETE` a licence
-assignment (release), `POST` a licence assignment (re-assign, the undo of a release) and `PUT` a
-user's `suspended` flag. `ArchitectureTest` allow-lists exactly those and lets only
+requests. The mutating calls live in `google/write/` and are exactly four (§1): `DELETE` a licence
+assignment (release), `POST` a licence assignment (re-assign, the undo of a release), `PUT` a
+user's `suspended` flag and, since 2026-11-21 behind `DATA_TRANSFER_ENABLED` and under its own scope, `POST` a data
+transfer (`transfers.insert`, which cannot be undone). `ArchitectureTest` allow-lists exactly those and lets only
 `agent/ActionExecutor.kt` reference the writer, which runs only for a proposal an admin approved. The Connect screen says this
 before the admin reaches Google's consent screen.
 

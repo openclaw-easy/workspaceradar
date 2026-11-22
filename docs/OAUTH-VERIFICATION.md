@@ -98,9 +98,10 @@ scopes, texts, console steps, the first preview run, rolling back and the film.
 
 The scan only reads: `HttpGoogleWorkspaceClient` issues `GET` requests, and `ArchitectureTest`
 fails the build if a file both names a Google API host and makes a write call, except the
-allow-listed `google/write/` package (agent step 2, from 2026-10-31), which makes exactly three
+allow-listed `google/write/` package (agent step 2, from 2026-10-31), which makes exactly four
 calls and only for a proposal the administrator approved: remove a licence assignment, assign a
-licence (the undo), and set a user's `suspended` flag. Data is fetched only when the connected
+licence (the undo), set a user's `suspended` flag, and (since 2026-11-21, behind `DATA_TRANSFER_ENABLED` and under its own
+scope, "Fourth submission" below) insert a data transfer. Data is fetched only when the connected
 administrator starts a scan or the weekly rescan runs.
 
 Sections 1–4 below are what the app asks for at connect (unchanged). The fifth,
@@ -375,7 +376,8 @@ The ten setting types (`google/PolicySettings.kt`): `security.two_step_verificat
 `security.two_step_verification_enforcement`, `security.two_step_verification_enforcement_factor`, `gmail.auto_forwarding`,
 `gmail.imap_access`, `gmail.pop_access`, `api_controls.unconfigured_third_party_apps`, `drive_and_docs.external_sharing`,
 `workspace_marketplace.apps_access_options`, `workspace_marketplace.apps_allowlist`. Nothing is written: none of the ten is
-"Mutate supported", and `ArchitectureTest` still allow-lists exactly three Google writes, all in `google/write/`.
+"Mutate supported", and `ArchitectureTest` allow-lists exactly four Google writes, all in `google/write/` and none under these
+scopes (three when this was drafted; the fourth, a data transfer, since 2026-11-21).
 
 ### Justification per scope (the long form; paste where the console asks per scope)
 
@@ -544,6 +546,184 @@ no suspension: neither is in this request.
 
 PAID_SENTENCE: the settings check needs no paid plan (the reads run on the scan the grant starts, ruling 516: a free domain
 whose free scan is used reads them on its next scan); say so, or delete it.
+
+## Fourth submission (planned after 24 Nov; wave 2: alerts, groups, phones and tablets, data transfers)
+
+**State on 2026-11-22.** The four features are merged to `master` (2918125e) and deployed 2026-11-22, each flag off, the owner's
+tenant in each preview list. **Nothing is saved in the console yet:** the five scopes below are not on the consent screen, so every
+grant for them fails at Google (`invalid_scope`) and the app says "Google did not offer this permission" (final review N-1). The
+owner adds them after the Product Hunt launch on 24 Nov, so the consent screen does not change during the launch. Consolidated on
+2026-11-22 from the four specs' "Google submission" sections (alert center §10, groups audit §9, mobile devices §10, data transfer
+§10); this section wins where they differ. The brief for it said "six scopes"; the four features add **five**.
+
+**Combine with the third submission if it is still unsent.** The settings audit's three scopes ("Third submission" above) are also
+not saved. One Data Access save and one video can cover both (ruling 506's reasoning: every save opens a review): add all eight
+scopes, paste both sets of justifications, and film both shot lists in one take.
+
+| | Scopes |
+|---|---|
+| Added (incremental, never at connect) | `https://www.googleapis.com/auth/apps.alerts` (Security, "Google's alerts"); `https://www.googleapis.com/auth/admin.directory.device.mobile.readonly` (Security, "Phones and tablets"); `https://www.googleapis.com/auth/admin.directory.group.readonly` and `https://www.googleapis.com/auth/apps.groups.settings` (Security, "Groups", one consent); `https://www.googleapis.com/auth/admin.datatransfer` (asked when the administrator approves their first transfer of a suspended leaver's files) |
+| Kept (verified 2026-11-05) | `admin.directory.user.readonly`, `admin.reports.usage.readonly`, `admin.reports.audit.readonly`, `apps.licensing`, `openid`, `email`, `profile` |
+| Not requested | `admin.directory.user` (suspensions off, ruling 91); any Gmail, Drive or Calendar content scope (CLAUDE.md §3) |
+
+Each is asked by `GET /oauth2/grant?feature=…` (`ALERT_CENTER`, `DEVICES_READ`, `GROUPS_READ`, `DATA_TRANSFER`), the connect set
+plus the feature's scopes, `include_granted_scopes=true`, from a signed-in session by the account that connected the domain, and
+only while the feature's flag or preview list is on for that domain (otherwise the grant endpoint is a 404). None is restricted;
+`apps.alerts`, `apps.groups.settings` and `admin.datatransfer` are worded by Google as "see and delete" or "view and manage".
+
+### APIs to enable (Google Cloud project `workspaceradar`)
+
+- **Google Workspace Alert Center API** (`alertcenter.googleapis.com`): **enabled 2026-11-22.**
+- **Groups Settings API** (`groupssettings.googleapis.com`): **enabled 2026-11-22.**
+- **Admin SDK API** (`admin.googleapis.com`): already on; it serves Directory's groups and mobile devices and the Data Transfer API.
+- (The third submission's **Cloud Identity API**, if that one is combined with this.)
+
+### What the code calls
+
+| Scope | Calls (all in `HttpGoogleWorkspaceClient` and `google/write/`) |
+|---|---|
+| `apps.alerts` | `alerts.list` only (`GET alertcenter.googleapis.com/v1beta1/alerts`), once a scan, `filter=createTime >= …` 30 days, `orderBy=createTime desc`, `pageSize=100`, `fields=nextPageToken,alerts(alertId,createTime,type,source,deleted,metadata(status,severity))`, at most 5 pages. Never `get`, `delete`, `undelete`, `batchDelete`, `batchUndelete`, `feedback` or `settings` (`ArchitectureTest`) |
+| `admin.directory.device.mobile.readonly` | `mobiledevices.list` only, once a scan, `projection=FULL`, `fields=nextPageToken,mobiledevices(resourceId,email,model,os,type,status,lastSync,deviceCompromisedStatus,encryptionStatus)`, at most 30 pages of 100. Never `mobiledevices.action` or `delete` (`ArchitectureTest`) |
+| `admin.directory.group.readonly` | `groups.list` (`fields=nextPageToken,groups(id,email,name,directMembersCount)`) and `members.list` (`fields=nextPageToken,members(id,email,role,type)`) for the first 200 groups |
+| `apps.groups.settings` | `groups.get` of the Groups Settings API only, `fields=email,whoCanJoin,whoCanViewGroup,whoCanViewMembership,whoCanPostMessage,allowExternalMembers`. Never `groups.update` or `groups.patch` (`ArchitectureTest`) |
+| `admin.datatransfer` | `applications.list`, `transfers.list` (the leaver's earlier transfers), **`transfers.insert` once per transfer an administrator approved** (the fourth Google write, `google/write/`, run only by `ActionExecutor` for an approved proposal, recorded in `action_evidence`; it cannot be undone), and `transfers.get` until Google reports it finished |
+
+`ArchitectureTest` allow-lists exactly four Google writes, all in `google/write/`: release a licence, re-assign it, set
+`suspended` (off in production), and the data transfer.
+
+### Justification per scope (paste where the console asks per scope)
+
+**`apps.alerts`**
+
+> WorkspaceRadar shows a Google Workspace administrator the alerts Google's alert center raised for their own domain in the last
+> 30 days (for example a leaked password, a suspicious sign-in, a compromised device or a domain data export), counted by type with
+> their severity and status, on the app's Security page and as a count in the weekly email the administrator subscribes to. The app
+> calls only alerts.list, with a field mask that leaves out each alert's details and assignee; it stores each alert's identifier,
+> type, source, creation time, status and severity, never the people or devices an alert names. It never deletes, restores or changes an
+> alert. Google offers no read-only scope for alerts, so apps.alerts is the narrowest one available. The permission is requested
+> only when the administrator presses "Allow Radar to read Google's alerts" on the Security page, never at sign-in.
+
+**`admin.directory.device.mobile.readonly`**
+
+> Used only when the administrator opens "Phones and tablets" on the Security screen and allows it. WorkspaceRadar lists the
+> domain's mobile devices with the Directory API (`mobiledevices.list`, read-only, with a field mask) to show which phones and
+> tablets still hold the work account of a suspended or archived user, which ones Google reports as compromised, and which
+> have not synced for 90 days, next to each user's licence. It reads only each device's type, model, operating system, status,
+> last sync time, compromised and encryption status and owner address, and Google's id for the device, used in memory only to
+> count it once and never stored. It never reads IMEI, serial number, MAC address, phone
+> number or installed apps, and it never approves, blocks, wipes or deletes a device: the administrator does that in the Admin
+> console. The read-only scope is the narrowest that permits `mobiledevices.list`.
+
+**`admin.directory.group.readonly` and `apps.groups.settings`** (one consent; paste under each)
+
+> WorkspaceRadar helps Google Workspace administrators audit their domain; with this permission it only reads. With admin.directory.group.readonly it lists the
+> domain's groups (address, name, member count) and each group's direct members (role, type and the domain of each address) to show
+> the administrator which groups have members outside the domain and which are owned only by suspended or archived users. With
+> apps.groups.settings it calls only groups.get, to read six settings of each group (who can join, who can view the group and its
+> membership, who can post, whether outside members are allowed), to show which groups anyone on the internet can join or read.
+> Google offers no read-only scope for group settings; the app never calls groups.update or groups.patch, which a build-time test
+> enforces, and the app's screen tells the administrator so before Google's consent screen. Member addresses are not stored: only
+> counts and outside domains, and suspended users are matched to the administrator's own accounts. Both scopes are requested only
+> when the administrator presses "Allow in Google" in the app's Security screen.
+
+**`admin.datatransfer`**
+
+> WorkspaceRadar helps a Google Workspace administrator offboard people who have left. On the leaver checklist, for a
+> suspended account, the administrator can choose a colleague and approve the transfer of the leaver's Google Drive files
+> (and, if they tick it, their future calendar events) to that colleague. The app uses the Data Transfer API only for that:
+> applications.list to confirm Drive and Calendar can be transferred in the domain, transfers.list to make sure no transfer
+> from that person is already under way, transfers.insert once for the transfer the administrator approved, and transfers.get
+> to show its status until Google reports it complete. Nothing is transferred without the administrator choosing the
+> recipient and confirming that it cannot be undone. The app never reads file contents or names; it keeps Google's request
+> and answer for each call it makes (the transfer id, the two accounts' ids and the status), as the record of the administrator's approval. The scope is requested only when the administrator approves their first transfer, never at sign-in.
+
+### The combined box (Data Access): sentences to add
+
+Append to the box saved on 2026-11-03 (or to the third submission's combined box, if it goes in the same save):
+
+> Asked only when the administrator allows each on the Security screen, never at sign-in: apps.alerts lists Google's own alerts
+> for the domain (alerts.list only, no alert details or assignee; Google offers no read-only alert scope, and the app never deletes
+> or changes an alert); admin.directory.device.mobile.readonly lists the domain's phones and tablets (mobiledevices.list only, no
+> device identifier kept; the app never wipes, blocks or approves a device); admin.directory.group.readonly and
+> apps.groups.settings list the groups, their direct members (role, type and address domain only) and six settings of each, to show
+> groups open to the internet or to outside members (groups.get only; the app never changes a group). Asked only when the
+> administrator approves the first transfer of a suspended leaver's files to a colleague: admin.datatransfer, used only for the
+> transfers the administrator approved (transfers.insert once each) and to show where they stand. No narrower scope exists for any
+> of these.
+
+### Console steps (the owner, after 24 Nov)
+
+1. The two APIs above are enabled (done 2026-11-22). Admin SDK API is on.
+2. Google Auth Platform → Data Access → Add or remove scopes → paste the five scopes (and the third submission's three, if
+   combined) → Update. **Each must be listed as sensitive**; if one is listed as restricted, stop (CLAUDE.md §3). **Do not save
+   yet.** Adding them is what stops `invalid_scope`: from then on the grants reach Google's screen (unverified, for the
+   developer's own domain only).
+3. Leave the Marketplace SDK's App Configuration scopes as they are (an admin install grants the connect set; these are asked at
+   the moment of use).
+4. The live checks of each spec on the owner's tenant, test users only: alert center §9 (check 1, the gate, first: Google's
+   guide says a service account may be required), groups audit §8, mobile devices §10, data transfer §11. A failed gate keeps that
+   feature off and out of the save.
+5. Film (below), upload unlisted.
+6. **One save** on Data Access with the justifications, the combined box and the video link; submit in the Verification Center
+   and reply on Google's thread (below).
+7. On approval, per feature: the flag `=true` in the instance's `.env` and its preview list emptied, then deploy. Update this file,
+   `docs/STATUS.md` §0 and `CLAUDE.md`.
+
+### The film (combined shot list; the owner records)
+
+Prerequisites: every earlier grant revoked at myaccount.google.com/permissions, so each consent screen shows in full; the four
+preview lists holding the owner's customer id; a suspended, still-licensed test user with a phone signed in (for the device and
+transfer shots) and an active test colleague to receive the files; one test group open to the internet, one with an outside
+member, one owned only by the suspended test user; a recent alert in the alert center if there is one. The client id readable in
+the address bar on every Google screen.
+
+1. Landing → Connect → consent with every connect scope readable → Home after the scan (the verified scopes, briefly).
+2. **Alerts.** Security → "Google's alerts": the offer quoting "See and delete your domain's alerts" and saying Radar only reads →
+   "Allow Radar to read Google's alerts" → Google's additional-access screen with the `apps.alerts` line → Continue → back on
+   Security, "Permission granted.", the scan runs → the table by type, severity, status and latest day, the summary line → "Open the
+   alert center in the Admin console": the same alerts in Google's console → Home's "What changed" (or the weekly email) with the
+   counts-only alert line.
+3. **Phones and tablets.** Security → "Phones and tablets" → "Allow Radar to read phones and tablets" → Google's screen listing the
+   one scope → Allow → the scan runs → the summary, the leaver's phone, the compromised chip; Admin console → Devices → Mobile
+   devices beside it, the same device and its last sync → the leaver's review on Home, its console link opens Devices; the
+   narration says Radar never wipes or blocks → People: the device count beside the leaver's seat.
+4. **Groups.** Security → "Groups": the offer's sentence about "view and manage" in view → "Allow in Google" → Google's screen with
+   both scopes → allow → "Permission granted.", the scan, then "Groups": the open group's chip, the partner group's outside domain,
+   the group owned by the suspended test user → Home's three reviews, "Review in the Admin console" opens the Admin console's
+   Groups page → in the Admin console, make the open test group invited-only, rescan, that finding gone.
+5. **Data transfer.** People → Leavers → the suspended test user's checklist at Data transfer → "Transfer files…" → the dialog:
+   the "cannot be undone" sentence, choosing the colleague, the calendar box and its caveat, ticking the acknowledgement →
+   "Transfer files" → Google's incremental screen showing only "View and manage data transfers between users in your
+   organization" → allow → back on People ("Permission granted.") → the step shows Requested, then In progress or Completed →
+   Activity → Actions → Details with the request and Google's answer → the Admin console's Data transfers page (or the colleague's
+   My Drive transfer folder) showing the same transfer.
+6. myaccount.google.com/permissions: WorkspaceRadar's access, the new permissions listed; Radar's Settings → Permissions.
+
+(If combined with the third submission, its shots 4 to 6 go between 1 and 2 here.)
+
+### Reply to Google (draft)
+
+> Hello,
+>
+> We are adding five scopes to project 914438602226, each requested incrementally, only when an administrator uses the feature;
+> the consent screen at connect is unchanged: https://www.googleapis.com/auth/apps.alerts (Google's alert list, listed only),
+> https://www.googleapis.com/auth/admin.directory.device.mobile.readonly (the mobile device list, read only),
+> https://www.googleapis.com/auth/admin.directory.group.readonly and https://www.googleapis.com/auth/apps.groups.settings (groups,
+> their members and settings, read only), and https://www.googleapis.com/auth/admin.datatransfer (a transfer of a suspended
+> leaver's Drive files, and optionally future calendar events, to a colleague, made only for the transfer the administrator
+> approved). Nothing is deleted or changed with the first four. The four scopes verified on 5 November are unchanged.
+>
+> Demonstration video: VIDEO_LINK. It shows the consent flow with the client ID visible, each additional-access screen, each
+> feature in the app beside the same data in the Admin console, a group changed in the Admin console and seen by the app after a
+> rescan, and a transfer approved in the app and shown on the Admin console's Data transfers page.
+>
+> Test access is as before: any super administrator of a Workspace domain can connect at https://workspaceradar.com. PAID_SENTENCE
+>
+> Regards, WorkspaceRadar
+
+PAID_SENTENCE: the three reads need no paid plan; approving a transfer does ("Approving a transfer needs the paid plan; tell us
+the domain and we will enable it", then add it to `BILLING_COMP_CUSTOMER_IDS`). Each feature is also behind its preview list
+until approval: a reviewer's domain must be added to the four `*_PREVIEW_CUSTOMER_IDS` lists for the test, and taken out after.
 
 ## Other fields
 

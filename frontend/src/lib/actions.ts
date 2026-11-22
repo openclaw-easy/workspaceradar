@@ -637,12 +637,25 @@ const GRANT_FAILED = "The permission could not be stored. Try again in a minute.
 const GRANT_ERROR: Record<string, string> = {
   wrong_account: "That was a different Google account. Grant the permission from the account that connected this domain.",
   cancelled: "Google's permission screen was closed. Nothing changed.",
+  // Final review N-1: Google answered with an error of its own (such as `invalid_scope`), not the admin closing the screen.
+  not_offered: "Google did not offer this permission. Nothing changed.",
   failed: GRANT_FAILED,
   partial: "Google stored the permission without the one to suspend users. Grant it again and leave every box ticked.",
 };
 
-/** What the permission screen's return trip (`?granted=1` / `?grant_error=`) tells the admin, or null when it says nothing. */
 export const APPROVALS_RUNNING_NOW = "Waiting approvals are running now.";
+
+/**
+ * Final review M-1 (ruling 1105): the transfer grant's return to its leaver. The approval is already stored, so "nothing changed" would
+ * be false; what is true is that nothing was sent, and that the transfer still waits for the permission.
+ */
+const TRANSFER_GRANT_ERROR: Record<string, string> = {
+  cancelled: "Google's permission screen was closed, so nothing was sent. The transfer waits for the permission: allow it again, or withdraw it.",
+  not_offered: "Google did not offer the permission to transfer data, so nothing was sent. The transfer waits for it: try again later, or withdraw it.",
+  partial: "Google stored the permission without the one to transfer data, so nothing was sent. Allow it again and leave the box ticked.",
+};
+
+/** What the permission screen's return trip (`?granted=1` / `?grant_error=`) tells the admin, or null when it says nothing. */
 
 export function grantNoticeOf(
   granted: string | null,
@@ -658,6 +671,7 @@ export function grantNoticeOf(
     return { severity: "error", text: fromSettings ? SECURITY_GRANT_PARTIAL_FROM_SETTINGS : SECURITY_GRANT_PARTIAL };
   }
   if (error === "partial" && feature === "GROUPS_READ") return { severity: "error", text: GROUPS_GRANT_PARTIAL };
+  if (error !== null && feature === "DATA_TRANSFER" && TRANSFER_GRANT_ERROR[error]) return { severity: "error", text: TRANSFER_GRANT_ERROR[error] };
   if (error !== null) return { severity: "error", text: GRANT_ERROR[error] ?? GRANT_FAILED };
   if (granted === "1") return { severity: "success", text: "Permission granted." };
   return null;

@@ -123,6 +123,7 @@ enum class GrantFeature(val scopes: List<String>) {
 
     /** Phones and tablets, read only (mobile devices spec 2026-11-21 §7). */
     DEVICES_READ(listOf(OAuthScopes.DEVICES_READ)),
+
     /** Groups, their members and their settings, read only (groups audit spec §5). */
     GROUPS_READ(OAuthScopes.GROUPS_READ),
 

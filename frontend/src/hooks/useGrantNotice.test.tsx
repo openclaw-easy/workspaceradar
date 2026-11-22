@@ -4,9 +4,9 @@ import { MemoryRouter, useLocation } from "react-router";
 import { describe, expect, it } from "vitest";
 import { useGrantNotice } from "./useGrantNotice";
 
-function render(path: string, feature?: "SECURITY_READ" | "ALERT_CENTER") {
+function render(path: string, feature?: "SECURITY_READ" | "ALERT_CENTER" | "DATA_TRANSFER", hash?: string) {
   const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter initialEntries={[path]}>{children}</MemoryRouter>;
-  return renderHook(() => ({ notice: useGrantNotice(feature), search: useLocation().search }), { wrapper });
+  return renderHook(() => ({ notice: useGrantNotice(feature, hash), search: useLocation().search }), { wrapper });
 }
 
 const READ_PARTIAL =
@@ -53,6 +53,16 @@ describe("useGrantNotice", () => {
     await waitFor(() => expect(mine.result.current.search).toBe(""));
     expect(mine.result.current.notice?.text).toBe("Google stored the permission without access to your domain's alerts. Allow it again and leave the box ticked.");
     expect(render("/security?granted=1", "ALERT_CENTER").result.current.notice).toBeNull();
+  });
+
+  it("the transfer grant's return trip is its leaver's alone, marked or not, and no other screen takes it (final review M-1)", async () => {
+    expect(render("/people?grant=DATA_TRANSFER&granted=1#leaver-s1", "DATA_TRANSFER", "#leaver-s2").result.current.notice).toBeNull();
+    expect(render("/people?grant=DATA_TRANSFER&granted=1#leaver-s1").result.current.notice).toBeNull();
+    expect(render("/people?grant=DATA_TRANSFER&granted=1#leaver-s1", "SECURITY_READ").result.current.notice).toBeNull();
+    const mine = render("/people?grant=DATA_TRANSFER&grant_error=partial#leaver-s1", "DATA_TRANSFER", "#leaver-s1");
+    await waitFor(() => expect(mine.result.current.search).toBe(""));
+    expect(mine.result.current.notice?.text).toMatch(/^Google stored the permission without the one to transfer data/);
+    expect(render("/people?granted=1#leaver-s1", "DATA_TRANSFER", "#leaver-s1").result.current.notice?.text).toBe("Permission granted.");
   });
 
   it("leaves a lone marker alone: there is no result to show", () => {

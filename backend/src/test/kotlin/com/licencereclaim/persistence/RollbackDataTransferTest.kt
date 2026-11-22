@@ -67,4 +67,18 @@ class RollbackDataTransferTest : ActionsTestBase() {
         tenants.delete(t)
         assertThat(count("select count(*) from rollback_data_transfer_evidence where tenant_id = ?", t)).describedAs("removed with its tenant").isZero()
     }
+
+    @Test
+    fun `final review M-4 - a pending DATA_TRANSFER grant mark goes, another feature's stays, and a second run changes nothing`() {
+        val t = tenants.create("C-rb-dt", "rb-dt.test").id
+        val ids = listOf("rb-dt-own", "rb-dt-other")
+        RollbackGrantMarks.session(jdbc, ids[0], RollbackGrantMarks.serialised(t, com.licencereclaim.auth.GrantFeature.DATA_TRANSFER, "/people?grant=DATA_TRANSFER#leaver-x"))
+        RollbackGrantMarks.session(jdbc, ids[1], RollbackGrantMarks.serialised(t, com.licencereclaim.auth.GrantFeature.DIRECTORY_WRITE))
+
+        run()
+        assertThat(RollbackGrantMarks.remaining(jdbc, ids)).containsExactly(ids[1])
+        run()
+        assertThat(RollbackGrantMarks.remaining(jdbc, ids)).containsExactly(ids[1])
+        RollbackGrantMarks.drop(jdbc, ids)
+    }
 }

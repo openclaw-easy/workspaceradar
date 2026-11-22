@@ -82,6 +82,7 @@ class FeatureGates(
      * People's count and the device findings. Off: no request, no row, no surface, the kinds hidden.
      */
     fun mobileDevices(t: Tenant): Boolean = mobileDevicesEnabled || t.googleCustomerId in mobileDevicesPreview
+
     /** The Google customer ids the groups audit is previewed for while its flag is off (groups audit spec §5, ruling 950). */
     val groupsAuditPreview: Set<String> = idSet(groupsAuditPreviewCustomerIds)
 

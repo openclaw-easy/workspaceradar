@@ -61,3 +61,10 @@ why, and what it costs if wrong.
 1039. **The leaver checklist's device lines are for suspended leavers only (re-review R-2).** A deleted account's devices match no seat and are not listed on Security, so a `USER_GONE` leaver keeps the line as before ("Groups, devices, … are not in what Radar reads"). Costs if wrong: none.
 1040. **A partial read whose pages held no device says only that Radar could not read all of Google's list (re-review R-3),** never "Google lists at least 0 phones or tablets" and never the empty sentence. Costs if wrong: none.
 
+## Wave 2 final review fixes (2026-11-22, master 2918125e, branch `wave2-fixes-2026-11`)
+
+1041. **"Allow again" after Google refused the device read starts a scan, as ruling 933 does for the alerts (final review M-3).** When
+the latest finished scan's device read is `REFUSED` with `PERMISSION_DENIED` (ruling 1031, the state that offers "Allow again" though
+the scope is held), a complete `DEVICES_READ` grant that adds no scope starts a scan (`MobileDeviceRepository.latestReadDenied`).
+Before, the admin came back to "Permission granted." above the same refusal until the weekly scan. A grant with the box unticked, or
+after a read that was not refused, starts nothing new, as before. Costs if wrong: one extra scan, under the usual scan rules.

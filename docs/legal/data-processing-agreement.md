@@ -34,13 +34,15 @@ retention; Annex 2's data minimisation names the alerts and the devices. §1 and
 Drive files (and, if ticked, future calendar events) to a colleague on an administrator's approval, under one optional permission,
 and the transfer record kept. All four features ship off (ALERT_CENTER_ENABLED, GROUPS_AUDIT_ENABLED, MOBILE_DEVICES_ENABLED,
 DATA_TRANSFER_ENABLED).
+Revised 2026-11-22, final review M-5: Annex 2's data minimisation also names the two groups permissions and the data transfer
+permission, which Annex 1 and the Privacy Policy already listed; no new permission, data category or processing.
 -->
 
 # Data Processing Agreement
 
 Between the customer who accepts the Terms of Service ("**Controller**") and
 **{{LEGAL_ENTITY_NAME}}**, {{LEGAL_ENTITY_ADDRESS}} ("**Processor**"). Effective from
-5 October 2026, last updated 21 November 2026. It forms part of the Terms of Service.
+5 October 2026, last updated 22 November 2026. It forms part of the Terms of Service.
 
 ## 1. Subject matter, duration, nature and purpose
 
@@ -204,8 +206,11 @@ the content of email, files, calendars, chats or AI prompts.
 - **Data minimisation.**
   - Google permissions limited to the directory, reports and licensing, and, only if an administrator allows the
     settings check, read-only access to Admin console settings, organisational units and admin roles; only if an administrator
-    allows it, Google's alert list (a permission Google describes as "see and delete"; the Processor only lists alerts); and, only if
-    an administrator allows it, read-only access to the mobile device list, never to act on a device.
+    allows it, Google's alert list (a permission Google describes as "see and delete"; the Processor only lists alerts); only if
+    an administrator allows it, read-only access to the mobile device list, never to act on a device; only if an administrator
+    allows it, read-only access to groups and their members, and access to group settings (a permission Google describes as "view
+    and manage"; the Processor only reads them); and, asked only when an administrator approves the first transfer of a suspended
+    user's files, the data transfer permission, used only for the transfers an administrator approved and to read where they stand.
   - No content scopes.
   - Only counts and timestamps are kept from activity logs; from the Drive log also outside domains, never a file's name or
     identifier or a shared drive's name; from the token log also app names and client IDs, never who asked or gave access.

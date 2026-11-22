@@ -179,6 +179,13 @@ class OAuthControllerTest {
         val cancelled = MockHttpServletResponse()
         controller.callback("s1", null, "access_denied", requestWithSession(session()), cancelled)
         assertThat(cancelled.redirectedUrl).isEqualTo("/security?grant_error=cancelled#settings-audit")
+        // Final review N-1: Google's own refusal (a permission not offered yet) is not the admin closing the screen.
+        val notOffered = MockHttpServletResponse()
+        controller.callback("s1", null, "invalid_scope", requestWithSession(session()), notOffered)
+        assertThat(notOffered.redirectedUrl).isEqualTo("/security?grant_error=not_offered#settings-audit")
+        val odd = MockHttpServletResponse()
+        controller.callback("s1", null, "x\r\nforged", requestWithSession(session()), odd)
+        assertThat(odd.redirectedUrl).isEqualTo("/security?grant_error=not_offered#settings-audit")
     }
 
     /** A mark serialised before marks carried a feature reads back with it null: it was a write grant. */

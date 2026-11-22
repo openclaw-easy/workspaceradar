@@ -312,6 +312,12 @@ describe("the words around undo, approve-all and the permission screen", () => {
     expect(grantNoticeOf("1", null)).toEqual({ severity: "success", text: "Permission granted." });
     expect(grantNoticeOf(null, "wrong_account")?.text).toBe("That was a different Google account. Grant the permission from the account that connected this domain.");
     expect(grantNoticeOf(null, "cancelled")?.text).toBe("Google's permission screen was closed. Nothing changed.");
+    // Final review N-1: Google's own error (such as invalid_scope) is not the admin closing the screen.
+    expect(grantNoticeOf(null, "not_offered")?.text).toBe("Google did not offer this permission. Nothing changed.");
+    expect(grantNoticeOf(null, "not_offered", "GROUPS_READ")?.text).toBe("Google did not offer this permission. Nothing changed.");
+    // Ruling 1105: the transfer's approval is stored, so its notices never say "nothing changed".
+    for (const code of ["cancelled", "not_offered", "partial"]) expect(grantNoticeOf(null, code, "DATA_TRANSFER")?.text).toMatch(/nothing was sent/);
+    expect(grantNoticeOf(null, "failed", "DATA_TRANSFER")?.text).toBe("The permission could not be stored. Try again in a minute.");
     expect(grantNoticeOf(null, "failed")?.text).toBe("The permission could not be stored. Try again in a minute.");
     expect(grantNoticeOf(null, "partial")?.text).toBe("Google stored the permission without the one to suspend users. Grant it again and leave every box ticked.");
     expect(grantNoticeOf(null, "something_new")).toEqual({ severity: "error", text: "The permission could not be stored. Try again in a minute." });

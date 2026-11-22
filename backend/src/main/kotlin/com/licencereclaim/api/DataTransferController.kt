@@ -100,7 +100,7 @@ class DataTransferController(
         const val BASE = "/api/v1/agent/transfers"
 
         /** The Data Transfer grant, back to the leaver's checklist entry on People (spec §6). */
-        fun grantUrl(seatId: UUID): String = "/oauth2/grant?feature=DATA_TRANSFER&return=" + URLEncoder.encode("/people#leaver-$seatId", StandardCharsets.UTF_8)
+        fun grantUrl(seatId: UUID): String = "/oauth2/grant?feature=DATA_TRANSFER&return=" + URLEncoder.encode("/people?grant=DATA_TRANSFER#leaver-$seatId", StandardCharsets.UTF_8)
 
         /** Approved and only waiting (not yet claimed, nor waiting on an unknown outcome): Withdraw still applies. */
         fun withdrawable(v: TransferView): Boolean =

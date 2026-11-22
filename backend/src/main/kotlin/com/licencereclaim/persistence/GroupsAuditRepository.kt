@@ -117,6 +117,17 @@ class GroupsAuditRepository(private val jdbc: JdbcClient, private val jdbcTempla
             )
         }.optional().orElse(null)
 
+    /**
+     * Ruling 1150 (final review M-3, ruling 933 carried over): whether the tenant's latest finished scan was told by Google that the token
+     * may not read the groups, their settings or their members (any part `PERMISSION_DENIED`). Then a grant starts a scan at once.
+     */
+    fun latestReadDenied(tenantId: UUID): Boolean =
+        jdbc.sql(
+            """select 'PERMISSION_DENIED' in (s.list_status, s.settings_status, s.members_status) from scan_job j
+               left join groups_audit_scan s on s.tenant_id = j.tenant_id and s.scan_job_id = j.id
+               where j.tenant_id = ? and j.status in ('COMPLETE', 'PARTIAL') order by j.started_at desc limit 1""",
+        ).params(tenantId).query { rs, _ -> rs.getBoolean(1) }.optional().orElse(false)
+
     /** The scan's group rows, by address. */
     fun groups(tenantId: UUID, jobId: UUID): List<GroupAuditRow> =
         jdbc.sql(

@@ -202,3 +202,14 @@ Radar read this scan", never "in all".
 forgotten silently.
 
 999. **One group is "its", never "their" (R-6).** "Radar looked at your one group. It read none of its settings."
+
+## Wave 2 final review fixes (2026-11-22, master 2918125e, branch `wave2-fixes-2026-11`)
+
+Numbers 1000 to 1149 belong to the mobile devices and data transfer files; this file continues at 1150.
+
+1150. **A groups grant after Google refused any part of the latest groups read starts a scan though no scope is new (final review
+M-3, ruling 933 carried over).** "Refused" is `PERMISSION_DENIED` on the list, the settings or the members part of the latest finished
+scan (`GroupsAuditRepository.latestReadDenied`). Today Security offers the grant only while a scope is missing, so this matters only
+for a grant reached another way, but the rule is the same for every read grant. Costs if wrong: one extra scan.
+1151. **The groups rollback clears a pending `GROUPS_READ` grant mark (final review M-4),** statement 3 of
+`rollback-groups-audit.sql`, for the reason of alert ruling 937. Costs if wrong: an admin starts an unfinished grant again.

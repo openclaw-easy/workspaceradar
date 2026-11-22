@@ -74,3 +74,30 @@ never clash with a parallel record. Each: the ruling, why, and what it costs if 
 1103. **`GET /api/v1/agent/transfers?seatId=` answers 404 for a seat that is not the tenant's.** Re-review R-4, as `options` says `NOT_FOUND`. Costs if wrong: none. The round test asserts the exact count (R-5). A scheduled release held past its `run_by` ends `SCHEDULE_MISSED` and waits for the admin's new date (R-3, now in the spec).
 1104. **Only a row whose proposal is APPROVED or EXECUTED is closed `UNRESOLVED`; a row left WAITING by a withdrawn, lapsed, skipped or failed approval is never moved, and keeps saying "Not sent".** Final check F-1: the close looked at the row alone, so 14 days after a withdrawal it would have turned "nothing was asked of Google" into "Google did not say whether the transfer finished", false about a request never made (Rule 9). The stale query, its tenant list and the close itself all require a live proposal. Costs if wrong: none.
 
+## Wave 2 final review fixes (2026-11-22, master 2918125e, branch `wave2-fixes-2026-11`)
+
+1105. **Every return from the transfer grant to its leaver says what happened, and only `granted=1` starts the row's reads (final
+review M-1).** The grant returns marked, `/people?grant=DATA_TRANSFER#leaver-{seat}` (`DataTransferController.grantUrl` and the row's
+"Allow in Google"); the row reads it with `useGrantNotice("DATA_TRANSFER", "#leaver-{seat}")`, so only the named leaver's row answers,
+and an unmarked return (a grant started before this build) is still read, People having no other grant. The notice is shown in the
+row and the parameters leave the address, so a reload does not start anything again. After a refused, closed or partial return "Allow
+in Google" stays (before, it was hidden for 60 s while the row polled). The transfer's own words: the approval is stored, so never
+"Nothing changed": "Google's permission screen was closed, so nothing was sent. The transfer waits for the permission: allow it
+again, or withdraw it."; for Google's own refusal "Google did not offer the permission to transfer data, so nothing was sent. The
+transfer waits for it: try again later, or withdraw it."; partial "Google stored the permission without the one to transfer data,
+so nothing was sent. Allow it again and leave the box ticked." Costs if wrong: none.
+1106. **A transfer dialog brought back from the back/forward cache after the trip to Google is closed, never left busy (final review
+M-2).** On `pageshow` with `persisted`, the dialog resets its busy state and, when it had sent the admin to Google, hands the stored
+approval to the row (`onApproved(t, true)`): the row shows it waiting for the permission, with "Allow in Google", and does not poll.
+The listener goes with the dialog. A page loaded afresh needs none of this. Not reproduced in a browser (jsdom test only). Costs if
+wrong: none.
+1107. **The transfer grant's error codes are told apart as every grant's are (final review N-1, alert ruling 939):** `access_denied` is
+`cancelled`, any other OAuth error `not_offered`. Costs if wrong: none.
+1108. **The transfer rollback clears a pending `DATA_TRANSFER` grant mark (final review M-4),** statement 5 of
+`rollback-data-transfer.sql`, for the reason of alert ruling 937. Costs if wrong: an admin starts an unfinished grant again.
+1109. **`AGENT_TRANSFER_POLL_INTERVAL_MS` reaches the container (final review N-7):** passed by `docker-compose.yml` (default 120000)
+and the ECS template, so the instance's `.env` can change it; `hosting_parity_test.py` passes. Costs if wrong: none.
+1110. **The DPA's Annex 2 names all five new permissions (final review M-5), with its own revision line dated 2026-11-22 and "last
+updated 22 November 2026"** (the `/dpa` sitemap date with it). The annex's text changed, so it is dated, though no permission, data
+category or processing changed: Annex 1 and the privacy policy already listed the two groups permissions and the data transfer
+permission. The privacy policy keeps its single 2026-11-21 line. Costs if wrong: none.

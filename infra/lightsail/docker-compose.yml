@@ -107,8 +107,9 @@ services:
       # live checks pass (docs/superpowers/specs/2026-11-21-mobile-devices-design.md §10). The preview list: the owner's own domain.
       MOBILE_DEVICES_ENABLED: ${MOBILE_DEVICES_ENABLED:-false}
       MOBILE_DEVICES_PREVIEW_CUSTOMER_IDS: ${MOBILE_DEVICES_PREVIEW_CUSTOMER_IDS:-}
-      # Groups open to the internet or to outside members: two new scopes, not yet verified by Google; off, and the preview list
-      # empty, until the owner's live checks and Google's review (docs/superpowers/specs/2026-11-21-groups-audit-design.md §8).
+      # Groups open to the internet or to outside members: two new scopes, not yet verified by Google; off, with only the owner's
+      # tenant in the preview list (set in the instance's .env), until the owner's live checks and Google's review
+      # (docs/superpowers/specs/2026-11-21-groups-audit-design.md §8).
       GROUPS_AUDIT_ENABLED: ${GROUPS_AUDIT_ENABLED:-false}
       GROUPS_AUDIT_PREVIEW_CUSTOMER_IDS: ${GROUPS_AUDIT_PREVIEW_CUSTOMER_IDS:-}
       # The daily read of the admin and login logs between weekly scans, and the opt-in same-day alert: off until the owner's
@@ -124,6 +125,8 @@ services:
       AGENT_LINK_KEY: ${AGENT_LINK_KEY:-}
       AGENT_SWEEP_INTERVAL_MS: ${AGENT_SWEEP_INTERVAL_MS:-900000}
       AGENT_ACTION_SWEEP_INTERVAL_MS: ${AGENT_ACTION_SWEEP_INTERVAL_MS:-60000}
+      # How often a data transfer under way is read from Google again (data transfer spec §4.4; final review N-7).
+      AGENT_TRANSFER_POLL_INTERVAL_MS: ${AGENT_TRANSFER_POLL_INTERVAL_MS:-120000}
       # A Lightsail instance has no IAM role: SES (and Bedrock, if AI is ever on) need a scoped
       # access key here. Empty while email and AI are off. On ECS the task role replaces these.
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}

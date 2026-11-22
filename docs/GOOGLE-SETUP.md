@@ -111,8 +111,8 @@ Console → Google Auth Platform (formerly "OAuth consent screen"). Docs:
      use in the app;
    - a written justification for every sensitive scope: what feature uses it, and why a
      narrower scope would not do. `apps.licensing` is Google's only licensing scope; the only
-     mutating calls are the three in `google/write/`, each run for a proposal the admin approved
-     (`ArchitectureTest` allow-lists exactly those). The incremental `admin.directory.user` is
+     mutating calls are the four in `google/write/` (the fourth, a data transfer, since 2026-11-21 under its own
+     `admin.datatransfer` scope), each run for a proposal the admin approved (`ArchitectureTest` allow-lists exactly those). The incremental `admin.directory.user` is
      justified in `OAUTH-VERIFICATION.md`.
 
 ## 3. The Marketplace SDK

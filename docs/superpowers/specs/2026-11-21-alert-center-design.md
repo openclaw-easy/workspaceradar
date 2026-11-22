@@ -8,7 +8,7 @@ owner, and the flag stays off until the live checks in §9.
 **One new sensitive scope, asked incrementally from Security, never at connect: `https://www.googleapis.com/auth/apps.alerts`.**
 Google offers no read-only variant and describes it as "See and delete your domain's alerts". Radar calls **only `alerts.list`**; a
 build-time test (`ArchitectureTest`) fails on any path of a method that deletes, restores or changes an alert. No Google write is
-added: the three in `google/write/` are unchanged. An optional read never fails a scan, unknown is never "no alerts", nothing here is
+added: the writes in `google/write/` are unchanged by this feature (three when written; the data transfer is the fourth). An optional read never fails a scan, unknown is never "no alerts", nothing here is
 a use signal (Rule 2), and no savings figure moves.
 
 ## Google's documentation this rests on (fetched 2026-11-21)
@@ -181,6 +181,8 @@ export; scenarios `alerts-refused`, `alerts-disabled`, `alerts-flood`. `E2E_ALER
 6. Only after Google verifies the scope: `ALERT_CENTER_ENABLED=true`.
 
 ## 10. Google submission
+
+> **Consolidated 2026-11-22** into [`docs/OAUTH-VERIFICATION.md`](../../OAUTH-VERIFICATION.md), "Fourth submission", with the other three wave-2 features' scopes and one combined film; that section wins where this one differs.
 
 - **Scope:** `https://www.googleapis.com/auth/apps.alerts` (sensitive; not on Google's restricted list). Asked incrementally from
   Security only, never on the first consent screen.

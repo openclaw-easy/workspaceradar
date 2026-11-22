@@ -58,7 +58,7 @@ class DataTransferApiTest : ActionsTestBase() {
         val ok = post(t, """{"seatId":"$leaver","recipientSeatId":"$colleague","includeCalendar":true,"confirmed":true}""")
         assertThat(ok.status).isEqualTo(200)
         val body = json(ok.contentAsString)
-        assertThat(body["grantUrl"].asText()).isEqualTo("/oauth2/grant?feature=DATA_TRANSFER&return=%2Fpeople%23leaver-$leaver")
+        assertThat(body["grantUrl"].asText()).isEqualTo("/oauth2/grant?feature=DATA_TRANSFER&return=%2Fpeople%3Fgrant%3DDATA_TRANSFER%23leaver-$leaver")
         assertThat(body["transfer"]["status"].asText()).isEqualTo("WAITING")
         assertThat(body["transfer"]["holdReason"].asText()).isEqualTo("SCOPE_REQUIRED")
         assertThat(body["transfer"]["recipientEmail"].asText()).isEqualTo(emailOf(t, colleague))

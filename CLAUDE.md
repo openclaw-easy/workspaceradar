@@ -53,7 +53,7 @@
 > **Their five new scopes are not on Google's consent screen yet:** each grant fails at Google with `invalid_scope` until the owner
 > adds them after the Product Hunt launch on 24 Nov ([docs/OAUTH-VERIFICATION.md](docs/OAUTH-VERIFICATION.md), "Fourth
 > submission"; the Alert Center API and the Groups Settings API are already enabled in the Cloud project). The final review's fixes
-> are on branch `wave2-fixes-2026-11` (not merged, not deployed).
+> were merged and deployed on 2026-11-22.
 >
 > **2026-11-21:** Google's alerts (research item #18) built on branch `alert-center-2026-11`, behind `ALERT_CENTER_ENABLED`
 > (default `false`) and `ALERT_CENTER_PREVIEW_CUSTOMER_IDS`: Security's "Google's alerts" and a counts-only briefing line, from

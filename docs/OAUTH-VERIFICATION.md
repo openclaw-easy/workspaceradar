@@ -599,7 +599,7 @@ only while the feature's flag or preview list is on for that domain (otherwise t
 > 30 days (for example a leaked password, a suspicious sign-in, a compromised device or a domain data export), counted by type with
 > their severity and status, on the app's Security page and as a count in the weekly email the administrator subscribes to. The app
 > calls only alerts.list, with a field mask that leaves out each alert's details and assignee; it stores each alert's identifier,
-> type, source, dates, status and severity, never the people or devices an alert names. It never deletes, restores or changes an
+> type, source, creation time, status and severity, never the people or devices an alert names. It never deletes, restores or changes an
 > alert. Google offers no read-only scope for alerts, so apps.alerts is the narrowest one available. The permission is requested
 > only when the administrator presses "Allow Radar to read Google's alerts" on the Security page, never at sign-in.
 
@@ -616,7 +616,7 @@ only while the feature's flag or preview list is on for that domain (otherwise t
 
 **`admin.directory.group.readonly` and `apps.groups.settings`** (one consent; paste under each)
 
-> WorkspaceRadar is a read-only audit agent for Google Workspace administrators. With admin.directory.group.readonly it lists the
+> WorkspaceRadar helps Google Workspace administrators audit their domain; with this permission it only reads. With admin.directory.group.readonly it lists the
 > domain's groups (address, name, member count) and each group's direct members (role, type and the domain of each address) to show
 > the administrator which groups have members outside the domain and which are owned only by suspended or archived users. With
 > apps.groups.settings it calls only groups.get, to read six settings of each group (who can join, who can view the group and its
@@ -634,8 +634,8 @@ only while the feature's flag or preview list is on for that domain (otherwise t
 > applications.list to confirm Drive and Calendar can be transferred in the domain, transfers.list to make sure no transfer
 > from that person is already under way, transfers.insert once for the transfer the administrator approved, and transfers.get
 > to show its status until Google reports it complete. Nothing is transferred without the administrator choosing the
-> recipient and confirming that it cannot be undone. The app never reads file contents or names; it stores only Google's
-> transfer id and status. The scope is requested only when the administrator approves their first transfer, never at sign-in.
+> recipient and confirming that it cannot be undone. The app never reads file contents or names; it keeps Google's request
+> and answer for each call it makes (the transfer id, the two accounts' ids and the status), as the record of the administrator's approval. The scope is requested only when the administrator approves their first transfer, never at sign-in.
 
 ### The combined box (Data Access): sentences to add
 

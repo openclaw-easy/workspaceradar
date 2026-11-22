@@ -907,6 +907,22 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      suspended user's phone stays listed, and the console link are the owner's live checks (spec §10), before the flag goes on.
      Security's screen was checked through its endpoint and the Vitest suite, not in a browser.
 
+**Wave 2 final review fixes, walked 2026-11-22** (branch `wave2-fixes-2026-11`, ports 8180/8189, by curl, a script against the
+endpoints; 43 checks with all four features on, 15 with all four off, all passing; no `ERROR` line, `outboundRefused` empty, no
+`*SecretStored`). With them on: each grant's return for a closed screen (`grant_error=cancelled`), Google's own error
+(`/oauth2/callback?state=…&error=invalid_scope` → `grant_error=not_offered`), and for the transfer an unticked box (`partial`)
+and an allowed one (`granted=1`), every return marked (`?grant=ALERT_CENTER`, `GROUPS_READ`, `DEVICES_READ`, `DATA_TRANSFER`);
+no transfer request before the permission, one `transfers.insert` after. "Allow again" after Google refused the read starts a
+scan (the log's `started after a read grant`): alerts after `scenario/alerts-scope-denied`, groups after `scenario/groups-refused`,
+devices after the latest `mobile_device_scan` row was set to `REFUSED`/`PERMISSION_DENIED` in the harness database (no stub
+scenario gives that code); after a read that was not refused it starts nothing. Each rollback file, run after a pending grant of its
+own feature was left in the session, deletes that session's `oauth_grants` (its last `DELETE 1`; the alert file `DELETE 0`, `DELETE 1`
+after the walk; groups `DELETE 3`, `DELETE 3`, `DELETE 1`; devices `DELETE 2`, `DELETE 2`, `DELETE 1`; transfers `CREATE TABLE`, three
+`INSERT 0 1`, `DELETE 1` twice, `UPDATE 0`, `DELETE 1`), a second run changes nothing, and the session still answers. All four off:
+both scan endpoints `OFF`, groups and transfer options 404, the four grants 404, no `dataTransfer` key, no alert, group, device or
+data transfer request in the stub log after a rescan, the session's flags false. **Not walked in a browser** (the People notice and
+the dialog's back/forward-cache path are covered by Vitest only); what stays stubbed: Google.
+
 21. **Data transfers (spec 2026-11-21 data transfer).** Walk it on a fresh start (the banner says "Data transfers: on"), signed in at
    `/__e2e/login`, after the first scan. Words are `transferCopy.ts`'s and `ProposalText.transfer`'s at the time of writing (rulings
    1050 to 1085); a mismatch means read the code, not the doc. `POST /__stub/log/clear` before each part. Walked 2026-11-21, again after the review's fix wave.
@@ -918,10 +934,12 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
    2. **Refusals.** `POST /api/v1/agent/transfers` without `confirmed`: 400 `CONFIRMATION_REQUIRED`; to `small@` (suspended): 409
       `RECIPIENT_NOT_ELIGIBLE`. Nothing reaches the stub.
    3. **Approve without the scope.** To `alice@`, calendar ticked: 200, `transfer.status` `WAITING`, `grantUrl`
-      `/oauth2/grant?feature=DATA_TRANSFER&return=%2Fpeople%23leaver-{leaver}`; the checklist then says `holdReason`
+      `/oauth2/grant?feature=DATA_TRANSFER&return=%2Fpeople%3Fgrant%3DDATA_TRANSFER%23leaver-{leaver}` (marked since ruling 1105); the checklist then says `holdReason`
       `SCOPE_REQUIRED`, `offer` false; no Data Transfer request in the stub log.
    4. **The grant runs it.** Follow the grant URL: the consent stand-in asks the connect set plus `admin.datatransfer`; allow it; back at
-      `/people?granted=1#leaver-{leaver}`. The stub log then shows, in order, the two `users.get` with
+      `/people?grant=DATA_TRANSFER&granted=1#leaver-{leaver}` (the row shows "Permission granted." and takes the parameters out of the
+      address; a closed screen returns `grant_error=cancelled`, an unticked box `partial`, any other OAuth error `not_offered`, each
+      with its notice and "Allow in Google" kept, and no read of the row, ruling 1105). The stub log then shows, in order, the two `users.get` with
       `fields=id,primaryEmail,suspended,archived` (the leaver `…09`, alice `…02`), `applications?maxResults=100`,
       `transfers?oldOwnerUserId=…09&maxResults=100`, and one `POST /admin/datatransfer/v1/transfers` whose body is exactly the two ids,
       Drive with `PRIVACY_LEVEL` `["PRIVATE","SHARED"]` and Calendar with `RELEASE_RESOURCES` `["TRUE"]`. The checklist: `REQUESTED`,

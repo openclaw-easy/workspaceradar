@@ -41,3 +41,11 @@ delete from agent_proposal where kind = 'TRANSFER_DATA';
 -- 4. A release held for its seat's transfer (ruling 1093) carries a hold reason the older build's HoldReason.valueOf does not
 -- know. The hold goes: the older build judges that release again on its next run, as any approval.
 update agent_proposal set hold_reason = null where hold_reason = 'TRANSFER_UNFINISHED';
+
+-- 5. Pending grant marks that name the data transfer grant (DATA_TRANSFER; final review M-4). An older build has no GrantFeature
+-- constant for it, so that session's /oauth2/grant and /oauth2/callback would fail to read the attribute until the session ends.
+-- Java serialisation writes an enum constant's name as UTF-8 text. This deletes the session's whole `oauth_grants` attribute, so
+-- any other grant pending in that same session goes too: it only drops grants someone has not finished (they start it again).
+-- Other sessions stay.
+delete from spring_session_attributes
+ where attribute_name = 'oauth_grants' and position(convert_to('DATA_TRANSFER', 'UTF8') in attribute_bytes) > 0;

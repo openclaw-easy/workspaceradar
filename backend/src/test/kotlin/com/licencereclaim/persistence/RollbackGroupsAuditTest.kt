@@ -51,4 +51,18 @@ class RollbackGroupsAuditTest : GroupsOnTestBase() {
         run()
         assertThat(listOf("agent_finding", "agent_proposal", "groups_audit_group").map { count("select count(*) from $it where tenant_id = ?", t) }).isEqualTo(before)
     }
+
+    @Test
+    fun `final review M-4 - a pending GROUPS_READ grant mark goes, another feature's stays, and a second run changes nothing`() {
+        val t = tenants.create("C-rb-ga", "rb-ga.test").id
+        val ids = listOf("rb-ga-own", "rb-ga-other")
+        RollbackGrantMarks.session(jdbc, ids[0], RollbackGrantMarks.serialised(t, com.licencereclaim.auth.GrantFeature.GROUPS_READ, "/security?grant=GROUPS_READ#groups"))
+        RollbackGrantMarks.session(jdbc, ids[1], RollbackGrantMarks.serialised(t, com.licencereclaim.auth.GrantFeature.SECURITY_READ))
+
+        run()
+        assertThat(RollbackGrantMarks.remaining(jdbc, ids)).containsExactly(ids[1])
+        run()
+        assertThat(RollbackGrantMarks.remaining(jdbc, ids)).containsExactly(ids[1])
+        RollbackGrantMarks.drop(jdbc, ids)
+    }
 }

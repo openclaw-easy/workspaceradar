@@ -41,6 +41,7 @@ fun main() {
     val mobileDevices = mobileDevicesFlag()
     val adminLogPoll = adminLogPollFlag()
     val groupsAudit = groupsAuditFlag()
+    val dataTransfer = dataTransferFlag()
 
     requireRealBundle()
     requireGuardIsTheJvmResolver()
@@ -93,6 +94,10 @@ fun main() {
         // step 19). Off in production until the owner's live checks and Google's review; the grant goes to the consent stand-in.
         "licencereclaim.groups-audit.enabled=$groupsAudit",
         "licencereclaim.admin-log-poll.sweep-interval-ms=86400000",
+        // Data transfers (spec 2026-11-21 data transfer §9): on here unless E2E_DATA_TRANSFER=false (the flag-off walk, docs/E2E.md
+        // step 21). Off in production until the owner's live checks. Its poll waits a day: the walk runs it by hand.
+        "licencereclaim.data-transfer.enabled=$dataTransfer",
+        "agent.transfer-poll-interval-ms=86400000",
         "agent.name=Radar",
         "agent.from=radar@${StubDomain.DOMAIN}",
         // AgentProperties insists on https; links in captured mail are served with http by /__e2e/mail/{n}.html.
@@ -142,7 +147,7 @@ fun main() {
         postgres.stop()
     })
     writePid()
-    printBanner(baseUrl, stubUrl, securityReads, driveSharing, tokenLog, adminLogPoll, alertCenter, mobileDevices, groupsAudit)
+    printBanner(baseUrl, stubUrl, securityReads, driveSharing, tokenLog, adminLogPoll, alertCenter, mobileDevices, groupsAudit, dataTransfer)
     check(context.isRunning) { "the application did not start" }
 }
 
@@ -225,6 +230,13 @@ private fun groupsAuditFlag(): Boolean = when (val raw = System.getenv("E2E_GROU
     else -> error("E2E_GROUPS_AUDIT must be true or false, not '$raw'")
 }
 
+/** `E2E_DATA_TRANSFER`: unset or `true` turns data transfers on, `false` off; anything else refuses to start. */
+private fun dataTransferFlag(): Boolean = when (val raw = System.getenv("E2E_DATA_TRANSFER")?.trim()?.lowercase()) {
+    null, "", "true" -> true
+    "false" -> false
+    else -> error("E2E_DATA_TRANSFER must be true or false, not '$raw'")
+}
+
 /** `E2E_TOKEN_LOG`: unset or `true` turns the token log read on, `false` off; anything else refuses to start. */
 private fun tokenLogFlag(): Boolean = when (val raw = System.getenv("E2E_TOKEN_LOG")?.trim()?.lowercase()) {
     null, "", "true" -> true
@@ -256,6 +268,7 @@ private fun printBanner(
     alertCenter: Boolean,
     mobileDevices: Boolean,
     groupsAudit: Boolean,
+    dataTransfer: Boolean,
 ) {
     println(
         """
@@ -278,6 +291,7 @@ private fun printBanner(
           Mobile devices: ${if (mobileDevices) "on" else "off (E2E_MOBILE_DEVICES=false)"}
           Groups audit:  ${if (groupsAudit) "on (grant it on Security, Groups)" else "off (E2E_GROUPS_AUDIT=false)"}
           Daily admin-log read: ${if (adminLogPoll) "on (run it: curl -X POST $baseUrl/__e2e/admin-log-poll/run)" else "off (E2E_ADMIN_LOG_POLL=false)"}
+          Data transfers: ${if (dataTransfer) "on (poll it: curl -X POST $baseUrl/__e2e/transfers/run)" else "off (E2E_DATA_TRANSFER=false)"}
           HTTP client:   ${ClientHttpRequestFactories.get(ClientHttpRequestFactorySettings.DEFAULTS).javaClass.name}
           Stop:          Ctrl-C, or scripts/e2e-server.sh stop
         ========================================================================================

@@ -230,6 +230,8 @@ class ProposalDecisionService(
         val stored: ApproveOutcome = jobs.inTenantLock(tenant.id) {
             val p = visible(tenant, proposals.find(tenant.id, id)) ?: return@inTenantLock ApproveOutcome.NotFound
             if (p.kind == ProposalKind.REVIEW) return@inTenantLock ApproveOutcome.Refused(if (scheduledFor != null) NOT_SCHEDULABLE else NOT_APPROVABLE)
+            // Ruling 1064: a transfer is approved only with its recipient, in the app's transfer dialog; never here, nor from an email.
+            if (p.kind == ProposalKind.TRANSFER_DATA) return@inTenantLock ApproveOutcome.Refused(NOT_APPROVABLE)
             if (scheduledFor != null && !ScheduleRules.schedulable(p)) return@inTenantLock ApproveOutcome.Refused(NOT_SCHEDULABLE)
             if (!props.actionsEnabled || suspensionOff(tenant, p.kind)) return@inTenantLock ApproveOutcome.Refused(ACTIONS_UNAVAILABLE)
             if (isReplaced(tenant, by)) return@inTenantLock ApproveOutcome.Refused(SIGN_IN_AGAIN)
@@ -350,7 +352,7 @@ class ProposalDecisionService(
                 val at = now.plus(i.toLong(), ChronoUnit.MICROS)
                 when {
                     p == null -> refused += id to NOT_FOUND
-                    p.kind == ProposalKind.REVIEW -> refused += id to (if (scheduledFor != null) NOT_SCHEDULABLE else NOT_APPROVABLE)
+                    p.kind == ProposalKind.REVIEW || p.kind == ProposalKind.TRANSFER_DATA -> refused += id to (if (scheduledFor != null) NOT_SCHEDULABLE else NOT_APPROVABLE)
                     scheduledFor != null && !ScheduleRules.schedulable(p) -> refused += id to NOT_SCHEDULABLE
                     !props.actionsEnabled || suspensionOff(tenant, p.kind) -> refused += id to ACTIONS_UNAVAILABLE
                     stale -> refused += id to SIGN_IN_AGAIN

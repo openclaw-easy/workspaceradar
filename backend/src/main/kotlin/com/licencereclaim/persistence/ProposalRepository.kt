@@ -62,19 +62,20 @@ class ProposalRepository(private val jdbc: JdbcClient) {
      * (actionable now: not expired, not snoozed), in the same order; any other state is newest
      * decision first. [page] is zero-based. A REVIEW about one of [hiddenAbout] (its key's fourth part,
      * [com.licencereclaim.agent.ProposalKey.about]) is left out here, before the limit, so a page is as
-     * full as the rows allow: Approve all reads a short page as "these are all" (ruling 542).
+     * full as the rows allow: Approve all reads a short page as "these are all" (ruling 542). A data transfer is never listed
+     * here (ruling 1073): it is decided in its own dialog and followed on the leaver checklist and under Activity's actions.
      */
     fun page(tenantId: UUID, state: ProposalState, now: Instant, today: LocalDate, page: Int, size: Int, hiddenAbout: Set<FindingKind> = emptySet()): List<Proposal> {
         val hidden = hiddenAbout.map { it.name }.toTypedArray()
         return if (state == ProposalState.PROPOSED) {
             jdbc.sql(
                 """$SELECT where tenant_id = ? and state = 'PROPOSED' and expires_at > ? and (snoozed_until is null or snoozed_until <= ?)
-                     and not (split_part(proposal_key, '|', 4) = any(?::text[]))
+                     and not (split_part(proposal_key, '|', 4) = any(?::text[])) and kind <> 'TRANSFER_DATA'
                    order by monthly_minor desc nulls last, created_at, id limit ? offset ?""",
             ).params(tenantId, Timestamp.from(now), today, hidden, size, page.toLong() * size).query { rs, _ -> map(rs) }.list()
         } else {
             jdbc.sql(
-                """$SELECT where tenant_id = ? and state = ? and not (split_part(proposal_key, '|', 4) = any(?::text[]))
+                """$SELECT where tenant_id = ? and state = ? and not (split_part(proposal_key, '|', 4) = any(?::text[])) and kind <> 'TRANSFER_DATA'
                    order by coalesce(decided_at, created_at) desc, id limit ? offset ?""",
             ).params(tenantId, state.name, hidden, size, page.toLong() * size).query { rs, _ -> map(rs) }.list()
         }
@@ -176,7 +177,8 @@ class ProposalRepository(private val jdbc: JdbcClient) {
     /**
      * Another admin's grant replaced the one these approvals were given on (ruling 38). Every approval that is only waiting and
      * was decided by anyone but [newAdmin] goes back to PROPOSED with its decision cleared, for the new admin to decide; an
-     * undo, which has no life as an open proposal, is skipped instead, and its action stays undoable. A RUNNING claim or an
+     * undo, which has no life as an open proposal, is skipped instead, and its action stays undoable; so is a data transfer (ruling
+     * 1065), whose recipient only the admin who approved it chose. A RUNNING claim or an
      * unknown outcome is left: that call was made on the old grant, and the scan settles it. The caller holds the tenant lock,
      * in the transaction that swaps the credential. Returns how many.
      *
@@ -187,10 +189,10 @@ class ProposalRepository(private val jdbc: JdbcClient) {
     fun returnApprovalsOfReplacedAdmin(tenantId: UUID, newAdmin: String, now: Instant): Int =
         jdbc.sql(
             """update agent_proposal p set
-                 state = case when undo_of_action_id is null then 'PROPOSED' else 'SKIPPED_CHANGED' end,
-                 decided_at = case when undo_of_action_id is null then null else ?::timestamptz end,
-                 decided_by = case when undo_of_action_id is null then null else decided_by end,
-                 decided_via = case when undo_of_action_id is null then null else decided_via end,
+                 state = case when undo_of_action_id is null and kind <> 'TRANSFER_DATA' then 'PROPOSED' else 'SKIPPED_CHANGED' end,
+                 decided_at = case when undo_of_action_id is null and kind <> 'TRANSFER_DATA' then null else ?::timestamptz end,
+                 decided_by = case when undo_of_action_id is null and kind <> 'TRANSFER_DATA' then null else decided_by end,
+                 decided_via = case when undo_of_action_id is null and kind <> 'TRANSFER_DATA' then null else decided_via end,
                  decline_reason = null, snoozed_until = null, hold_reason = null,
                  expires_at = case when scheduled_for is not null then ?::timestamptz else expires_at end,
                  $NO_SCHEDULE, run_now_at = null
@@ -223,6 +225,20 @@ class ProposalRepository(private val jdbc: JdbcClient) {
                )
                update agent_proposal p set state = 'EXPIRED' where tenant_id = ? and expires_at <= ? and (state = 'PROPOSED' or ($EXPIRABLE_APPROVED))""",
         ).params(tenantId, tenantId, Timestamp.from(now)).update()
+
+    /**
+     * Ruling 1101 (R-2): every TRANSFER_DATA approval of the tenant past its time that is only waiting becomes EXPIRED, at the moment
+     * it is read (the runner's sweep, a run, the transfer dialog, the checklist, a grant's return), not at the next scan: a lapsed
+     * transfer must neither block a new one nor hold a release. The caller holds the tenant lock. Returns how many.
+     */
+    fun expireLapsedTransfers(tenantId: UUID, now: Instant): Int =
+        jdbc.sql("update agent_proposal p set state = 'EXPIRED' where tenant_id = ? and kind = 'TRANSFER_DATA' and expires_at <= ? and ($EXPIRABLE_APPROVED)")
+            .params(tenantId, Timestamp.from(now)).update()
+
+    /** The tenants [expireLapsedTransfers] has something for. */
+    fun tenantsWithLapsedTransfers(now: Instant): List<UUID> =
+        jdbc.sql("select distinct tenant_id from agent_proposal p where kind = 'TRANSFER_DATA' and expires_at <= ? and ($EXPIRABLE_APPROVED)")
+            .param(Timestamp.from(now)).query { rs, _ -> rs.getObject("tenant_id", UUID::class.java) }.list()
 
     /** [expire] for one APPROVED row: an approval met past its time by the executor. */
     fun expireApproved(tenantId: UUID, id: UUID, now: Instant): Boolean =
@@ -459,6 +475,8 @@ class ProposalRepository(private val jdbc: JdbcClient) {
                    when p.kind in ('SUSPEND_USER', 'UNSUSPEND_USER') then v.suspended is not null
                    else false end as measured) m
                  where p.tenant_id = ? and p.state = 'APPROVED' and p.hold_reason = 'UNKNOWN_OUTCOME' and not $UNKNOWN_SINCE
+                   -- Data transfer spec §4.5: a scan measures nothing a transfer changes; Google's transfer list settles it (ruling 1066).
+                   and p.kind <> 'TRANSFER_DATA'
                ), settled as (
                  update agent_proposal p
                  set state = case when j.landed then 'EXECUTED' else 'FAILED' end, hold_reason = null,
@@ -487,6 +505,24 @@ class ProposalRepository(private val jdbc: JdbcClient) {
         ).query { rs, _ -> rs.getString("state") }.list()
         return states.count { it == ProposalState.EXECUTED.name } to states.count { it == ProposalState.FAILED.name }
     }
+
+    /**
+     * Data transfer spec §3.2: a transfer, inserted already APPROVED by the admin who chose the recipient and confirmed it (the
+     * approval is that click, as an undo's is). Null when its key (one per leaver) is already open.
+     */
+    fun insertApprovedTransfer(tenantId: UUID, c: ProposalCandidate, by: String?, now: Instant, expiresAt: Instant): UUID? =
+        jdbc.sql(
+            """insert into agent_proposal (id, tenant_id, kind, subject_type, subject_id, sku_id, proposal_key, finding_ids, monthly_minor,
+                                           currency, provenance, realisable, explanation, review_url, created_at, expires_at, created_via,
+                                           state, decided_at, decided_by, decided_via)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ADMIN', 'APPROVED', ?, ?, 'APP')
+               on conflict (tenant_id, proposal_key) where state in ('PROPOSED', 'APPROVED') do nothing
+               returning id""",
+        ).params(
+            UUID.randomUUID(), tenantId, c.kind.name, c.subjectType.name, c.subjectId, c.skuId, c.key, c.findingIds.toTypedArray(), c.monthlyMinor,
+            c.currency?.name, c.provenance?.name, c.realisable.name, c.explanation, c.reviewUrl, Timestamp.from(now), Timestamp.from(expiresAt),
+            Timestamp.from(now), by,
+        ).query { rs, _ -> rs.getObject("id", UUID::class.java) }.optional().orElse(null)
 
     /** An undo (spec §4.4): inserted already APPROVED by the admin who clicked, naming the action it undoes. Null when its key is already open. */
     fun insertUndo(tenantId: UUID, c: ProposalCandidate, undoOfActionId: UUID, by: String?, now: Instant, expiresAt: Instant): UUID? =

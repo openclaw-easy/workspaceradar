@@ -16,9 +16,19 @@ import type {
   ProposalKind,
   ProposalState,
   ScheduleDto,
+  TransferDto,
 } from "../api/types";
 import { fetchJson, type FetchResult } from "../api/client";
 import { formatLongDate } from "../format/date";
+import {
+  RELEASE_HELD_FOR_TRANSFER,
+  TRANSFER_CREDENTIAL_REJECTED,
+  TRANSFER_DIDNT_CONFIRM,
+  TRANSFER_NOT_LISTED_DETAIL,
+  transferStatusLabel,
+  transferStatusText,
+  transferStatusTone,
+} from "./transferCopy";
 import { SECURITY_GRANT_PARTIAL, SECURITY_GRANT_PARTIAL_FROM_SETTINGS } from "./securityCopy";
 import { GROUPS_GRANT_PARTIAL } from "./groupsCopy";
 import { formatMoney } from "../format/money";
@@ -43,6 +53,7 @@ const HOLD: Record<HoldReason, string> = {
   NOT_PAID: NOT_PAID_TEXT,
   PLAN_CHANGED: PLAN_CHANGED_TEXT,
   SCHEDULE_MISSED: SCHEDULE_MISSED_TEXT,
+  TRANSFER_UNFINISHED: RELEASE_HELD_FOR_TRANSFER,
 };
 
 /** Why an approved proposal is waiting, in plain words. */
@@ -79,6 +90,9 @@ function failedDetail(reason: string | null): string {
   // Settled by a scan (ruling 24): the write was unconfirmed and the scan showed it had not happened. Any kind, so no "licence".
   if (reason === "UNKNOWN_OUTCOME_UNSETTLED") return `Google didn't confirm it at the time, and the next scan showed it had not happened. ${capitalise(AGAIN)}`;
   if (reason === "UNREACHABLE") return "Google could not be reached. Nothing changed.";
+  if (reason === "DRIVE_NOT_TRANSFERABLE") return "Google does not offer Drive for transfer in this domain. Nothing was sent.";
+  if (reason === "CALENDAR_NOT_TRANSFERABLE") return "Google does not offer Calendar for transfer in this domain. Nothing was sent; approve it again without the calendar.";
+  if (reason === "PRECHECK_TOO_MANY_TRANSFERS") return "Google lists too many earlier transfers of these files to check them all, so I did nothing. Check Data transfers in the Admin console.";
   if (reason === "AUTO_LICENSING_ON") return `Google refused because automatic licensing looks to be on: while it is on, no app can remove one person's licence. Nothing changed. Turn it off in the Admin console under Billing, Licence settings; if that page says you have no access, add the free Cloud Identity edition first, which opens it. Then, ${AGAIN}`;
   if (reason !== null && reason.startsWith("PRECHECK_")) return "I could not check the current state first, so I did nothing.";
   const code = httpCode(reason);
@@ -106,6 +120,15 @@ const SKIPPED_WHEN_LOOKED: Record<string, string> = {
   SEAT_NOT_ELIGIBLE: "the account no longer qualifies",
   USER_ADDRESS_CHANGED: "the account's address has changed, so it may not be the same person",
   SUSPENSIONS_OFF: "suspending accounts is switched off for now",
+  // Data transfer spec §4: the transfer's own skips.
+  SOURCE_NOT_SUSPENDED: "the account was no longer suspended when I looked",
+  RECIPIENT_NOT_ACTIVE: "the account chosen for the files was suspended or archived when I looked",
+  RECIPIENT_GONE: "the account chosen for the files no longer exists",
+  RECIPIENT_ADDRESS_CHANGED: "the address of the account chosen for the files has changed",
+  TRANSFER_IN_PROGRESS: "a transfer of these files was already under way at Google",
+  TRANSFER_NOT_RECORDED: "the transfer's recipient was not recorded",
+  DATA_TRANSFER_OFF: "transferring files is switched off for now",
+  SOURCE_ARCHIVED: "the account had been archived when I looked",
 };
 
 function skippedClause(reason: string | null): string | null {
@@ -138,11 +161,25 @@ function doneDetail(reason: string | null): string | null {
 }
 
 /** An action's outcome as a chip label, a tone and, where there is one, the reason in words. */
-export function actionOutcomeText(a: Pick<ActionDto, "outcome" | "reason">): {
+export function actionOutcomeText(a: Pick<ActionDto, "outcome" | "reason"> & { kind?: ProposalKind; transfer?: TransferDto }): {
   label: string;
   tone: "success" | "warning" | "error" | "default";
   detail: string | null;
 } {
+  // Data transfer spec §7.3: an accepted transfer is not a done one. It says where it stands, green only on Google's "completed".
+  if (a.kind === "TRANSFER_DATA" && a.outcome === "DONE") {
+    if (a.transfer) return { label: transferStatusLabel(a.transfer.status), tone: transferStatusTone(a.transfer.status), detail: transferStatusText(a.transfer) };
+    return { label: "Requested", tone: "default", detail: "Google accepted the request. Only Google's own \"completed\" means the files have moved." };
+  }
+  // Review I-3: no scan settles a transfer and Radar never proposes one, so neither is promised.
+  if (a.kind === "TRANSFER_DATA" && a.outcome === "UNKNOWN_OUTCOME") return { label: "Unconfirmed", tone: "warning", detail: TRANSFER_DIDNT_CONFIRM };
+  if (a.kind === "TRANSFER_DATA" && a.outcome === "FAILED") {
+    if (a.reason === "UNKNOWN_OUTCOME_UNSETTLED") return { label: "Not listed", tone: "error", detail: TRANSFER_NOT_LISTED_DETAIL };
+    if (credentialRejected(a.reason)) return { label: "Failed", tone: "error", detail: TRANSFER_CREDENTIAL_REJECTED };
+    if (a.reason === "CLAIM_LOST") return { label: "Failed", tone: "error", detail: "The run was interrupted before the request, so nothing was sent. You can transfer again from the leaver checklist." };
+    const code = httpCode(a.reason);
+    if (code !== null) return { label: "Refused", tone: "error", detail: `Google refused the request (${code}). Nothing was transferred. You can transfer again from the leaver checklist.` };
+  }
   switch (a.outcome) {
     case "DONE":
       // Settled only because the account is gone: not a confirmed change, so neither "Done" nor green.
@@ -178,6 +215,9 @@ export function actionTitle(a: Pick<ActionDto, "kind" | "skuName" | "outcome" | 
       return landed ? "Unsuspended the account (undo)" : "Unsuspension of the account (undo)";
     case "REVIEW":
       return "Review";
+    // Data transfer spec §7.3: done means Google accepted the request, never that the files have moved.
+    case "TRANSFER_DATA":
+      return landed ? "Asked Google to transfer the files" : "Transfer of the files";
   }
 }
 
@@ -193,6 +233,8 @@ function doneText(kind: ProposalKind): string {
       return "Done. The account is unsuspended; Google confirmed it.";
     case "REVIEW":
       return "Done.";
+    case "TRANSFER_DATA":
+      return "Requested. Google accepted the transfer; the leaver checklist shows when it is complete.";
   }
 }
 
@@ -292,7 +334,7 @@ export function grantUrlFor(proposalId: string): string {
  * Settings audit spec §5 (ruling 509): which Google permission `/oauth2/grant` asks for. No `feature` is DIRECTORY_WRITE, so
  * its links keep the shape already sent in emails.
  */
-export type GrantFeature = "DIRECTORY_WRITE" | "SECURITY_READ" | "ALERT_CENTER" | "DEVICES_READ" | "GROUPS_READ";
+export type GrantFeature = "DIRECTORY_WRITE" | "SECURITY_READ" | "ALERT_CENTER" | "DEVICES_READ" | "GROUPS_READ" | "DATA_TRANSFER";
 
 /** `/oauth2/grant` for [feature], back to [returnPath]. Always built here, never taken from a server answer. */
 export function featureGrantUrl(feature: GrantFeature, returnPath: string): string {
@@ -500,6 +542,9 @@ export function approveEffectText(p: ProposalDto, planType: PlanType, renewalDat
       return [`Sign-in to ${who} is allowed again.`];
     case "REVIEW":
       return [];
+    // A transfer is never approved through this dialog (ruling 1064); said in case one is ever shown here.
+    case "TRANSFER_DATA":
+      return [`Google moves the files ${who} owns to the colleague chosen in the transfer dialog. This cannot be undone.`];
   }
 }
 

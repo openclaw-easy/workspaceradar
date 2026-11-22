@@ -664,6 +664,10 @@ object StubDomain {
         @Volatile var devicesFlood: Boolean = false
         /** `scenario/devices-ignore-mask`: Google sends every field, the IMEI and serial number too, whatever the mask. */
         @Volatile var devicesIgnoreMask: Boolean = false
+        /** Data transfer spec §9: `scenario/transfer-refused` (insert 400), `transfer-lost-answer` (stored, then 503), `transfer-fails`. */
+        @Volatile var transferRefused: Boolean = false
+        @Volatile var transferLostAnswer: Boolean = false
+        @Volatile var transferFails: Boolean = false
         /** `POST /__stub/scenario/admin-log-refused`: every admin log request answers 403. */
         @Volatile var adminLogRefused: Boolean = false
         /** `POST /__stub/scenario/admin-log-flood`: `CHANGE_APPLICATION_SETTING` has six pages. */

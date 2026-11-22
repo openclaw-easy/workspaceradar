@@ -364,6 +364,41 @@
       "outcome": "RUNNING",
       "reason": null,
       "title": "Review"
+    },
+    {
+      "kind": "TRANSFER_DATA",
+      "skuName": null,
+      "outcome": "DONE",
+      "reason": null,
+      "title": "Asked Google to transfer the files"
+    },
+    {
+      "kind": "TRANSFER_DATA",
+      "skuName": null,
+      "outcome": "DONE",
+      "reason": "SETTLED_BY_TRANSFER_LIST",
+      "title": "Asked Google to transfer the files"
+    },
+    {
+      "kind": "TRANSFER_DATA",
+      "skuName": null,
+      "outcome": "FAILED",
+      "reason": "HTTP_400",
+      "title": "Transfer of the files"
+    },
+    {
+      "kind": "TRANSFER_DATA",
+      "skuName": null,
+      "outcome": "SKIPPED_CHANGED",
+      "reason": "SOURCE_NOT_SUSPENDED",
+      "title": "Transfer of the files"
+    },
+    {
+      "kind": "TRANSFER_DATA",
+      "skuName": null,
+      "outcome": "UNKNOWN_OUTCOME",
+      "reason": "NO_ANSWER",
+      "title": "Transfer of the files"
     }
   ]
 }

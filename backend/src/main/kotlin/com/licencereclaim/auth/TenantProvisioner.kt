@@ -137,7 +137,8 @@ class TenantProvisioner(
         log.info("tenant {}: credential extended to {} scope(s) for {}", tenantId, token.grantedScopes.size, feature)
         val complete = feature.scopes.all { OAuthScopes.holds(token.grantedScopes, it) }
         when (feature) {
-            GrantFeature.DIRECTORY_WRITE -> if (complete) runner.runSoon(tenantId)
+            // A transfer held for the scope (data transfer spec §6) runs as a suspension held for its scope does.
+            GrantFeature.DIRECTORY_WRITE, GrantFeature.DATA_TRANSFER -> if (complete) runner.runSoon(tenantId)
             // Alert center spec §6, ruling 918, mobile devices spec §7, ruling 1020, and groups audit spec §5, ruling 950: read grants
             // like the security reads' one, so the same rule starts a scan.
             GrantFeature.SECURITY_READ, GrantFeature.ALERT_CENTER, GrantFeature.DEVICES_READ, GrantFeature.GROUPS_READ -> {

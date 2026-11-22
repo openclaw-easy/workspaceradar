@@ -188,6 +188,7 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             req.rawPath.startsWith("/admin/directory/v1/users") -> { requireHost(req, ADMIN); directory(req, parts) }
             req.rawPath == "/admin/directory/v1/groups" || req.rawPath.startsWith("/admin/directory/v1/groups/") -> { requireHost(req, ADMIN); groupsDirectory(req, parts) }
             req.rawPath.startsWith("/groups/v1/groups/") -> { requireHost(req, WWW); groupSettings(req, parts) }
+            req.rawPath.startsWith("/admin/datatransfer/v1/") -> { requireHost(req, ADMIN); dataTransfer(req, parts) }
             req.rawPath.startsWith("/admin/directory/v1/customer/") -> { requireHost(req, ADMIN); customerDirectory(req, parts) }
             req.rawPath == "/v1/policies" -> { requireHost(req, CLOUD_IDENTITY); policies(req) }
             // Alert center spec §8: the list, and nothing else. Any other Alert Center path (one alert, delete, undelete, the
@@ -360,6 +361,100 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
         val g = state.allGroups().firstOrNull { it.email == email } ?: throw Refused(404, errorBody(404, "Not Found", "notFound"))
         val settings = g.settings ?: throw Refused(404, errorBody(404, "Not Found", "notFound"))
         return masked(req, settings + mapOf("email" to g.email, "name" to g.name))
+    }
+
+    // ---- Data Transfer (data transfer spec 2026-11-21 §9) ----
+
+    /** One transfer Google holds: its resource as `transfers.get` answers it, and how many times its status was read. */
+    private class StubTransfer(val id: String, val oldOwner: String, val newOwner: String, val apps: List<String>, val requestTime: Instant, var reads: Int = 0, var status: String = "new")
+
+    private val transfers = java.util.concurrent.CopyOnWriteArrayList<StubTransfer>()
+
+    /** Google's documented ids (developers.google.com, transfer parameters, read 2026-11-21) and the parameters each takes. */
+    private val transferApps = mapOf(
+        "55656082996" to ("Drive and Docs" to mapOf("PRIVACY_LEVEL" to setOf("PRIVATE", "SHARED"))),
+        "435070579839" to ("Calendar" to mapOf("RELEASE_RESOURCES" to setOf("TRUE"))),
+    )
+
+    private fun transferResource(t: StubTransfer): Map<String, Any?> = mapOf(
+        "kind" to "admin#datatransfer#DataTransfer", "etag" to "\"stub-${t.id}\"", "id" to t.id,
+        "oldOwnerUserId" to t.oldOwner, "newOwnerUserId" to t.newOwner, "requestTime" to t.requestTime.toString(), "overallTransferStatusCode" to t.status,
+        "applicationDataTransfers" to t.apps.map { a ->
+            mapOf("applicationId" to a, "applicationTransferStatus" to t.status,
+                "applicationTransferParams" to transferApps.getValue(a).second.map { (k, v) -> mapOf("key" to k, "value" to v.sorted()) })
+        },
+    )
+
+    /**
+     * `applications.list`, `transfers.list` by the leaver, `transfers.insert` and `transfers.get`, under the Data Transfer scope.
+     * The insert checks Google's own rules for a new owner (data transfer spec §2): the leaver exists, the recipient exists and is
+     * neither suspended nor archived, and every application and parameter is one Google documents. A transfer is `new`, then
+     * `inProgress` on its first read, then `completed` (or `failed` under `scenario/transfer-fails`) on the second.
+     */
+    private fun dataTransfer(req: Req, parts: List<String>): Reply {
+        requireScope(req, com.licencereclaim.auth.OAuthScopes.DATA_TRANSFER)
+        val rest = parts.drop(3)
+        return when {
+            req.method == "GET" && rest == listOf("applications") -> {
+                requireQuery(req, setOf("maxResults", "pageToken", "customerId"))
+                Reply(200, json.valueToTree(mapOf("kind" to "admin#datatransfer#applicationsList", "applications" to transferApps.map { (id, v) ->
+                    mapOf("kind" to "admin#datatransfer#ApplicationResource", "id" to id, "name" to v.first,
+                        "transferParams" to v.second.map { (k, vals) -> mapOf("key" to k, "value" to vals.sorted()) })
+                })))
+            }
+            req.method == "GET" && rest == listOf("transfers") -> {
+                requireQuery(req, setOf("oldOwnerUserId", "newOwnerUserId", "maxResults", "pageToken", "status", "customerId"), "oldOwnerUserId")
+                val rows = transfers.filter { it.oldOwner == req.query["oldOwnerUserId"] }
+                val (pageRows, next) = page(req, rows, 1..100)
+                Reply(200, json.valueToTree(mapOf("kind" to "admin#datatransfer#dataTransfersList", "dataTransfers" to pageRows.map(::transferResource)).withNext(next)))
+            }
+            req.method == "POST" && rest == listOf("transfers") -> insertTransfer(req)
+            req.method == "GET" && rest.size == 2 && rest[0] == "transfers" -> {
+                requireQuery(req, emptySet())
+                val t = transfers.firstOrNull { it.id == decode(rest[1]) } ?: throw Refused(404, errorBody(404, "Resource Not Found: dataTransferId", "notFound"))
+                t.reads++
+                t.status = when {
+                    t.reads == 1 -> "inProgress"
+                    state.transferFails -> "failed"
+                    else -> "completed"
+                }
+                Reply(200, json.valueToTree(transferResource(t)))
+            }
+            else -> unrecognised(req, "no such Data Transfer route")
+        }
+    }
+
+    private fun insertTransfer(req: Req): Reply {
+        if (req.contentType?.startsWith("application/json") != true) unrecognised(req, "transfers.insert takes a JSON body")
+        requireQuery(req, emptySet())
+        val body = json.readTree(req.body)
+        val allowed = setOf("oldOwnerUserId", "newOwnerUserId", "applicationDataTransfers")
+        val extra = body.fieldNames().asSequence().toSet() - allowed
+        if (extra.isNotEmpty()) unrecognised(req, "a DataTransfer the app sends names only $allowed, not $extra")
+        val old = body.get("oldOwnerUserId")?.asText() ?: unrecognised(req, "no oldOwnerUserId")
+        val new = body.get("newOwnerUserId")?.asText() ?: unrecognised(req, "no newOwnerUserId")
+        val apps = body.get("applicationDataTransfers")?.takeIf { it.isArray && it.size() > 0 } ?: unrecognised(req, "no applicationDataTransfers")
+        val ids = apps.map { a ->
+            val id = a.get("applicationId")?.asText() ?: unrecognised(req, "an application without its id")
+            val (_, params) = transferApps[id] ?: unrecognised(req, "application $id is not one Google documents")
+            a.get("applicationTransferParams")?.forEach { p ->
+                val key = p.get("key")?.asText() ?: unrecognised(req, "a parameter without its key")
+                val values = p.get("value")?.map { it.asText() }?.toSet() ?: unrecognised(req, "a parameter without its values")
+                val known = params[key] ?: unrecognised(req, "$key is not a parameter of application $id")
+                if (!known.containsAll(values)) unrecognised(req, "$key takes ${known.sorted()}, not ${values.sorted()}")
+            }
+            id
+        }
+        val source = state.user(old) ?: throw Refused(400, errorBody(400, "Invalid oldOwnerUserId", "invalid"))
+        val target = state.user(new) ?: throw Refused(400, errorBody(400, "Invalid newOwnerUserId", "invalid"))
+        if (target.suspended || target.archived) throw Refused(400, errorBody(400, "The new owner must be an active user", "invalid"))
+        if (source.id == target.id) throw Refused(400, errorBody(400, "Old and new owners must differ", "invalid"))
+        if (state.transferRefused) throw Refused(400, errorBody(400, "Destination user does not have enough storage", "invalid"))
+        val t = StubTransfer("stub-transfer-${transfers.size + 1}", source.id, target.id, ids, clock.instant().truncatedTo(ChronoUnit.SECONDS))
+        transfers += t
+        // `scenario/transfer-lost-answer`: Google took the request and the answer never arrived intact (a 503 after the work).
+        if (state.transferLostAnswer) throw Refused(503, errorBody(503, "Backend Error", "backendError"))
+        return Reply(200, json.valueToTree(transferResource(t)))
     }
 
     // ---- the security reads (settings audit spec §1.2, §2, §6.2) ----
@@ -1188,7 +1283,11 @@ class GoogleStub(private val port: Int, private val clock: Clock, private val cl
             method == "POST" && path == "/__stub/scenario/groups-flood" -> { state.groupsFlood = true; state.label += ", 260 more groups"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/groups-forum-deleted" -> { state.forumDeleted = true; state.label += ", public forum deleted"; mapOf("scenario" to state.label) }
             method == "POST" && path == "/__stub/scenario/groups-closed" -> { state.groupsClosed = true; state.label += ", public forum closed"; mapOf("scenario" to state.label) }
-            method == "POST" && path == "/__stub/scenario/reset" -> { state = StubDomain.State(); mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/transfer-refused" -> { state.transferRefused = true; state.label += ", transfers refused"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/transfer-lost-answer" -> { state.transferLostAnswer = true; state.label += ", a transfer's answer lost"; mapOf("scenario" to state.label) }
+            method == "POST" && path == "/__stub/scenario/transfer-fails" -> { state.transferFails = true; state.label += ", transfers fail"; mapOf("scenario" to state.label) }
+            method == "GET" && path == "/__stub/transfers" -> mapOf("transfers" to transfers.map(::transferResource))
+            method == "POST" && path == "/__stub/scenario/reset" -> { state = StubDomain.State(); transfers.clear(); mapOf("scenario" to state.label) }
             else -> null
         }
         val bytes = json.writeValueAsBytes(body ?: mapOf("error" to "no such stub control: $method $path"))

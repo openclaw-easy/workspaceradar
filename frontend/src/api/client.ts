@@ -40,6 +40,9 @@
  */
 
 import type {
+  LeaverTransferDto,
+  TransferApprovalDto,
+  TransferOptionsDto,
   ApprovalDto,
   ApproveAllRequestDto,
   ApproveAllResponseDto,
@@ -217,6 +220,24 @@ export function approve(id: string, scheduledFor?: string): Promise<FetchResult<
 export function approveAll(ids: string[], scheduledFor?: string): Promise<FetchResult<ApproveAllResponseDto>> {
   const body: ApproveAllRequestDto = scheduledFor === undefined ? { ids } : { ids, scheduledFor };
   return postJson<ApproveAllResponseDto>(`${AGENT}/proposals/approve-all`, body);
+}
+
+/** Data transfer spec §7.2: one leaver's transfer as the checklist shows it, to follow it after an approval or a grant. */
+export function leaverTransfer(seatId: string): Promise<FetchResult<LeaverTransferDto>> {
+  return fetchJson<LeaverTransferDto>(`${AGENT}/transfers?seatId=${encodeURIComponent(seatId)}`);
+}
+
+/** Data transfer spec §3.1: whether a transfer can be approved for the leaver [seatId] now, and to whom. */
+export function transferOptions(seatId: string): Promise<FetchResult<TransferOptionsDto>> {
+  return fetchJson<TransferOptionsDto>(`${AGENT}/transfers/options?seatId=${encodeURIComponent(seatId)}`);
+}
+
+/**
+ * Data transfer spec §3.2: the approval of one transfer. [confirmed] is the "cannot be undone" box; the server stores nothing
+ * without it.
+ */
+export function requestTransfer(seatId: string, recipientSeatId: string, includeCalendar: boolean): Promise<FetchResult<TransferApprovalDto>> {
+  return postJson<TransferApprovalDto>(`${AGENT}/transfers`, { seatId, recipientSeatId, includeCalendar, confirmed: true });
 }
 
 /**

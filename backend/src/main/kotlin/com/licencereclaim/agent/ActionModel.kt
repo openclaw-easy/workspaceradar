@@ -13,7 +13,9 @@ enum class ActionOutcome { RUNNING, DONE, FAILED, UNKNOWN_OUTCOME, SKIPPED_CHANG
  * ruling 612), so none of those three is run again by the sweep.
  */
 enum class HoldReason {
-    SCOPE_REQUIRED, RATE_LIMITED, SCAN_STALE, UNKNOWN_OUTCOME, NOT_PAID, PLAN_CHANGED, SCHEDULE_MISSED;
+    SCOPE_REQUIRED, RATE_LIMITED, SCAN_STALE, UNKNOWN_OUTCOME, NOT_PAID, PLAN_CHANGED, SCHEDULE_MISSED,
+    /** Ruling 1093 (M-8): a release of a seat whose file transfer is not over waits for it; re-judged on each run. */
+    TRANSFER_UNFINISHED;
 
     companion object {
         /** The holds the runner never picks up again: only a scan ([UNKNOWN_OUTCOME]) or the admin (the other two) ends them. */
@@ -52,6 +54,8 @@ data class ActionRecord(
     val scheduled: ActionSchedule? = null,
     /** When the admin chose Run now on the approval's schedule (ruling 657), copied by the claim; null otherwise. */
     val runNowAt: Instant? = null,
+    /** A data transfer's calls beyond the three slots, in the order made (V54): the recipient's read, the applications list. */
+    val moreCalls: List<RecordedCall> = emptyList(),
 )
 
 /** What an evidence row keeps of its proposal's [Schedule] (V47): the date, the zone, when it was due, when the date was set. */

@@ -355,6 +355,8 @@ Resources:
             - { Name: GROUPS_AUDIT_ENABLED, Value: "false" }
             - { Name: GROUPS_AUDIT_PREVIEW_CUSTOMER_IDS, Value: "" }
             - { Name: ADMIN_LOG_POLL_ENABLED, Value: "false" }
+            - { Name: DATA_TRANSFER_ENABLED, Value: "false" }
+            - { Name: DATA_TRANSFER_PREVIEW_CUSTOMER_IDS, Value: "" }
             - { Name: AGENT_FROM, Value: "" }
             - { Name: AGENT_NAME, Value: "" }
             - { Name: AGENT_LINK_KEY, Value: "" }

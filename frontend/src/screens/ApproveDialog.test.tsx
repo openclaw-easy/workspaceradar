@@ -4,6 +4,7 @@ import type { PlanType, ProposalDto, ScheduleOptionsDto } from "../api/types";
 import { proposalDto } from "../test/agent";
 import { jsonResponse } from "../test/billing";
 import { cleanup, fireEvent, render, screen, within } from "../test/render";
+import { RELEASE_AFTER_UNRESOLVED, RELEASE_WAIT_FOR_TRANSFER } from "../lib/transferCopy";
 import ApproveDialog from "./ApproveDialog";
 
 const NOTE = "The first time, Google will ask you to allow WorkspaceRadar to suspend users; you come straight back here.";
@@ -14,7 +15,7 @@ function renderDialog(
 ) {
   const onConfirm = vi.fn();
   const onCancel = vi.fn();
-  render(
+  const view = render(
     <ApproveDialog
       proposal={proposalDto(over)}
       planType={props.planType ?? "FLEXIBLE"}
@@ -26,7 +27,7 @@ function renderDialog(
       onCancel={onCancel}
     />,
   );
-  return { onConfirm, onCancel };
+  return { onConfirm, onCancel, unmount: view.unmount };
 }
 
 const SUSPEND: Partial<ProposalDto> = { kind: "SUSPEND_USER", skuId: null, skuName: null, monthlyMinor: null, currency: null, realisable: "NONE" };
@@ -99,6 +100,19 @@ describe("ApproveDialog", () => {
   it("names the undo actions too", () => {
     renderDialog({ kind: "UNSUSPEND_USER", skuName: null });
     expect(screen.getByRole("button", { name: "Unsuspend account" })).toBeVisible();
+  });
+
+  it("a release of a leaver whose file transfer is not over says to wait for it, and only then (ruling 1071)", () => {
+    const { unmount } = renderDialog({ transferUnfinished: true });
+    expect(screen.getByText(RELEASE_WAIT_FOR_TRANSFER)).toBeVisible();
+    unmount();
+    renderDialog();
+    expect(screen.queryByText(RELEASE_WAIT_FOR_TRANSFER)).toBeNull();
+  });
+
+  it("a release after a transfer that closed with no word from Google says to check the console (ruling 1100)", () => {
+    renderDialog({ transferUnresolved: true });
+    expect(screen.getByText(RELEASE_AFTER_UNRESOLVED)).toBeVisible();
   });
 });
 

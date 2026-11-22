@@ -34,9 +34,10 @@
 > 2026-11-03** (a release and its undo on a test user, confirmed in the Admin console; automatic licensing must be off, ruling 92); see [docs/STATUS.md](docs/STATUS.md) §0–§1. The change digest email was deleted on 2026-10-28;
 > the agent's `CHANGES` routine replaces it. Step 2 (approved actions) is built, merged and deployed
 > (`AGENT_ACTIONS_ENABLED`, also `false` by default in the code); step 3 (email replies) and step 4 (conversation) are not built:
-> **the only Google writes live in `google/write/` (release, re-assign, set suspended), each run only
+> **the only Google writes live in `google/write/` (release, re-assign, set suspended, and, since 2026-11-21 behind
+> `DATA_TRANSFER_ENABLED`, a data transfer of a suspended leaver's files), each run only
 > for an approved proposal by `ActionExecutor`, recorded in `action_evidence`; `ArchitectureTest`
-> allow-lists exactly those three.** Rulings: [step 1](docs/decisions/2026-10-28-agent-step1-rulings.md),
+> allow-lists exactly those four.** Rulings: [step 1](docs/decisions/2026-10-28-agent-step1-rulings.md),
 > [step 2](docs/decisions/2026-10-31-agent-step2-rulings.md).
 >
 > **2026-11-20:** settings audit and admin roles built on branch `settings-audit-2026-11` (not merged, not deployed), behind
@@ -44,7 +45,14 @@
 > `admin.directory.orgunit.readonly`, `admin.directory.rolemanagement.readonly`; none on Google's restricted list, the console's
 > "sensitive" label is checked when the owner adds them), asked incrementally from Security, never at
 > connect, not yet verified by Google ([docs/OAUTH-VERIFICATION.md](docs/OAUTH-VERIFICATION.md), "Third submission"). No new
-> Google write: still the three in `google/write/`. The archive action was dropped (ruling 513).
+> Google write: still the three in `google/write/` then; the fourth is the data transfer below. The archive action was dropped (ruling 513).
+>
+> **2026-11-21:** data transfers (research item #19) built on branch `data-transfer-2026-11` (not merged, not deployed), behind
+> `DATA_TRANSFER_ENABLED` (default `false`) and `AGENT_ACTIONS_ENABLED`: from the leaver checklist, the admin chooses a colleague
+> and approves moving a suspended leaver's Drive files (and, if ticked, future calendar events) to them; **the fourth Google
+> write** (`transfers.insert`), which cannot be undone, under one new sensitive scope `admin.datatransfer`, asked at the first
+> approval, never at connect, not yet verified by Google
+> ([spec](docs/superpowers/specs/2026-11-21-data-transfer-design.md), [rulings 1050–1104](docs/decisions/2026-11-21-data-transfer-rulings.md)).
 >
 > **2026-11-10:** the Marketplace listing is approved and live (https://workspace.google.com/marketplace/app/workspaceradar/914438602226); the reviewer account is deleted and Demo User's licence released. The site links the listing (sameAs, `llms.txt`, a landing-page link).
 >
@@ -162,7 +170,7 @@ cost*. But the two halves are not equally unoccupied, and the old framing blurre
   "read/write". **We hold the same one**, so our consent screen also says *"View and manage
   Google Workspace licenses."* The real differences are narrower but true: its directory scope
   is **write** (provisioning users) and ours is `admin.directory.user.readonly`; and our code
-  never calls a mutating Google endpoint except the three in `google/write/`, run only for an
+  never calls a mutating Google endpoint except the four in `google/write/`, run only for an
   approved proposal, which `ArchitectureTest` enforces at build time. So
   "read-only until you approve" is a claim about **what we do**, not about the permission Google shows. The
   Connect screen now says so before the admin reaches Google's screen, so the first thing they

@@ -55,6 +55,8 @@ class SeatController(
     /** Mobile devices spec §1 (ruling 1018): People's count; null (a test), none. */
     private val gates: com.licencereclaim.config.FeatureGates? = null,
     private val mobileDevices: com.licencereclaim.persistence.MobileDeviceRepository? = null,
+    /** Data transfer spec §7.2: each suspended leaver's transfer. Absent (a test about something else): none is shown. */
+    private val dataTransfers: com.licencereclaim.agent.DataTransferService? = null,
 ) {
 
     /**
@@ -188,7 +190,28 @@ class SeatController(
     private fun leaversOf(tenant: com.licencereclaim.persistence.Tenant, job: com.licencereclaim.persistence.ScanJob): Pair<List<LeaverDto>, Boolean> {
         if (job.status != ScanStatus.COMPLETE && job.status != ScanStatus.PARTIAL) return emptyList<LeaverDto>() to false
         return try {
-            leaverChecklists.forScan(tenant, job).map { it.toDto() } to false
+            val views = leaverChecklists.forScan(tenant, job)
+            val suspended = views.filter { it.entry.kind == com.licencereclaim.adminlog.LeaverKind.SUSPENDED }.map { it.entry.seatId }
+            // Ruling 1050: offered for a suspended leaver only (a deleted user's files can no longer be transferred from here).
+            // Ruling 1096 (M-9): the transfer read is optional; its failure leaves the checklist without it, never unavailable.
+            val latest = try {
+                dataTransfers?.takeIf { it.enabled(tenant) }?.let { it.latestForSeats(tenant, suspended) }
+            } catch (e: Exception) {
+                org.slf4j.LoggerFactory.getLogger(SeatController::class.java)
+                    .warn("Transfers could not be read for tenant {} scan {}: {}", tenant.id, job.id, e.javaClass.name)
+                null
+            }
+            views.map { v ->
+                val dto = v.toDto()
+                if (latest == null || v.entry.kind != com.licencereclaim.adminlog.LeaverKind.SUSPENDED) dto
+                else {
+                    val last = latest[v.entry.seatId]
+                    dto.copy(dataTransfer = com.licencereclaim.api.dto.LeaverTransferDto(
+                        offer = last == null || !dataTransfers!!.blocks(last),
+                        latest = last?.toDto(DataTransferController.withdrawable(last)),
+                    ))
+                }
+            } to false
         } catch (e: Exception) {
             org.slf4j.LoggerFactory.getLogger(SeatController::class.java)
                 .warn("Leaver checklist could not be built for tenant {} scan {}: {}", tenant.id, job.id, e.javaClass.name)

@@ -19,14 +19,25 @@ object ActionRules {
     /**
      * A RUNNING claim older than this belongs to a process that died: reaped as UNKNOWN_OUTCOME.
      * It must outlast any live execution, or the sweep reaps a call still waiting for Google.
-     * The writer's worst case: three calls (the Directory read, the licence read, the write),
+     * The writer's worst case for a licence or suspension write: three calls (the Directory read, the licence read, the write),
      * each at most 3 attempts; an attempt is a token refresh and the request, each cut off by the
      * writer's 35 s deadline, which covers a whole body as a read timeout does not (70 s); between attempts the longest wait is the writer's
      * 30 s `Retry-After` cap (its backoff is under 3 s). Per call 3 × 70 + 2 × 30 = 270 s; per
      * execution 810 s, 13.5 minutes. 30 minutes is more than twice that, so only a dead process is reaped.
-     * The writer's own test recomputes this from the constants and fails if it drifts.
+     * A data transfer has its own, longer one ([TRANSFER_CLAIM_TIMEOUT], ruling 1068 as amended by 1087).
+     * The writer's own test recomputes both from the constants and fails if they drift.
      */
     val CLAIM_TIMEOUT: Duration = Duration.ofMinutes(30)
+
+    /**
+     * Ruling 1087 (M-6): a data transfer's five calls (the leaver's Directory read, the recipient's, the applications list, the
+     * transfer list, the request) at 270 s each are 1350 s, 22.5 minutes; 60 minutes is more than twice that. Only this kind waits
+     * that long, so a release or suspension whose process died is reaped after 30 minutes as before.
+     */
+    val TRANSFER_CLAIM_TIMEOUT: Duration = Duration.ofMinutes(60)
+
+    /** The claim timeout of [kind]. */
+    fun claimTimeout(kind: ProposalKind): Duration = if (kind == ProposalKind.TRANSFER_DATA) TRANSFER_CLAIM_TIMEOUT else CLAIM_TIMEOUT
 
     /**
      * Ruling 26: a scan that left a Licensing assignment of a release's SKU unmatched (named no Directory user) does not
@@ -150,6 +161,8 @@ object ActionRules {
             else -> null
         }
         ProposalKind.REVIEW -> null
+        // A transfer's checks are DataTransferRules': its executor branch never asks this.
+        ProposalKind.TRANSFER_DATA -> null
     }
 
     private fun suspendedFlag(body: String?): Boolean? = try {
@@ -163,6 +176,9 @@ object ActionRules {
         ProposalKind.SUSPEND_USER -> ProposalKind.UNSUSPEND_USER
         else -> null
     }
+
+    /** Data transfer spec §6: the Data Transfer scope is needed only to request a transfer and read where it stands. */
+    fun needsDataTransfer(kind: ProposalKind): Boolean = kind == ProposalKind.TRANSFER_DATA
 
     /** The Directory write scope (spec §4.5) is needed only to change a user's suspended flag. */
     fun needsDirectoryWrite(kind: ProposalKind): Boolean = kind == ProposalKind.SUSPEND_USER || kind == ProposalKind.UNSUSPEND_USER

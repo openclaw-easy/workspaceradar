@@ -24,6 +24,8 @@ import org.springframework.stereotype.Component
  *   it on for the listed Google customer ids only, as the security reads' list does (ruling 1001).
  * - **Groups audit** (`licencereclaim.groups-audit.enabled`, default off, with `licencereclaim.groups-audit.preview-customer-ids`):
  *   the groups read, its grant, its section and its findings.
+ * - **Data transfer** (`licencereclaim.data-transfer.enabled`, default off, and only with approvals on): the leaver's Drive and
+ *   calendar transfer, its grant and its status reads; `licencereclaim.data-transfer.preview-customer-ids` as for the security reads.
  * - **Suspensions** (`agent.suspensions-enabled`, default off, ruling 91): unchanged in meaning. The archive action and the
  *   write preview list of the spec are not built (ruling 513, ruling 515).
  */
@@ -40,7 +42,23 @@ class FeatureGates(
     @Value("\${licencereclaim.mobile-devices.preview-customer-ids:}") mobileDevicesPreviewCustomerIds: String = "",
     @Value("\${licencereclaim.groups-audit.enabled:false}") private val groupsAuditEnabled: Boolean = false,
     @Value("\${licencereclaim.groups-audit.preview-customer-ids:}") groupsAuditPreviewCustomerIds: String = "",
+    @Value("\${licencereclaim.data-transfer.enabled:false}") private val dataTransferEnabled: Boolean = false,
+    @Value("\${licencereclaim.data-transfer.preview-customer-ids:}") dataTransferPreviewCustomerIds: String = "",
 ) {
+    /** The Google customer ids data transfers are previewed for while their flag is off (data transfer spec §6). */
+    val dataTransferPreview: Set<String> = idSet(dataTransferPreviewCustomerIds)
+
+    /**
+     * Data transfer spec (2026-11-21) §6, ruling 1070: moving a suspended leaver's Drive (and calendar) to a colleague, the fourth
+     * Google write. Only while approvals can run at all (`agent.actions-enabled`), and then for every tenant with
+     * `licencereclaim.data-transfer.enabled`, or for the Google customer ids in `licencereclaim.data-transfer.preview-customer-ids`.
+     * Off: nothing is offered, approved, granted, requested from Google, run or read back, even with the scope held.
+     */
+    fun dataTransfer(t: Tenant): Boolean = agent.actionsEnabled && (dataTransferEnabled || t.googleCustomerId in dataTransferPreview)
+
+    /** N-9: whether data transfers can be on for any tenant at all; off, the transfer poll reads nothing, not even the database. */
+    fun dataTransferAnywhere(): Boolean = agent.actionsEnabled && (dataTransferEnabled || dataTransferPreview.isNotEmpty())
+
     /** The Google customer ids the security reads are previewed for while the flag is off. */
     val securityReadsPreview: Set<String> = idSet(securityReadsPreviewCustomerIds)
 
@@ -110,6 +128,7 @@ class FeatureGates(
         GrantFeature.ALERT_CENTER -> alertCenter(t)
         GrantFeature.DEVICES_READ -> mobileDevices(t)
         GrantFeature.GROUPS_READ -> groupsAudit(t)
+        GrantFeature.DATA_TRANSFER -> dataTransfer(t)
     }
 
     companion object {

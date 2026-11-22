@@ -238,6 +238,69 @@ export interface LeaverDto {
   kind: "SUSPENDED" | "GONE";
   summary: LeaverSummaryDto;
   steps: LeaverStepDto[];
+  /** Data transfer spec §7.2: absent while the feature is off for the tenant, and on a deleted leaver. */
+  dataTransfer?: LeaverTransferDto;
+}
+
+/** `agent/DataTransferRules.kt`: where a transfer stands, as Radar says it. Only COMPLETED is done, on Google's own word. */
+export type TransferStatus =
+  | "WAITING"
+  | "REQUESTED"
+  | "IN_PROGRESS"
+  | "COMPLETED"
+  | "FAILED"
+  | "NOT_SENT"
+  | "REFUSED"
+  | "NOT_LISTED"
+  | "UNCONFIRMED"
+  | "UNRECOGNISED"
+  | "UNRESOLVED";
+
+/** One transfer (`api/dto/DataTransferDto.kt`): Google's own codes beside Radar's status. */
+export interface TransferDto {
+  proposalId: string;
+  seatId: string;
+  recipientSeatId: string;
+  recipientEmail: string | null;
+  includeCalendar: boolean;
+  status: TransferStatus;
+  googleStatus: string | null;
+  driveStatus: string | null;
+  calendarStatus: string | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  requestedAt: string | null;
+  checkedAt: string | null;
+  finishedAt: string | null;
+  actionId: string | null;
+  holdReason: HoldReason | null;
+  withdrawable: boolean;
+  /** The action's reason when it did not go through (`HTTP_400`, `SOURCE_NOT_SUSPENDED`, ...). */
+  reason?: string | null;
+  /** When an approval that has not reached Google lapses; absent once it ran. */
+  expiresAt?: string | null;
+  /** Not over, and its status cannot be read for want of the Data Transfer permission. */
+  needsGrant?: boolean;
+}
+
+/** A suspended leaver's transfer on the checklist: whether one can be approved now, and the newest one. */
+export interface LeaverTransferDto {
+  offer: boolean;
+  latest?: TransferDto;
+}
+
+/** `GET /api/v1/agent/transfers/options?seatId=`. */
+export interface TransferOptionsDto {
+  unavailable: string | null;
+  recipients: { seatId: string; email: string }[];
+  needsGrant: boolean;
+  paid: boolean;
+}
+
+/** `POST /api/v1/agent/transfers`'s answer. */
+export interface TransferApprovalDto {
+  transfer: TransferDto;
+  grantUrl: string | null;
 }
 
 /** Spec 2026-11-19 §3: one add-on licence a seat holds. */
@@ -1294,7 +1357,7 @@ export type SubjectType = "SEAT" | "DOMAIN";
 export type AdminState = "OPEN" | "SNOOZED" | "IGNORED";
 
 /** agent/AgentModel.kt: `enum class ProposalKind` */
-export type ProposalKind = "RELEASE_LICENCE" | "SUSPEND_USER" | "UNSUSPEND_USER" | "REASSIGN_LICENCE" | "REVIEW";
+export type ProposalKind = "RELEASE_LICENCE" | "SUSPEND_USER" | "UNSUSPEND_USER" | "REASSIGN_LICENCE" | "REVIEW" | "TRANSFER_DATA";
 
 /** agent/AgentModel.kt: `enum class ProposalState` */
 export type ProposalState =
@@ -1335,7 +1398,9 @@ export type HoldReason =
   /** Spec §3.2 step 8, §3.4: the plan type or annual renewal date is not the one it was scheduled under; waits for the admin. */
   | "PLAN_CHANGED"
   /** Spec §1.4: it could not run by `runBy`; waits for the admin, never runs late by itself. */
-  | "SCHEDULE_MISSED";
+  | "SCHEDULE_MISSED"
+  /** Data transfer ruling 1093: a release of a seat whose file transfer is not over waits for it; re-judged every run. */
+  | "TRANSFER_UNFINISHED";
 /** agent/ActionModel.kt: `enum class ActionOutcome` */
 export type ActionOutcome = "RUNNING" | "DONE" | "FAILED" | "UNKNOWN_OUTCOME" | "SKIPPED_CHANGED";
 
@@ -1390,6 +1455,10 @@ export interface ActionDto {
   scheduledAt?: string | null;
   /** When the admin chose Run now on the approval's schedule (ruling 657): it ran at once, not on its date. */
   runNowAt?: string | null;
+  /** Data transfer spec §7.3: a transfer's recipient and where it stands; absent on every other action. */
+  transfer?: TransferDto;
+  /** Only from `GET /actions/{id}`, on a transfer: the recipient's read, the applications list, a settling list read. */
+  moreCalls?: ActionCallDto[];
 }
 
 /** `POST /proposals/{id}/decision` with APPROVE: the proposal as it now stands, and where to grant a missing scope. */
@@ -1629,6 +1698,10 @@ export interface ProposalDto {
    * null or absent otherwise. The row's own figure stays the one approved until the date is confirmed again.
    */
   currentFigure?: CurrentFigureDto | null;
+  /** Data transfer spec §7.4: a release of a seat whose file transfer is not over; absent otherwise. */
+  transferUnfinished?: boolean;
+  /** Data transfer ruling 1100: a release of a seat whose newest transfer closed with no word from Google; absent otherwise. */
+  transferUnresolved?: boolean;
 }
 
 /** A release's figure under the plan declared now (ruling 659). */

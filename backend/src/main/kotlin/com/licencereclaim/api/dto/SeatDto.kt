@@ -148,7 +148,12 @@ data class SeatPageDto(
 data class LeaverSummaryDto(val seen: Int, val total: Int, val unknown: Int, val logRead: Boolean)
 data class LeaverLinkDto(val label: String, val url: String)
 data class LeaverStepDto(val step: LeaverStep, val title: String, val status: StepStatus, val lines: List<String>, val links: List<LeaverLinkDto>)
-data class LeaverDto(val seatId: UUID, val email: String, val kind: LeaverKind, val summary: LeaverSummaryDto, val steps: List<LeaverStepDto>)
+data class LeaverDto(
+    val seatId: UUID, val email: String, val kind: LeaverKind, val summary: LeaverSummaryDto, val steps: List<LeaverStepDto>,
+    /** Data transfer spec §7.2: absent (not null in the JSON) while the feature is off for the tenant, so the page is as before. */
+    @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    val dataTransfer: LeaverTransferDto? = null,
+)
 
 fun LeaverSummary.toDto() = LeaverSummaryDto(seen, total, unknown, logRead)
 fun LeaverView.toDto() = LeaverDto(

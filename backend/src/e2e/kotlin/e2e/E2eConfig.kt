@@ -109,6 +109,7 @@ class E2eController(
     private val routines: RoutineScheduler,
     private val sender: AgentMessageSender,
     private val poller: com.licencereclaim.scan.AdminLogPoller,
+    private val transferPoller: com.licencereclaim.agent.DataTransferPoller,
     private val mail: CapturingMailSender,
     private val clock: Clock,
     private val jdbc: JdbcClient,
@@ -373,6 +374,22 @@ class E2eController(
                       unread_events as "unread", not_readable_events as "notReadable" from admin_log_poll""",
         ).query().listOfRows().map { r -> r.mapValues { (_, v) -> (v as? java.sql.Array)?.let { (it.array as Array<*>).toList() } ?: v } }
         return mapOf("clock" to clock.instant().toString(), "results" to results.mapKeys { it.key.toString() }, "sent" to sent, "polls" to rows)
+    }
+
+    /**
+     * Data transfer spec (2026-11-21) §9: the transfer poll, now, at the harness's clock, instead of on its two-minute timer (docs/E2E.md
+     * step 21). How many tenants it read, and every transfer row as stored (codes and dates only).
+     */
+    @PostMapping("/__e2e/transfers/run")
+    fun runTransferPoll(): Map<String, Any?> {
+        val read = transferPoller.runDue()
+        val rows = jdbc.sql(
+            """select proposal_id::text as "proposalId", status, google_transfer_id as "googleTransferId", google_status as "googleStatus",
+                      drive_status as "driveStatus", calendar_status as "calendarStatus", include_calendar as "includeCalendar",
+                      requested_at::text as "requestedAt", checked_at::text as "checkedAt", next_check_at::text as "nextCheckAt",
+                      finished_at::text as "finishedAt" from data_transfer order by created_at""",
+        ).query().listOfRows()
+        return mapOf("clock" to clock.instant().toString(), "tenantsRead" to read, "transfers" to rows)
     }
 
     /** Moves the [Clock] bean; see [MutableClock] for what it does and does not move. The default time is past every routine's 07:00. */

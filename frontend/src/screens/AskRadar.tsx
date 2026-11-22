@@ -422,8 +422,9 @@ export default function AskRadar({ questions, jobId, agentName, currency, planTy
   return (
     <Box component="section" aria-labelledby={headingId} sx={{ mb: 3 }}>
       {/* One row: the heading, and the toggle where the eye lands after it (not under the chips), so collapsed is two rows. */}
-      <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: 1, flexWrap: "wrap", mb: 1 }}>
-        <Typography id={headingId} variant="h3" component="h2">
+      {/* Never wraps: a long agent name wraps inside the heading, and the toggle stays on the right, on the heading's row. */}
+      <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: 1, mb: 1 }}>
+        <Typography id={headingId} variant="h3" component="h2" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
           {askHeading(agentName)}
         </Typography>
         <Button
@@ -433,7 +434,7 @@ export default function AskRadar({ questions, jobId, agentName, currency, planTy
           aria-controls={chipsId}
           onClick={toggle}
           endIcon={expanded ? <ExpandLessIcon aria-hidden /> : <ExpandMoreIcon aria-hidden />}
-          sx={{ ...TOUCH, mr: -1 }}
+          sx={{ ...TOUCH, mr: -1, flexShrink: 0, whiteSpace: "nowrap" }}
         >
           {expanded ? FEWER_QUESTIONS : allQuestions(questions.length)}
         </Button>

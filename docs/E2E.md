@@ -264,8 +264,8 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
    The sentences are the ones in `AskText.kt` at the time of writing (rulings 307 to 345); a mismatch means read the code, not the doc.
    From curl, a question is `GET /api/v1/agent/ask/{QUESTION}?jobId={id}` (without `jobId` it is a 400 `JOB_ID_REQUIRED`); the
    scan's id is in `GET /api/v1/scans` (there is no `/latest`).
-   - `POST /__stub/log/clear`. Home shows "Ask Radar" under the lead with four chips and "All 15 questions" beside its heading. Press each, then
-     "All 15 questions" and each of the other eleven: `/__stub/log` stays at `total: 0`, `/__e2e/status` has an empty
+   - `POST /__stub/log/clear`. Home shows "Ask Radar" under the lead with four chips and "All {n} questions" beside its heading (n counts every question shown, 16 with every gate on). Press each, then
+     "All {n} questions" and each of the others: `/__stub/log` stays at `total: 0`, `/__e2e/status` has an empty
      `outboundRefused`, no console error. Reload: the strip is still expanded. On a phone width the chips wrap, with no sideways scroll.
    - On this first scan:
      - "What can I save, and when?": "5 idle seats cost {Home's figure} a month at Google's list prices.", then "When you save it
@@ -822,7 +822,7 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      "See the reviews on Home" (to `/home`), "Open Groups in the Admin console"; no button.
    - Home: three reviews ("1 group lets anyone on the internet join or read the conversations: public-forum@e2e.example. …", "1 group has
      members outside your domain: partners@e2e.example. 3 outside members in all (from partner.example, vendor.example). …", "1 group is
-     owned only by suspended or archived accounts: old-project@e2e.example. …"), each "Review in the Admin console" to
+     owned only by suspended or archived accounts: old-project@e2e.example. …"), titled "Review which groups …", each "Open Admin console" to
      `https://admin.google.com/ac/groups`.
    - **Each scenario**, then force a rescan, read Security, then `POST /__stub/scenario/reset`:
      - `groups-closed`: the forum invited-only; the open-to-internet finding and its review resolve; the other two stay.

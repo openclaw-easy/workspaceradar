@@ -689,7 +689,7 @@ the address bar on every Google screen.
    narration says Radar never wipes or blocks → People: the device count beside the leaver's seat.
 4. **Groups.** Security → "Groups": the offer's sentence about "view and manage" in view → "Allow in Google" → Google's screen with
    both scopes → allow → "Permission granted.", the scan, then "Groups": the open group's chip, the partner group's outside domain,
-   the group owned by the suspended test user → Home's three reviews, "Review in the Admin console" opens the Admin console's
+   the group owned by the suspended test user → Home's three reviews ("Review which groups …"), "Open Admin console" opens the Admin console's
    Groups page → in the Admin console, make the open test group invited-only, rescan, that finding gone.
 5. **Data transfer.** People → Leavers → the suspended test user's checklist at Data transfer → "Transfer files…" → the dialog:
    the "cannot be undone" sentence, choosing the colleague, the calendar box and its caveat, ticking the acknowledgement →

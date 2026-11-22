@@ -100,14 +100,14 @@ describe("AskRadar", () => {
     const user = userEvent.setup();
     const { unmount } = renderAsk();
     await user.click(screen.getByRole("button", { name: "All 6 questions" }));
-    expect(screen.getByRole("button", { name: "Show fewer" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Show fewer questions" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Answers come from your latest scan, counted by code. Nothing changes until you approve it.")).toBeVisible();
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Licences and money", "People and leavers", "Security", "Admin changes"]);
     expect(screen.getByRole("button", { name: "Which suspended accounts still hold a licence?" })).toBeVisible();
     expect(window.localStorage.getItem("wr.askRadar.expanded")).toBe("1");
     unmount();
     const second = renderAsk();
-    expect(screen.getByRole("button", { name: "Show fewer" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Show fewer questions" })).toBeVisible();
     second.unmount();
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("blocked");
@@ -391,7 +391,7 @@ describe("AskRadar", () => {
     const user = userEvent.setup();
     renderAsk("/home?ask=SUSPENDED_LICENSED");
     await screen.findByRole("region", { name: "Which suspended accounts still hold a licence?" });
-    await user.click(screen.getByRole("button", { name: "Show fewer" }));
+    await user.click(screen.getByRole("button", { name: "Show fewer questions" }));
     expect(screen.queryByRole("region", { name: "Which suspended accounts still hold a licence?" })).toBeNull();
     expect(screen.getByRole("button", { name: "All 6 questions" })).toHaveFocus();
   });
@@ -434,7 +434,7 @@ describe("AskRadar", () => {
     expect(card.getByText("Gemini licence use is part of the paid plan.")).toBeVisible();
     expect(card.getByRole("button", { name: "Upgrade" })).toBeVisible();
     expect(card.queryByText("How this was counted")).toBeNull();
-    expect(screen.getByRole("button", { name: "Show fewer" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Show fewer questions" })).toBeVisible();
   });
 
   it("says a newer scan has finished on a 409 and offers Reload", async () => {
@@ -471,7 +471,7 @@ describe("AskRadar", () => {
     renderAsk("/home?ask=SUSPENDED_LICENSED");
     await screen.findByRole("region", { name: "Which suspended accounts still hold a licence?" });
     expect(calls("/api/v1/agent/ask/")[0][0]).toBe("/api/v1/agent/ask/SUSPENDED_LICENSED?jobId=job-1");
-    expect(screen.getByRole("button", { name: "Show fewer" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Show fewer questions" })).toBeVisible();
     expect(document.activeElement).toBe(document.body);
   });
 

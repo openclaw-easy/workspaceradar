@@ -42,12 +42,12 @@ class TenantProvisionerTest(
     @Autowired lateinit var figures: com.licencereclaim.agent.OpenProposalFigures
     /** The scans a security-read grant started, by tenant: never a real scan here. */
     private val scansStarted = mutableListOf<java.util.UUID>()
-    /** Ruling 933: the tenants whose latest alert read Google refused. */
-    private val alertDenied = mutableSetOf<java.util.UUID>()
+    /** Rulings 933 and 1041: the tenants, with the read, whose latest read Google refused. */
+    private val readDenied = mutableSetOf<Pair<java.util.UUID, GrantFeature>>()
     private val provisioner get() = TenantProvisioner(
         tenants, credentials, oauthRevoker, routines, runner, jobs, proposals, figures,
         com.licencereclaim.scan.GrantScanStarter { scansStarted += it; null },
-        AlertReadDenied { it in alertDenied },
+        ReadDenied { t, f -> (t to f) in readDenied },
     )
 
     // A C-id-shaped default, not a domain -- the domain is the one thing this field must
@@ -451,7 +451,7 @@ class TenantProvisionerTest(
         provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-ac-3").copy(grantedScopes = all), GrantFeature.ALERT_CENTER)
         assertThat(scansStarted).describedAs("the last read was not refused: nothing to retry").isEmpty()
 
-        alertDenied += tenant.id
+        readDenied += tenant.id to GrantFeature.ALERT_CENTER
         assertThat(provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-ac-3").copy(grantedScopes = all), GrantFeature.ALERT_CENTER))
             .isEqualTo(GrantResult.EXTENDED)
         assertThat(scansStarted).containsExactly(tenant.id)
@@ -461,6 +461,33 @@ class TenantProvisionerTest(
         assertThat(scansStarted).describedAs("the retry is the alert grant's alone").isEmpty()
         provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = "C-ac-3").copy(grantedScopes = GoogleOAuthService.SCOPES), GrantFeature.ALERT_CENTER)
         assertThat(scansStarted).describedAs("an unticked box is no new try").isEmpty()
+    }
+
+    @Test
+    fun `ruling 1041 - allowing the devices or the groups again after Google refused them starts a scan though no scope is new`() {
+        for ((i, case) in listOf(GrantFeature.DEVICES_READ to listOf(OAuthScopes.DEVICES_READ), GrantFeature.GROUPS_READ to OAuthScopes.GROUPS_READ).withIndex()) {
+            val (feature, scopes) = case
+            val customer = "C-rd-$i"
+            val tenant = provisioner.provision(token(googleCustomerId = customer, refreshToken = "1//first"))
+            val all = GoogleOAuthService.SCOPES + scopes
+            provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = customer).copy(grantedScopes = all), feature)
+            scansStarted.clear()
+
+            provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = customer).copy(grantedScopes = all), feature)
+            assertThat(scansStarted).describedAs("$feature: the last read was not refused").isEmpty()
+
+            readDenied += tenant.id to GrantFeature.ALERT_CENTER
+            provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = customer).copy(grantedScopes = all), feature)
+            assertThat(scansStarted).describedAs("$feature: another read's refusal is not this one's").isEmpty()
+
+            readDenied += tenant.id to feature
+            assertThat(provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = customer).copy(grantedScopes = all), feature))
+                .isEqualTo(GrantResult.EXTENDED)
+            assertThat(scansStarted).describedAs("$feature: a retry").containsExactly(tenant.id)
+            scansStarted.clear()
+            provisioner.extendGrant(tenant.id, grantToken(googleCustomerId = customer).copy(grantedScopes = GoogleOAuthService.SCOPES), feature)
+            assertThat(scansStarted).describedAs("$feature: an unticked box is no new try").isEmpty()
+        }
     }
 
     @Test

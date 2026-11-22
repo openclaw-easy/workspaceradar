@@ -61,8 +61,8 @@ class TenantProvisioner(
     private val figures: OpenProposalFigures,
     /** Starts the scan a security-read grant is for (ruling 390); a no-op where a test builds this by hand. */
     private val scans: GrantScanStarter = GrantScanStarter.NONE,
-    /** Ruling 933: whether the latest scan's alert read was Google's "not allowed"; none where a test builds this by hand. */
-    private val alertReadDenied: AlertReadDenied = AlertReadDenied.NONE,
+    /** Rulings 933 and 1041: whether the latest scan's read for a read grant was Google's "not allowed"; none where a test builds this by hand. */
+    private val readDenied: ReadDenied = ReadDenied.NONE,
 ) {
     private val log = LoggerFactory.getLogger(TenantProvisioner::class.java)
 
@@ -143,10 +143,11 @@ class TenantProvisioner(
             // like the security reads' one, so the same rule starts a scan.
             GrantFeature.SECURITY_READ, GrantFeature.ALERT_CENTER, GrantFeature.DEVICES_READ, GrantFeature.GROUPS_READ -> {
                 val added = feature.scopes.any { OAuthScopes.holds(token.grantedScopes, it) && !OAuthScopes.holds(heldBefore, it) }
-                // Ruling 933 (re-review R-1): "Allow it again" after Google refused the alert read adds no scope, but the admin asked
-                // for a new try: a complete grant then starts a scan too, under the same rules as any grant's scan (ruling 390).
-                val retry = feature == GrantFeature.ALERT_CENTER && complete && !added &&
-                    runCatching { alertReadDenied.latestReadDenied(tenantId) }.getOrDefault(false)
+                // Ruling 933 (re-review R-1), extended to the device and groups reads by ruling 1041 (final review M-3): "Allow it
+                // again" after Google refused the read adds no scope, but the admin asked for a new try: a complete grant then starts a
+                // scan too, under the same rules as any grant's scan (ruling 390). The settings audit keeps its own rule (ruling 390).
+                val retry = feature in RETRIED_READS && complete && !added &&
+                    runCatching { readDenied.latestReadDenied(tenantId, feature) }.getOrDefault(false)
                 if (added || retry) scans.startAfterGrant(tenantId)
             }
         }
@@ -161,12 +162,18 @@ class TenantProvisioner(
 /** Another admin consented and Google returned no refresh token, so the stored grant stays and they cannot be signed in on it. */
 class NoGrantToReplaceWithException : RuntimeException("another admin connected and Google returned no refresh token")
 
-/** Ruling 933: whether the tenant's latest finished scan's alert read was Google's "not allowed" (ruling 924). */
-fun interface AlertReadDenied {
-    fun latestReadDenied(tenantId: UUID): Boolean
+/** The read grants whose "Allow it again" after Google's "not allowed" starts a scan though no scope is new (rulings 933, 1041). */
+private val RETRIED_READS = setOf(GrantFeature.ALERT_CENTER, GrantFeature.DEVICES_READ, GrantFeature.GROUPS_READ)
+
+/**
+ * Rulings 933 and 1041: whether the tenant's latest finished scan's read for [GrantFeature] was Google's "not allowed": the alert read
+ * (ruling 924), the device read (ruling 1031) or any part of the groups read. False for any other feature.
+ */
+fun interface ReadDenied {
+    fun latestReadDenied(tenantId: UUID, feature: GrantFeature): Boolean
 
     companion object {
-        val NONE = AlertReadDenied { false }
+        val NONE = ReadDenied { _, _ -> false }
     }
 }
 

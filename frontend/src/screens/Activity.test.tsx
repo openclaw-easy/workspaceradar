@@ -192,6 +192,17 @@ describe("Activity", () => {
     expect(within(rows[1]).getByText("kept@example.com")).toBeVisible();
   });
 
+  it("titles a decided review by what it was about", async () => {
+    const done = proposalDto({
+      id: "p4", kind: "REVIEW", skuName: null, state: "DECLINED", reviewOf: "SOLE_SUPER_ADMIN", primaryEmail: null,
+      decidedAt: "2026-10-21T09:00:00Z", decidedBy: "admin@example.com",
+    });
+    serve({ [proposalsFor("DECLINED")]: () => jsonResponse(200, [done]) });
+    renderActivity("/activity?tab=proposals");
+    const decided = await screen.findByRole("table", { name: "Decided proposals" });
+    expect(within(decided).getByText("Review who can administer the domain")).toBeVisible();
+  });
+
   it("an answer on the proposals tab is confirmed and the list asked for again", async () => {
     serve({
       [proposalsFor("PROPOSED")]: () => jsonResponse(200, [proposalDto()]),

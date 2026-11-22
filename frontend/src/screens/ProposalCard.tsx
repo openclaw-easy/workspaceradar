@@ -222,7 +222,7 @@ export default function ProposalCard({
     wasRescheduling.current = sending;
   }, [rescheduling]);
 
-  const title = proposalTitle(p.kind, p.skuName);
+  const title = proposalTitle(p.kind, p.skuName, p.reviewOf ?? null);
   // Only an approval waits for a date; a withdrawn, run or skipped one has none to show.
   // Review item 1: a row whose call has started on the day is under way, not waiting for its date.
   const schedule = !gone && waitsForDate(current) ? (current.schedule ?? null) : null;

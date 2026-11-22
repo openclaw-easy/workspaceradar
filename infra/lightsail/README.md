@@ -84,9 +84,21 @@ build releases every waiting scheduled approval within a minute. The steps, and 
 safe on that release's first deploy, are in `docs/superpowers/specs/2026-11-21-scheduled-actions-design.md`, "Rolling back past
 this release".
 
-**Rolling back past V52 (groups audit, 2026-11-21):** turning `GROUPS_AUDIT_ENABLED` off (and emptying
-`GROUPS_AUDIT_PREVIEW_CUSTOMER_IDS`) is the first rollback and needs no SQL. If the groups audit ever ran and the older build is
-before V52, stop the app and run `rollback-groups-audit.sql` first: the older build cannot read the three groups finding kinds.
+**Rolling back past V48 to V54 (2026-11-21 and 22).** For each feature below, turning its flag off (and emptying its preview
+list) is the first rollback and needs no SQL. Only to start a build older than the feature's migration, once the feature was ever on,
+stop the app and run its file first, newest first if several, each with `psql -v ON_ERROR_STOP=1 -1` (one transaction, safe to run
+again). `deploy.sh` prints the same list after an automatic rollback (final review N-4).
+
+| Older than | Feature (flag) | Run first | Why the older build needs it |
+|---|---|---|---|
+| V54 | Data transfers (`DATA_TRANSFER_ENABLED`) | `rollback-data-transfer.sql` | it cannot read a `TRANSFER_DATA` proposal or action, the `TRANSFER_UNFINISHED` hold or a `DATA_TRANSFER` grant mark; each transfer's record is kept first in `rollback_data_transfer_evidence` |
+| V53 | Phones and tablets (`MOBILE_DEVICES_ENABLED`) | `rollback-mobile-devices.sql` | it cannot read the two device finding kinds or a `DEVICES_READ` grant mark |
+| V52 | Groups audit (`GROUPS_AUDIT_ENABLED`) | `rollback-groups-audit.sql` | it cannot read the three groups finding kinds or a `GROUPS_READ` grant mark |
+| V51 | Google's alerts (`ALERT_CENTER_ENABLED`) | `rollback-alert-center.sql` | it cannot read a briefing with an `ALERT_CENTER` lead or an `ALERT_CENTER` grant mark |
+| V50 | Daily admin-log read (`ADMIN_LOG_POLL_ENABLED`), once a same-day alert was switched on | `rollback-admin-log-poll.sql` | it cannot read the `ADMIN_ALERT` routine and its messages |
+| V48 | Drive sharing (`DRIVE_SHARING_ENABLED`) | `rollback-drive-sharing.sql` | it cannot read the `DRIVE_FILES_PUBLIC` kind or a `DRIVE_SHARING` briefing lead |
+
+A grant mark is the session's record of a permission screen that never came back; deleting it only drops that unfinished grant.
 
 The workflow (`.github/workflows/deploy.yml`):
 1. runs CI;

@@ -187,6 +187,8 @@ the transfer and answers 503. `GET /__stub/transfers` lists what it holds.
 
 ## 10. Google submission (for the owner's consolidated submission; nothing saved in the console yet)
 
+> **Consolidated 2026-11-22** into [`docs/OAUTH-VERIFICATION.md`](../../OAUTH-VERIFICATION.md), "Fourth submission", with the other three wave-2 features' scopes and one combined film; that section wins where this one differs.
+
 - **Scope:** `https://www.googleapis.com/auth/admin.datatransfer` (Admin SDK Data Transfer API; sensitive, not restricted).
 - **Cloud Console:** enable the **Admin SDK API** (already enabled: the Data Transfer API is part of it, `admin.googleapis.com`);
   add the scope to the OAuth consent screen's data access list; check the console labels it sensitive, not restricted.

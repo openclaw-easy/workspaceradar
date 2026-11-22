@@ -47,12 +47,43 @@
 > connect, not yet verified by Google ([docs/OAUTH-VERIFICATION.md](docs/OAUTH-VERIFICATION.md), "Third submission"). No new
 > Google write: still the three in `google/write/` then; the fourth is the data transfer below. The archive action was dropped (ruling 513).
 >
-> **2026-11-21:** data transfers (research item #19) built on branch `data-transfer-2026-11` (not merged, not deployed), behind
+> **2026-11-22: wave 2 merged and deployed.** Google's alerts, the groups audit, phones and tablets and data transfers (below) are
+> merged to `master` at 2918125e and **deployed 2026-11-22** (V51 to V54). In production **all four flags are off**, and the owner's
+> tenant is in each preview list (`*_PREVIEW_CUSTOMER_IDS`, the instance's `.env` only), so only the owner's domain sees them.
+> **Their five new scopes are not on Google's consent screen yet:** each grant fails at Google with `invalid_scope` until the owner
+> adds them after the Product Hunt launch on 24 Nov ([docs/OAUTH-VERIFICATION.md](docs/OAUTH-VERIFICATION.md), "Fourth
+> submission"; the Alert Center API and the Groups Settings API are already enabled in the Cloud project). The final review's fixes
+> are on branch `wave2-fixes-2026-11` (not merged, not deployed).
+>
+> **2026-11-21:** Google's alerts (research item #18) built on branch `alert-center-2026-11`, behind `ALERT_CENTER_ENABLED`
+> (default `false`) and `ALERT_CENTER_PREVIEW_CUSTOMER_IDS`: Security's "Google's alerts" and a counts-only briefing line, from
+> `alerts.list` only, under one new sensitive scope `apps.alerts` (Google calls it "see and delete"; Radar only lists, and
+> `ArchitectureTest` fails on any other Alert Center call), asked from Security, never at connect, not yet verified by Google
+> ([spec](docs/superpowers/specs/2026-11-21-alert-center-design.md), [rulings 900–939](docs/decisions/2026-11-21-alert-center-rulings.md)).
+> Merged and deployed 2026-11-22, off (above).
+>
+> **2026-11-21:** the groups audit (research item #20) built on branch `groups-audit-2026-11`, behind `GROUPS_AUDIT_ENABLED`
+> (default `false`) and `GROUPS_AUDIT_PREVIEW_CUSTOMER_IDS`: groups open to the internet, with outside members or owned only by
+> leavers, three REVIEW findings, under two new sensitive scopes `admin.directory.group.readonly` and `apps.groups.settings`
+> (Google's "view and manage"; Radar only reads, enforced by `ArchitectureTest`), asked from Security, never at connect, not yet
+> verified by Google; no member address kept ([spec](docs/superpowers/specs/2026-11-21-groups-audit-design.md),
+> [rulings 950–999, 1150–1151](docs/decisions/2026-11-21-groups-audit-rulings.md)). Merged and deployed 2026-11-22, off (above).
+>
+> **2026-11-21:** phones and tablets (research item #22) built on branch `mobile-devices-2026-11`, behind
+> `MOBILE_DEVICES_ENABLED` (default `false`) and `MOBILE_DEVICES_PREVIEW_CUSTOMER_IDS`: Security's "Phones and tablets", People's
+> device count and two REVIEW findings (a leaver's device, a compromised device), from `mobiledevices.list` only, under one new
+> read-only scope `admin.directory.device.mobile.readonly`, asked from Security, never at connect, not yet verified by Google; no
+> device identifier kept, and Radar never wipes, blocks or approves a device
+> ([spec](docs/superpowers/specs/2026-11-21-mobile-devices-design.md), [rulings 1000–1041](docs/decisions/2026-11-21-mobile-devices-rulings.md)).
+> Merged and deployed 2026-11-22, off (above).
+>
+> **2026-11-21:** data transfers (research item #19) built on branch `data-transfer-2026-11`, behind
 > `DATA_TRANSFER_ENABLED` (default `false`) and `AGENT_ACTIONS_ENABLED`: from the leaver checklist, the admin chooses a colleague
 > and approves moving a suspended leaver's Drive files (and, if ticked, future calendar events) to them; **the fourth Google
 > write** (`transfers.insert`), which cannot be undone, under one new sensitive scope `admin.datatransfer`, asked at the first
 > approval, never at connect, not yet verified by Google
-> ([spec](docs/superpowers/specs/2026-11-21-data-transfer-design.md), [rulings 1050–1104](docs/decisions/2026-11-21-data-transfer-rulings.md)).
+> ([spec](docs/superpowers/specs/2026-11-21-data-transfer-design.md), [rulings 1050–1110](docs/decisions/2026-11-21-data-transfer-rulings.md)).
+> Merged and deployed 2026-11-22, off (above); it has never run live.
 >
 > **2026-11-10:** the Marketplace listing is approved and live (https://workspace.google.com/marketplace/app/workspaceradar/914438602226); the reviewer account is deleted and Demo User's licence released. The site links the listing (sameAs, `llms.txt`, a landing-page link).
 >
@@ -104,7 +135,7 @@ engines and schema underneath.
 | Backend | Kotlin + Spring Boot |
 | DB | PostgreSQL — schema lives in `backend/src/main/resources/db/migration` (Flyway) |
 | Frontend | React + TypeScript + **MUI v9** (Emotion); one typed theme in `frontend/src/theme.ts`, light and dark by the system setting (`AppTheme.tsx`), fonts self-hosted |
-| Google APIs | Admin SDK **Directory** + **Reports**, **Enterprise License Manager** |
+| Google APIs | Admin SDK **Directory** + **Reports**, **Enterprise License Manager**; behind their flags and optional scopes: Admin SDK **Data Transfer** (the fourth write), **Alert Center**, **Groups Settings** and Directory's groups and mobile devices (2026-11-21), **Cloud Identity** policies (settings audit) |
 | Hosting | **AWS `eu-west-1` (Ireland)**, the same region as Bedrock (decided 2026-09-27). **Live on one Amazon Lightsail instance** (app + Postgres 16 + Caddy via Docker Compose, data on an encrypted attached disk; `infra/lightsail/`) since 2026-10-05, chosen for cost. The ECS Fargate + RDS + ALB CloudFormation stack in `infra/aws/` was deployed and deleted the same day; kept for a future scale-up |
 | AI / LLM | **AWS Bedrock**, Claude Opus 5 (`anthropic.claude-opus-5`) on the `bedrock-mantle` endpoint, in-region in `eu-west-1`; AWS stays the only sub-processor (decided 2026-09-27; see the AI insights spec) |
 | Agent | `agent/` package (findings, proposals, routines, the briefing), spec `docs/superpowers/specs/2026-10-28-workspace-agent-design.md`; email by **Amazon SES** in `eu-west-1`; off unless `AGENT_ENABLED=true`. Actions: `google/write/` (the only mutating Google calls) and `agent/ActionExecutor`, off unless `AGENT_ACTIONS_ENABLED=true` |

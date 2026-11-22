@@ -8,7 +8,7 @@ the flag stays off until Google has verified the scope and the live checks in §
 **One new sensitive read scope, asked incrementally; no Google write.** `admin.directory.device.mobile.readonly`, asked from
 Security at the moment the admin wants the section (never at connect, Rule 4). Radar calls `mobiledevices.list` only. It never
 calls `mobiledevices.action` (approve, block, wipe) or `mobiledevices.delete`, and `ArchitectureTest` fails the build if a
-source names either (ruling 1017). The three writes in `google/write/` are unchanged. An optional read never fails a scan,
+source names either (ruling 1017). The writes in `google/write/` are unchanged by this feature (three when written; the data transfer is the fourth). An optional read never fails a scan,
 unknown is never "none", nothing here is a use signal (Rule 2), and no savings figure moves.
 
 ## Google's documentation this rests on (fetched 2026-11-21)
@@ -171,6 +171,8 @@ names, app list, Google's device ids. `DATA-INVENTORY.md`, the privacy policy an
 tables (dated 2026-11-21; re-date them on the day it ships).
 
 ## 10. Google submission (for the consolidated request)
+
+> **Consolidated 2026-11-22** into [`docs/OAUTH-VERIFICATION.md`](../../OAUTH-VERIFICATION.md), "Fourth submission", with the other three wave-2 features' scopes and one combined film; that section wins where this one differs.
 
 **Scope:** `https://www.googleapis.com/auth/admin.directory.device.mobile.readonly` (incremental, not requested at connect).
 

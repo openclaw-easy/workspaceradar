@@ -172,6 +172,8 @@ or any address in the members evidence or the scan row.
 
 ## 9. Google submission (to be consolidated into `docs/OAUTH-VERIFICATION.md` by the lead)
 
+> **Consolidated 2026-11-22** into [`docs/OAUTH-VERIFICATION.md`](../../OAUTH-VERIFICATION.md), "Fourth submission", with the other three wave-2 features' scopes and one combined film; that section wins where this one differs.
+
 **Scopes:** `https://www.googleapis.com/auth/admin.directory.group.readonly` and `https://www.googleapis.com/auth/apps.groups.settings`
 (both sensitive; neither restricted). Requested incrementally from Security's "Groups", never at connect.
 

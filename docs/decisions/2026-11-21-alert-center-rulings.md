@@ -56,3 +56,21 @@ what it costs if wrong.
 934. **Re-review R-2: after a previous read cut short that kept no alert at all, the next read is a first look** ("{n} alerts … in the 30 days before this scan"), never "since {date}" over everything in the window. Costs if wrong: none.
 935. **Re-review R-3, accepted as is: the overlap test asks whether the other part's event name was read on this scan, not whether that part reported this very event.** The admin-log and login parts judge "new" over their own windows (ruling 255 and its kin), so in an odd week one event can be said by both or by neither. Matching events across two Google sources has no shared key Radar keeps (an alert's `data` is never read, ruling 908). Costs if wrong: rarely, one event said twice or not at all in one weekly; Security lists every alert either way.
 936. **Re-review R-4, accepted as is: an alert Google lists late is counted as new under "since {date}" though its `createTime` is earlier.** The count is right (ruling 925); "since" names where the previous read ended, which is what the reader can check. Costs if wrong: the date reads loosely for that one alert.
+
+## Wave 2 final review fixes (2026-11-22, master 2918125e, branch `wave2-fixes-2026-11`)
+
+937. **The alert rollback clears a pending `ALERT_CENTER` grant mark (final review M-4).** `rollback-alert-center.sql` gains statement 2:
+delete a session's `oauth_grants` attribute that names `ALERT_CENTER`, as `rollback-mobile-devices.sql` does for its own grant. An
+older build has no such `GrantFeature`, so a mark left by a grant that never came back (Google's error page, a closed tab) would make
+that session's `/oauth2/grant` and `/oauth2/callback` fail until it ends. It drops only grants someone has not finished. Each rollback
+clears its own feature's marks, so a rollback past one release only touches that release's constant. Costs if wrong: an admin starts
+an unfinished grant again.
+938. **Ruling 933's retry is now per read grant (final review M-3), and asked of each read's own table** (`LatestReadDenials`, the
+`ReadDenied` port in `auth/`): the alert read as before, the device read (ruling 1041) and the groups read (groups ruling 1150). The
+alert answer is unchanged. Costs if wrong: none for the alerts.
+939. **Every Security grant's return with an OAuth error other than `access_denied` says "Google did not offer this permission.
+Nothing changed." (final review N-1, code `not_offered`),** never "Google's permission screen was closed". `access_denied` keeps
+`cancelled`. Until the owner adds the five wave-2 scopes to the consent screen, Google refuses them with `invalid_scope`; whether it
+redirects back or stays on its own error page is not established, and both paths are safe. The code is logged only when it has an
+OAuth code's shape. The same test (N-6) proves four preview lists naming four customers open only their own feature. Costs if wrong:
+none.

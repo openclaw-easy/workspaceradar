@@ -1,6 +1,6 @@
 # Project Status — pick-up notes
 
-**Last updated:** 2026-11-21 (Drive sharing built on branch `drive-sharing-2026-11`, not deployed, off, and scheduled approved actions built on branch `scheduled-actions-2026-11`, not deployed, both merged to `master` on 2026-11-21 (Drive sharing's migration renumbered V48), §0; before that, 2026-11-20: the hygiene extras built on branch `hygiene-extras-2026-11`, not merged and not deployed, §0; before that, 2026-11-10: the Marketplace listing approved and live; the site links it, not yet deployed; before that, 2026-11-08: agent step 3a built on branch `agent-step3a`, not merged and not deployed: the weekly briefing on at the first paid subscription, "what I did", the quiet week, approval from the email by a signed confirm page, the domain profile on Home; final review's fix wave done, rulings 135 to 162. Production runs `master`: agent and approved actions on since 2026-10-31, first live Google write 2026-11-03, data-access verification approved 2026-11-05) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
+**Last updated:** 2026-11-22 (Google's alerts, the groups audit, phones and tablets and data transfers merged to `master` (2918125e) and deployed 2026-11-22, all four flags off, the owner's tenant in each preview list; the final review's fixes on branch `wave2-fixes-2026-11`, not merged, not deployed, §0; before that, 2026-11-21: Drive sharing built on branch `drive-sharing-2026-11`, not deployed, off, and scheduled approved actions built on branch `scheduled-actions-2026-11`, not deployed, both merged to `master` on 2026-11-21 (Drive sharing's migration renumbered V48), §0; before that, 2026-11-20: the hygiene extras built on branch `hygiene-extras-2026-11`, not merged and not deployed, §0; before that, 2026-11-10: the Marketplace listing approved and live; the site links it, not yet deployed; before that, 2026-11-08: agent step 3a built on branch `agent-step3a`, not merged and not deployed: the weekly briefing on at the first paid subscription, "what I did", the quiet week, approval from the email by a signed confirm page, the domain profile on Home; final review's fix wave done, rulings 135 to 162. Production runs `master`: agent and approved actions on since 2026-10-31, first live Google write 2026-11-03, data-access verification approved 2026-11-05) · **Repo:** https://github.com/OWNER/workspace-licence-reclamation
 (private, branch `master`)
 
 This file is the **current state**. What happened each day, and why, is in
@@ -10,24 +10,41 @@ This file is the **current state**. What happened each day, and why, is in
 
 ## 0. Where it stands
 
-**2026-11-21: Google's alerts (research item #18) built on branch `alert-center-2026-11`, not merged, behind `ALERT_CENTER_ENABLED` (off)**
+**2026-11-22: Google's alerts, the groups audit, phones and tablets and data transfers merged to `master` (2918125e) and deployed
+2026-11-22 (V51 to V54 live).** In production all four flags are off (`ALERT_CENTER_ENABLED`, `GROUPS_AUDIT_ENABLED`,
+`MOBILE_DEVICES_ENABLED`, `DATA_TRANSFER_ENABLED`), and the owner's tenant is in each preview list (`ALERT_CENTER_PREVIEW_CUSTOMER_IDS`,
+`GROUPS_AUDIT_PREVIEW_CUSTOMER_IDS`, `MOBILE_DEVICES_PREVIEW_CUSTOMER_IDS`, `DATA_TRANSFER_PREVIEW_CUSTOMER_IDS`, set in the instance's
+`.env` only), so only the owner's domain sees the three Security sections and the leaver transfer. **The five new scopes are not on
+Google's consent screen yet** (`apps.alerts`, `admin.directory.device.mobile.readonly`, `admin.directory.group.readonly`,
+`apps.groups.settings`, `admin.datatransfer`): every one of these grants fails at Google with `invalid_scope` until the owner adds
+them, after the Product Hunt launch on 24 Nov, with the "Fourth submission" package in `docs/OAUTH-VERIFICATION.md` (the Alert Center
+API and the Groups Settings API are already enabled in the Cloud project, 2026-11-22). Until then a transfer approved on the owner's
+domain waits for the permission and lapses after two days, and holds that leaver's release meanwhile (ruling 1093).
+**Final review** of master 2918125e (2026-11-22): no Important finding; its six Minors and seven Nits are fixed on branch
+`wave2-fixes-2026-11` (not merged, not deployed; rulings 937 to 939, 1041, 1105 to 1110, groups 1150 to 1151): the transfer grant's
+return to People says what happened and keeps "Allow in Google" after a failed return, the transfer dialog is never left busy after
+the trip to Google, "Allow again" after Google refused the device or groups read starts a scan, every rollback clears its own grant
+marks, the DPA's Annex 2 names all five permissions (revised 2026-11-22), and Google's own OAuth errors are no longer read as "the
+screen was closed".
+
+**2026-11-21: Google's alerts (research item #18) built on branch `alert-center-2026-11`, behind `ALERT_CENTER_ENABLED` (off); merged and deployed 2026-11-22 (above)**
 (and `ALERT_CENTER_PREVIEW_CUSTOMER_IDS`; spec `docs/superpowers/specs/2026-11-21-alert-center-design.md`, rulings 900 to 922, FEATURES §27).
 New sensitive scope `apps.alerts`, asked from Security only, not on the consent screen, not verified; `alerts.list` only. Migration V51;
 rollback past it needs `infra/lightsail/rollback-alert-center.sql`. Walked on the harness (`docs/E2E.md` step 18, on and off). **Before
 the flag goes on:** spec §9's live checks, check 1 first (Google's guide says a service account is required).
 
-**2026-11-21: groups audit (research item #20) built on branch `groups-audit-2026-11`, merged on the integration branch, not deployed, behind `GROUPS_AUDIT_ENABLED` (off)**
-(and `GROUPS_AUDIT_PREVIEW_CUSTOMER_IDS`, empty; spec `docs/superpowers/specs/2026-11-21-groups-audit-design.md`, rulings 950 to 999,
+**2026-11-21: groups audit (research item #20) built on branch `groups-audit-2026-11`, behind `GROUPS_AUDIT_ENABLED` (off); merged and deployed 2026-11-22 (above)**
+(and `GROUPS_AUDIT_PREVIEW_CUSTOMER_IDS`, the owner's tenant only since 2026-11-22; spec `docs/superpowers/specs/2026-11-21-groups-audit-design.md`, rulings 950 to 999,
 FEATURES §29, migration V52, rollback SQL `infra/lightsail/rollback-groups-audit.sql`, E2E step 19; final review fix wave done, rulings 977 to 999). Two new sensitive scopes, not yet on the
-consent screen nor verified (the spec's §9 is the submission package); the Groups Settings API must be enabled in the Cloud project first.
+consent screen nor verified (the submission package is `docs/OAUTH-VERIFICATION.md`, "Fourth submission"); the Groups Settings API is enabled in the Cloud project (2026-11-22).
 
-**2026-11-21: phones and tablets (research item #22) built on branch `mobile-devices-2026-11`, not merged, behind `MOBILE_DEVICES_ENABLED` (off)**
+**2026-11-21: phones and tablets (research item #22) built on branch `mobile-devices-2026-11`, behind `MOBILE_DEVICES_ENABLED` (off); merged and deployed 2026-11-22 (above)**
 (spec `docs/superpowers/specs/2026-11-21-mobile-devices-design.md`, rulings 1000 to 1040, FEATURES §28). One new optional read-only
 scope (`admin.directory.device.mobile.readonly`, asked from Security), migration V53, e2e step 20. Before the flag goes on: the scope on
 the consent screen and in Google's review (spec §10, the "Google submission" section), the live checks there, then
 `MOBILE_DEVICES_PREVIEW_CUSTOMER_IDS` for the owner's domain first. Walked on the local harness (`docs/E2E.md` step 20, flag on and off,
 every scenario, the rollback SQL); what stayed stubbed: Google.
-**2026-11-21: data transfers built on branch `data-transfer-2026-11`, not merged, behind `DATA_TRANSFER_ENABLED` (off)** (research
+**2026-11-21: data transfers built on branch `data-transfer-2026-11`, behind `DATA_TRANSFER_ENABLED` (off); merged and deployed 2026-11-22 (above)** (research
 item #19; spec `docs/superpowers/specs/2026-11-21-data-transfer-design.md`, rulings 1050 to 1104, FEATURES §30). From the leaver
 checklist, for a suspended leaver, the admin chooses a colleague and approves moving their Drive files (and, if ticked, future
 calendar events); **the fourth Google write** (`transfers.insert`), which cannot be undone, under one new sensitive scope
@@ -432,10 +449,11 @@ run the Deploy workflow.
   when set and omitting them when not (presence only; nobody copies the reply); (4) the real shape of `accounts:authorized_apps`
   and the band parameters' presence; (5) the Lightsail resolver's answers for `workspaceradar.com` against a public lookup;
   (6) whether `account_*` warnings name the user in `affected_email_address` or `actor.email`.
-- **A real Google write.** The three writes (`DELETE` and `POST` on `apps/licensing/v1`, `PUT` of
+- **A real Google write.** The step 2 writes (`DELETE` and `POST` on `apps/licensing/v1`, `PUT` of
   `suspended` on the Directory API) and the two precondition reads have run only against
   MockWebServer contract tests (§1 item 6). The incremental consent round trip (`/oauth2/grant`)
-  did run live on 2026-10-31 on the owner's tenant, and the grant is stored.
+  did run live on 2026-10-31 on the owner's tenant, and the grant is stored. The fourth write, a data transfer
+  (`transfers.insert`, 2026-11-21), has never run live: its scope is not on the consent screen yet (data transfer spec §11).
 - ~~**Stripe**: nothing live yet.~~ **Done 2026-11-02:** a real checkout, webhook delivery, portal
   cancellation and refund ran live on the owner's domain (§1 item 4). Not yet seen live: a renewal, a
   failed payment, a tier change at renewal, and a customer other than the owner.

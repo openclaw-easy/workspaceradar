@@ -102,7 +102,7 @@ class LegalController(private val operator: OperatorDetails) {
                 "data-processing-agreement.md",
                 "The data processing agreement (Art. 28 GDPR) between a Google Workspace customer and " +
                     "WorkspaceRadar, including sub-processors and hosting in the EU (Ireland).",
-                updated = LocalDate.of(2026, 11, 21),
+                updated = LocalDate.of(2026, 11, 22),
             ),
             "/impressum" to Source(
                 "impressum.md",

@@ -62,12 +62,26 @@ their employees' data on their behalf (Art. 28 GDPR), and the Impressum.
   names Amazon SES as a service of the existing AWS sub-processor, so no new sub-processor is
   announced under DPA §5. Terms §4 lists approved actions among the paid features (the code gated
   them as paid from the start, so this states existing behaviour rather than a new charge).
-- **2026-11-21: phones and tablets (branch `mobile-devices-2026-11`, not merged, off).** Privacy §3 gains a row for the one
-  optional read-only permission (`admin.directory.device.mobile.readonly`, asked only from Security), §4 a stored row and the
-  raw-response sentence; DPA Annex 1 the same rows, Annex 2's data minimisation names the read and that no device is ever acted on.
-  One new data category (a user's phones and tablets: type, model, system, status, last sync, compromised and encryption status;
-  never a device identifier). Facts from DATA-INVENTORY V53; dated 2026-11-21 (re-date if it ships later). Written within the
-  owner's delegation; no lawyer review (owner's decision).
+- **2026-11-21: Google's alerts, the groups audit, phones and tablets, and data transfers (merged at master 2918125e, deployed
+  2026-11-22; all four flags off globally, the owner's tenant in each preview list).** One combined revision line on the privacy
+  policy and the DPA, dated 2026-11-21 (written with the code; the pages went live with the 2026-11-22 deploy).
+  - **Google's alerts** (V51): privacy §3 a row for `apps.alerts`, asked only from Security (Google calls it "see and delete"; the
+    app only lists) with what is kept, and the raw-response sentence; DPA Annex 1 the same, Annex 2's data minimisation names it.
+    New data: per alert its type, source, time, status and severity, never its details, assignee or a person.
+  - **The groups audit** (V52): privacy §3 rows for `admin.directory.group.readonly` and `apps.groups.settings` (Google's "view and
+    manage"; the app only reads), §4 a stored row and the raw-response sentence; DPA Annex 1 the same. New data: each group's
+    address, name, six settings, member, owner and outside-member counts and up to five outside domains; never a member's address.
+  - **Phones and tablets** (V53): privacy §3 a row for `admin.directory.device.mobile.readonly`, asked only from Security, §4 a stored
+    row and the raw-response sentence; DPA Annex 1 the same rows, Annex 2's data minimisation names the read and that no device is
+    ever acted on. New data: a user's phones and tablets (type, model, system, status, last sync, compromised and encryption
+    status; never a device identifier).
+  - **Data transfers** (V54): privacy §3 a paragraph for `admin.datatransfer`, asked only when an administrator approves the first
+    transfer; DPA §1 (nature) and Annex 1 (the action evidence and the transfer record). The fourth Google write; it cannot be undone.
+  - Facts from DATA-INVENTORY V51 to V54. Written within the owner's delegation; no lawyer review (owner's decision).
+- **2026-11-22: DPA Annex 2 (final review M-5).** Annex 2's data minimisation named only three of the five new permissions; it now
+  also names the two groups permissions and the data transfer permission, as Annex 1 and the privacy policy already did. A new
+  revision line and "last updated 22 November 2026" on the DPA only (`LegalController`'s `/dpa` date with it, for the sitemap):
+  the annex's text changed, though no permission, data category or processing did. The privacy policy is unchanged.
 - **2026-11-21: the daily admin-log read (branch `admin-poll-2026-11`, not deployed, off).** Privacy §3 (the audit permission's
   purpose), §4 (the access-token, admin-log and raw-response rows, the agent's emails and the weekly-rescans paragraph), DPA Annex 1
   (the admin-log and raw-response rows) and the support page's "stop the weekly scan" answer name the daily read of the same admin

@@ -215,6 +215,9 @@ class E2eController(
         // Mobile devices spec §8: must be false. A device's IMEI, serial, device id, resource id, carrier or other account, or the
         // outside address, anywhere; or any address in the device tables.
         "deviceSecretStored" to deviceSecretStored(),
+        // Groups audit spec §7: must be false. An outside member's address or id anywhere, or any member address in the groups
+        // tables or the members evidence (only the domain's own leavers are matched, and kept as seat ids).
+        "groupsSecretStored" to groupsSecretStored(),
         "dnsQueries" to dns.queries.size,
         "dnsUnrecognised" to dns.unrecognised,
     )
@@ -305,6 +308,24 @@ class E2eController(
             jdbc.sql("""select exists (select 1 from "${table.replace("\"", "\"\"")}" r where $clause)""")
                 .params(needles).query(Boolean::class.java).single()
         }
+    }
+
+    private fun groupsSecretStored(): Boolean {
+        val tables = jdbc.sql(
+            "select table_name from information_schema.tables where table_schema = current_schema() and table_type = 'BASE TABLE'",
+        ).query(String::class.java).list()
+        val needles = (StubDomain.GROUPS_OUTSIDE_PEOPLE + StubDomain.GROUPS_OUTSIDE_IDS).map { "%$it%" }
+        val clause = needles.joinToString(" or ") { "r::text ilike ?" }
+        val outsideStored = tables.any { table ->
+            jdbc.sql("""select exists (select 1 from "${table.replace("\"", "\"\"")}" r where $clause)""").params(needles).query(Boolean::class.java).single()
+        }
+        val memberAddressInEvidence = jdbc.sql(
+            "select exists (select 1 from scan_evidence where endpoint = 'members.list' and response_body::text like '%@%')",
+        ).query(Boolean::class.java).single()
+        val memberAddressInScanRow = "groups_audit_scan" in tables &&
+            // absent_groups (ruling 994) holds group addresses, organisation data: everything else on the row must hold no address.
+            jdbc.sql("select exists (select 1 from groups_audit_scan r where (to_jsonb(r) - 'absent_groups')::text like '%@%')").query(Boolean::class.java).single()
+        return outsideStored || memberAddressInEvidence || memberAddressInScanRow
     }
 
     /** What reached the sender's hand, and the outbox behind it: a dropped message shows here with its reason. */

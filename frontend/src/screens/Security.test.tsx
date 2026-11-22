@@ -514,6 +514,39 @@ describe("Security", () => {
     });
   });
 
+  describe("Groups audit (spec 2026-11-21 groups audit §5, ruling 950)", () => {
+    const GROUPS = {
+      state: "READ", message: null, jobId: "job-1", scanStartedAt: null, listed: 0, listComplete: true, examined: 0, settingsStatus: "READ",
+      membersStatus: "READ", settingsRead: 0, membersRead: 0, groups: [], reviewIds: {}, missingScopes: [], grantUrl: null,
+    };
+    function serveAll() {
+      vi.mocked(fetch).mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.startsWith("/api/v1/security/groups")) return jsonResponse(200, GROUPS);
+        if (url === "/api/v1/scans/job-1/hygiene") return jsonResponse(200, view());
+        return jsonResponse(404, {});
+      });
+    }
+
+    it("off (the default): no request for groups, and no section, though the server would answer", async () => {
+      serveAll();
+      await act(async () => {
+        render(<Security jobId="job-1" />);
+      });
+      expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0])).filter((u) => u.includes("groups"))).toEqual([]);
+      expect(document.getElementById("groups")).toBeNull();
+    });
+
+    it("on: the section, after the account facts' forwarding and Drive, says the domain has no groups", async () => {
+      serveAll();
+      await act(async () => {
+        renderAt("/security", <Security jobId="job-1" scanStatus="COMPLETE" groupsAuditEnabled />);
+      });
+      expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toContain("/api/v1/security/groups?jobId=job-1");
+      expect(screen.getByText("Your domain has no groups.")).toBeVisible();
+    });
+  });
+
   it("shows mail DNS and the app list even when Google's account report could not be read", async () => {
     routeFetch([
       jsonResponse(200, view({

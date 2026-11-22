@@ -109,6 +109,7 @@ class ProposalContexts(
             securityReads = gates.securityReads(tenant),
             driveSharing = gates.driveSharing(tenant),
             mobileDevices = gates.mobileDevices(tenant),
+            groupsAudit = gates.groupsAudit(tenant),
             seatEmails = emails,
         )
     }

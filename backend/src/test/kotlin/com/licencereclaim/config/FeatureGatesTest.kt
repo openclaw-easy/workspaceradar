@@ -83,6 +83,22 @@ class FeatureGatesTest {
         assertThat(gates.mobileDevicesPreview).isEmpty()
         assertThat(gates.grantEnabled(tenant("C-1"), GrantFeature.DEVICES_READ)).isFalse()
         assertThat(gates.hiddenKinds(tenant("C-1"))).containsAll(com.licencereclaim.agent.FindingKind.DEVICE_KINDS)
+        assertThat(gates.groupsAudit(tenant("C-1"))).describedAs("GROUPS_AUDIT_ENABLED unset").isFalse()
+        assertThat(gates.grantEnabled(tenant("C-1"), GrantFeature.GROUPS_READ)).isFalse()
+        assertThat(gates.hiddenKinds(tenant("C-1"))).containsAll(com.licencereclaim.agent.FindingKind.GROUPS_KINDS)
+    }
+
+    @Test
+    fun `the groups audit follows its own flag, or its own preview list, and nothing else (groups audit ruling 950)`() {
+        val owner = tenant("C-owner")
+        val other = tenant("C-other")
+        for (reads in listOf(false, true)) for ((flag, preview) in listOf(false to "", false to " C-owner ,", true to "")) {
+            val gates = FeatureGates(agent(true, true), reads, if (reads) "C-other" else "", groupsAuditEnabled = flag, groupsAuditPreviewCustomerIds = preview)
+            assertThat(gates.groupsAudit(owner)).describedAs("reads=$reads flag=$flag preview=$preview").isEqualTo(flag || preview.isNotEmpty())
+            assertThat(gates.groupsAudit(other)).describedAs("the security-reads preview is not the groups preview").isEqualTo(flag)
+            assertThat(gates.grantEnabled(owner, GrantFeature.GROUPS_READ)).isEqualTo(gates.groupsAudit(owner))
+            assertThat(gates.hiddenKinds(owner).intersect(com.licencereclaim.agent.FindingKind.GROUPS_KINDS).isEmpty()).isEqualTo(gates.groupsAudit(owner))
+        }
     }
 
     @Test

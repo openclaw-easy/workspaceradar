@@ -40,6 +40,7 @@ fun main() {
     val alertCenter = alertCenterFlag()
     val mobileDevices = mobileDevicesFlag()
     val adminLogPoll = adminLogPollFlag()
+    val groupsAudit = groupsAuditFlag()
 
     requireRealBundle()
     requireGuardIsTheJvmResolver()
@@ -88,6 +89,9 @@ fun main() {
         // The daily admin-log read (spec 2026-11-21 admin-log poll): on here unless E2E_ADMIN_LOG_POLL=false (the flag-off walk,
         // docs/E2E.md step 17). Off in production until the owner's live checks. Its sweep waits a day: the walk runs it by hand.
         "licencereclaim.admin-log-poll.enabled=$adminLogPoll",
+        // Groups audit (spec 2026-11-21 groups audit §7): on here unless E2E_GROUPS_AUDIT=false (the flag-off walk, docs/E2E.md
+        // step 19). Off in production until the owner's live checks and Google's review; the grant goes to the consent stand-in.
+        "licencereclaim.groups-audit.enabled=$groupsAudit",
         "licencereclaim.admin-log-poll.sweep-interval-ms=86400000",
         "agent.name=Radar",
         "agent.from=radar@${StubDomain.DOMAIN}",
@@ -138,7 +142,7 @@ fun main() {
         postgres.stop()
     })
     writePid()
-    printBanner(baseUrl, stubUrl, securityReads, driveSharing, tokenLog, adminLogPoll, alertCenter, mobileDevices)
+    printBanner(baseUrl, stubUrl, securityReads, driveSharing, tokenLog, adminLogPoll, alertCenter, mobileDevices, groupsAudit)
     check(context.isRunning) { "the application did not start" }
 }
 
@@ -214,6 +218,13 @@ private fun driveSharingFlag(): Boolean = when (val raw = System.getenv("E2E_DRI
     else -> error("E2E_DRIVE_SHARING must be true or false, not '$raw'")
 }
 
+/** `E2E_GROUPS_AUDIT`: unset or `true` turns the groups audit on, `false` off; anything else refuses to start. */
+private fun groupsAuditFlag(): Boolean = when (val raw = System.getenv("E2E_GROUPS_AUDIT")?.trim()?.lowercase()) {
+    null, "", "true" -> true
+    "false" -> false
+    else -> error("E2E_GROUPS_AUDIT must be true or false, not '$raw'")
+}
+
 /** `E2E_TOKEN_LOG`: unset or `true` turns the token log read on, `false` off; anything else refuses to start. */
 private fun tokenLogFlag(): Boolean = when (val raw = System.getenv("E2E_TOKEN_LOG")?.trim()?.lowercase()) {
     null, "", "true" -> true
@@ -244,6 +255,7 @@ private fun printBanner(
     adminLogPoll: Boolean,
     alertCenter: Boolean,
     mobileDevices: Boolean,
+    groupsAudit: Boolean,
 ) {
     println(
         """
@@ -264,6 +276,7 @@ private fun printBanner(
           Token log:     ${if (tokenLog) "on" else "off (E2E_TOKEN_LOG=false)"}
           Google's alerts: ${if (alertCenter) "on (grant apps.alerts from Security first)" else "off (E2E_ALERT_CENTER=false)"}
           Mobile devices: ${if (mobileDevices) "on" else "off (E2E_MOBILE_DEVICES=false)"}
+          Groups audit:  ${if (groupsAudit) "on (grant it on Security, Groups)" else "off (E2E_GROUPS_AUDIT=false)"}
           Daily admin-log read: ${if (adminLogPoll) "on (run it: curl -X POST $baseUrl/__e2e/admin-log-poll/run)" else "off (E2E_ADMIN_LOG_POLL=false)"}
           HTTP client:   ${ClientHttpRequestFactories.get(ClientHttpRequestFactorySettings.DEFAULTS).javaClass.name}
           Stop:          Ctrl-C, or scripts/e2e-server.sh stop

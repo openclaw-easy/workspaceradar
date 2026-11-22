@@ -541,6 +541,7 @@ function App() {
                       tokenLogEnabled={state.session.tokenLogEnabled === true}
                       alertCenterEnabled={state.session.alertCenterEnabled === true}
                       mobileDevicesEnabled={state.session.mobileDevicesEnabled === true}
+                      groupsAuditEnabled={state.session.groupsAuditEnabled === true}
                     />
                   }
                 />

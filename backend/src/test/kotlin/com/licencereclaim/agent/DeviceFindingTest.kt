@@ -210,8 +210,8 @@ class DeviceFindingTest {
 
     @Test
     fun `the device kinds are hidden with the gate off and only then`() {
-        assertThat(SettingsVisibility.hiddenKinds(securityReads = true, driveSharing = true, mobileDevices = false)).isEqualTo(FindingKind.DEVICE_KINDS)
-        assertThat(SettingsVisibility.hiddenKinds(securityReads = true, driveSharing = true, mobileDevices = true)).isEmpty()
+        assertThat(SettingsVisibility.hiddenKinds(securityReads = true, driveSharing = true, mobileDevices = false, groupsAudit = true)).isEqualTo(FindingKind.DEVICE_KINDS)
+        assertThat(SettingsVisibility.hiddenKinds(securityReads = true, driveSharing = true, mobileDevices = true, groupsAudit = true)).isEmpty()
         assertThat(FindingKind.DEVICE_KINDS.none { it.carriesFigure }).isTrue()
     }
 }

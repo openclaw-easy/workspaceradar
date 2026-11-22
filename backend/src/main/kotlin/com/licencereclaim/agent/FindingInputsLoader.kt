@@ -50,6 +50,8 @@ class FindingInputsLoader(
     private val driveSharing: com.licencereclaim.persistence.DriveSharingRepository,
     /** Mobile devices spec §5; null: not wired (a test), no device finding. */
     private val mobileDevices: com.licencereclaim.persistence.MobileDeviceRepository? = null,
+    /** Groups audit spec §4. Null: not wired (a test), read as the gate off. */
+    private val groupsAudit: com.licencereclaim.persistence.GroupsAuditRepository? = null,
 ) {
     fun load(tenant: Tenant, job: ScanJob): FindingInputs {
         val verdicts = results.verdicts(tenant.id, job.id)
@@ -159,6 +161,17 @@ class FindingInputsLoader(
             log.warn("Mobile device rows could not be read for tenant {}: {}", tenant.id, e.javaClass.name)
             null to emptyList()
         }
+        // Groups audit spec §4: only with the gate on; optional to the hook as the Drive rows are. Any failure is "not read".
+        val groups = try {
+            if (groupsAudit != null && gates.groupsAudit(tenant)) {
+                groupsAudit.scan(tenant.id, job.id)?.let { com.licencereclaim.groups.GroupsFacts(it, groupsAudit.groups(tenant.id, job.id)) }
+            } else null
+        } catch (e: Exception) {
+            log.warn("Groups audit rows could not be read for tenant {}: {}", tenant.id, e.javaClass.name)
+            null
+        }
+        val openGroups = if (groups != null) FindingKind.GROUPS_KINDS.mapNotNull { k -> findings.openOfKind(tenant.id, k).firstOrNull()?.let { k to it } }.toMap() else emptyMap()
+        val groupsResolvable = groups?.let { com.licencereclaim.groups.GroupsFindings.evaluate(it, openGroups).resolvable }.orEmpty()
         return FindingInputs(
             currency = tenant.currency,
             adminGrantedOn = logDates.grantedOn,
@@ -185,7 +198,8 @@ class FindingInputsLoader(
             unavailableKinds = unavailableKinds(hygieneFetched, forwardingFetched, aiScan, edition?.second, results.usageEvidenceComplete(tenant.id, job.id), FindingProducers.superAdminFlagUnknown(hygieneSeats), addOnFetched = addOnScan?.fetched == true,
                 strengthRead = strengthRead, adminAccountFetched = adminAccountFetched, mailDnsUnavailable = FindingProducers.mailDnsUnavailable(dns)) +
                 settingsUnavailable(security) + (if (FindingProducers.driveUnavailable(drive)) FindingKind.DRIVE_KINDS else emptySet()) +
-                (if (FindingProducers.devicesUnavailable(deviceScan)) FindingKind.DEVICE_KINDS else emptySet()),
+                (if (FindingProducers.devicesUnavailable(deviceScan)) FindingKind.DEVICE_KINDS else emptySet()) +
+                (com.licencereclaim.groups.GroupsFacts.unavailable(groups) - groupsResolvable),
             archivedSeatIds = archivedSeatIds,
             seenBeforePreviousScan = previous?.startedAt?.let { seats.firstSeenBefore(tenant.id, it) }.orEmpty(),
             scannedAt = job.startedAt,
@@ -210,6 +224,8 @@ class FindingInputsLoader(
             devices = deviceScan,
             deviceRows = deviceRows,
             deviceUnknownSeats = FindingProducers.deviceUnknownSeats(deviceRows),
+            groups = groups,
+            openGroupFindings = openGroups,
         )
     }
 

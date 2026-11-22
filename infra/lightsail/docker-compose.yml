@@ -107,6 +107,10 @@ services:
       # live checks pass (docs/superpowers/specs/2026-11-21-mobile-devices-design.md §10). The preview list: the owner's own domain.
       MOBILE_DEVICES_ENABLED: ${MOBILE_DEVICES_ENABLED:-false}
       MOBILE_DEVICES_PREVIEW_CUSTOMER_IDS: ${MOBILE_DEVICES_PREVIEW_CUSTOMER_IDS:-}
+      # Groups open to the internet or to outside members: two new scopes, not yet verified by Google; off, and the preview list
+      # empty, until the owner's live checks and Google's review (docs/superpowers/specs/2026-11-21-groups-audit-design.md §8).
+      GROUPS_AUDIT_ENABLED: ${GROUPS_AUDIT_ENABLED:-false}
+      GROUPS_AUDIT_PREVIEW_CUSTOMER_IDS: ${GROUPS_AUDIT_PREVIEW_CUSTOMER_IDS:-}
       # The daily read of the admin and login logs between weekly scans, and the opt-in same-day alert: off until the owner's
       # live checks (docs/superpowers/specs/2026-11-21-admin-log-poll-design.md §6).
       ADMIN_LOG_POLL_ENABLED: ${ADMIN_LOG_POLL_ENABLED:-false}

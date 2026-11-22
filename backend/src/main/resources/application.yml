@@ -162,6 +162,12 @@ licencereclaim:
   mobile-devices:
     enabled: ${MOBILE_DEVICES_ENABLED:false}
     preview-customer-ids: ${MOBILE_DEVICES_PREVIEW_CUSTOMER_IDS:}
+  # Groups audit (docs/superpowers/specs/2026-11-21-groups-audit-design.md §5). Off by default: no groups grant offered, no request
+  # to Google, no row, no section, no finding. Two scopes not yet verified by Google; the preview list turns it on for the listed
+  # Google customer ids only (the owner's own domain, for the film), comma-separated.
+  groups-audit:
+    enabled: ${GROUPS_AUDIT_ENABLED:false}
+    preview-customer-ids: ${GROUPS_AUDIT_PREVIEW_CUSTOMER_IDS:}
   # Daily admin-log read between weekly scans (docs/superpowers/specs/2026-11-21-admin-log-poll-design.md). Off by default: no
   # daily request to Google, no "since this scan" rows, no same-day alert offered or sent. Turned on by the owner after the
   # spec §6 live checks.

@@ -59,6 +59,7 @@ import {
   SETTINGS_FINDING_KINDS,
   DRIVE_FINDING_KINDS,
   DEVICE_FINDING_KINDS,
+  GROUPS_FINDING_KINDS,
   nextRunText,
   type OfferedRoutine,
   preferenceKindText,
@@ -91,6 +92,8 @@ export interface AgentSettingsProps {
   driveSharingEnabled?: boolean;
   /** Mobile devices spec §5: the device kinds are offered to mute only with the feature on. */
   mobileDevicesEnabled?: boolean;
+  /** Groups audit spec §5: the three groups kinds are offered to mute only with the feature on. */
+  groupsAuditEnabled?: boolean;
 }
 
 type Loaded = { settings: AgentSettingsDto; routines: RoutineDto[]; prefs: PreferenceDto[] };
@@ -132,6 +135,7 @@ export default function AgentSettings({
   securityReadsEnabled = false,
   driveSharingEnabled = false,
   mobileDevicesEnabled = false,
+  groupsAuditEnabled = false,
 }: AgentSettingsProps) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -193,6 +197,7 @@ export default function AgentSettings({
         securityReadsEnabled={securityReadsEnabled}
         driveSharingEnabled={driveSharingEnabled}
         mobileDevicesEnabled={mobileDevicesEnabled}
+        groupsAuditEnabled={groupsAuditEnabled}
       />
     </>
   );
@@ -205,6 +210,7 @@ function Loaded({
   securityReadsEnabled,
   driveSharingEnabled,
   mobileDevicesEnabled,
+  groupsAuditEnabled,
 }: {
   initial: Loaded;
   adminEmail: string | null;
@@ -212,6 +218,7 @@ function Loaded({
   securityReadsEnabled: boolean;
   driveSharingEnabled: boolean;
   mobileDevicesEnabled: boolean;
+  groupsAuditEnabled: boolean;
 }) {
   const [routines, setRoutines] = useState(initial.routines);
   const [timeZone, setTimeZone] = useState(initial.settings.timeZone);
@@ -258,6 +265,7 @@ function Loaded({
         securityReadsEnabled={securityReadsEnabled}
         driveSharingEnabled={driveSharingEnabled}
         mobileDevicesEnabled={mobileDevicesEnabled}
+        groupsAuditEnabled={groupsAuditEnabled}
       />
     </>
   );
@@ -640,11 +648,13 @@ function Preferences({
   securityReadsEnabled,
   driveSharingEnabled,
   mobileDevicesEnabled,
+  groupsAuditEnabled,
 }: {
   initial: PreferenceDto[];
   securityReadsEnabled: boolean;
   driveSharingEnabled: boolean;
   mobileDevicesEnabled: boolean;
+  groupsAuditEnabled: boolean;
 }) {
   const [prefs, setPrefs] = useState(initial);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -739,6 +749,7 @@ function Preferences({
         securityReadsEnabled={securityReadsEnabled}
         driveSharingEnabled={driveSharingEnabled}
         mobileDevicesEnabled={mobileDevicesEnabled}
+        groupsAuditEnabled={groupsAuditEnabled}
         onAdded={(p) => setPrefs((all) => [...all.filter((x) => x.id !== p.id), p])} />
       <Snackbar
         open={notice !== null}
@@ -770,17 +781,20 @@ function AddRule({
   securityReadsEnabled,
   driveSharingEnabled,
   mobileDevicesEnabled,
+  groupsAuditEnabled,
 }: {
   onAdded: (p: PreferenceDto) => void;
   securityReadsEnabled: boolean;
   driveSharingEnabled: boolean;
   mobileDevicesEnabled: boolean;
+  groupsAuditEnabled: boolean;
 }) {
   const kinds = FINDING_ORDER.filter(
     (k) =>
       (securityReadsEnabled || !SETTINGS_FINDING_KINDS.includes(k)) &&
       (driveSharingEnabled || !DRIVE_FINDING_KINDS.includes(k)) &&
-      (mobileDevicesEnabled || !DEVICE_FINDING_KINDS.includes(k)),
+      (mobileDevicesEnabled || !DEVICE_FINDING_KINDS.includes(k)) &&
+      (groupsAuditEnabled || !GROUPS_FINDING_KINDS.includes(k)),
   );
   const [kind, setKind] = useState<PreferenceKind>("IGNORE_SEAT");
   const [value, setValue] = useState("");

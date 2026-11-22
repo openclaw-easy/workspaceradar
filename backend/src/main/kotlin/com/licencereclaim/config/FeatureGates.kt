@@ -22,6 +22,8 @@ import org.springframework.stereotype.Component
  * - **Mobile devices** (`licencereclaim.mobile-devices.enabled`, default off; mobile devices spec 2026-11-21 §7): the device read,
  *   its grant, its section, People's count and its two finding kinds. `licencereclaim.mobile-devices.preview-customer-ids` turns
  *   it on for the listed Google customer ids only, as the security reads' list does (ruling 1001).
+ * - **Groups audit** (`licencereclaim.groups-audit.enabled`, default off, with `licencereclaim.groups-audit.preview-customer-ids`):
+ *   the groups read, its grant, its section and its findings.
  * - **Suspensions** (`agent.suspensions-enabled`, default off, ruling 91): unchanged in meaning. The archive action and the
  *   write preview list of the spec are not built (ruling 513, ruling 515).
  */
@@ -36,6 +38,8 @@ class FeatureGates(
     @Value("\${licencereclaim.alert-center.preview-customer-ids:}") alertCenterPreviewCustomerIds: String = "",
     @Value("\${licencereclaim.mobile-devices.enabled:false}") private val mobileDevicesEnabled: Boolean = false,
     @Value("\${licencereclaim.mobile-devices.preview-customer-ids:}") mobileDevicesPreviewCustomerIds: String = "",
+    @Value("\${licencereclaim.groups-audit.enabled:false}") private val groupsAuditEnabled: Boolean = false,
+    @Value("\${licencereclaim.groups-audit.preview-customer-ids:}") groupsAuditPreviewCustomerIds: String = "",
 ) {
     /** The Google customer ids the security reads are previewed for while the flag is off. */
     val securityReadsPreview: Set<String> = idSet(securityReadsPreviewCustomerIds)
@@ -60,6 +64,15 @@ class FeatureGates(
      * People's count and the device findings. Off: no request, no row, no surface, the kinds hidden.
      */
     fun mobileDevices(t: Tenant): Boolean = mobileDevicesEnabled || t.googleCustomerId in mobileDevicesPreview
+    /** The Google customer ids the groups audit is previewed for while its flag is off (groups audit spec §5, ruling 950). */
+    val groupsAuditPreview: Set<String> = idSet(groupsAuditPreviewCustomerIds)
+
+    /**
+     * Groups audit spec (2026-11-21) §5: the groups read, its grant, its section and its three findings. Two scopes not yet verified
+     * by Google, so the same pair as the security reads: the flag, or the tenant's customer id in the preview list. Off: no offer,
+     * no grant, no request, no row, no finding shown.
+     */
+    fun groupsAudit(t: Tenant): Boolean = groupsAuditEnabled || t.googleCustomerId in groupsAuditPreview
 
     /**
      * Drive sharing spec (2026-11-21) §7.2, ruling 676: the `drive` log read, its section, briefing part, Ask chip and finding. No
@@ -81,7 +94,7 @@ class FeatureGates(
      * is off. Neither resolved nor shown: every list, count, lookup and the briefing leave them out, in SQL for a paged list.
      */
     fun hiddenKinds(t: Tenant): Set<com.licencereclaim.agent.FindingKind> =
-        com.licencereclaim.agent.SettingsVisibility.hiddenKinds(securityReads(t), driveSharing(t), mobileDevices(t))
+        com.licencereclaim.agent.SettingsVisibility.hiddenKinds(securityReads(t), driveSharing(t), mobileDevices(t), groupsAudit(t))
 
     /** Suspending and unsuspending (the only use of `admin.directory.user` today). */
     @Suppress("UNUSED_PARAMETER")
@@ -96,6 +109,7 @@ class FeatureGates(
         GrantFeature.SECURITY_READ -> securityReads(t)
         GrantFeature.ALERT_CENTER -> alertCenter(t)
         GrantFeature.DEVICES_READ -> mobileDevices(t)
+        GrantFeature.GROUPS_READ -> groupsAudit(t)
     }
 
     companion object {

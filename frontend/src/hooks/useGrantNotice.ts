@@ -20,9 +20,10 @@ export function useGrantNotice(feature: GrantFeature = "DIRECTORY_WRITE"): Notic
   const mark = params.get(GRANT_MARK);
   const fromSettings = mark === "SECURITY_READ";
   const marked: GrantFeature = fromSettings ? "SECURITY_READ" : feature;
-  // Alert center spec §6 and mobile devices spec §7: Security offers several permissions. A marked grant's return trip
-  // (`?grant=ALERT_CENTER`, `?grant=DEVICES_READ`) is answered only by its own section, and that section answers nothing else.
-  const MARKED: readonly GrantFeature[] = ["ALERT_CENTER", "DEVICES_READ"];
+  // Alert center spec §6, mobile devices spec §7 and groups audit spec §5.3: Security offers several permissions. A marked grant's
+  // return trip (`?grant=ALERT_CENTER`, `?grant=DEVICES_READ`, `?grant=GROUPS_READ`) is answered only by its own section, and that
+  // section answers nothing else.
+  const MARKED: readonly GrantFeature[] = ["ALERT_CENTER", "DEVICES_READ", "GROUPS_READ"];
   const mine = MARKED.includes(feature) ? mark === feature : !MARKED.includes(mark as GrantFeature);
   const fresh = mine ? grantNoticeOf(params.get("granted"), params.get("grant_error"), marked, fromSettings) : null;
 

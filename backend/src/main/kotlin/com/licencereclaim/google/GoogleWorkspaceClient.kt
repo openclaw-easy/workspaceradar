@@ -143,4 +143,11 @@ interface GoogleWorkspaceClient {
      */
     fun getMobileDevices(budget: Duration, ownAddresses: Set<String> = emptySet()): MobileDeviceListing =
         MobileDeviceListing.unavailable(MobileDeviceRead.NOT_SUPPORTED)
+
+    /**
+     * Groups audit spec (2026-11-21) §2: the groups, their direct members and (with [readSettings]) their settings, capped and inside
+     * [budget]. Optional: the default answers unread `NOT_SUPPORTED` and never throws. Never writes: the Groups Settings scope is
+     * Google's "view and manage", and Radar only calls `groups.get` (ruling 951).
+     */
+    fun getGroupsAudit(budget: Duration, readSettings: Boolean): GroupsListing = GroupsListing.unavailable(GroupsRead.NOT_SUPPORTED, readSettings)
 }

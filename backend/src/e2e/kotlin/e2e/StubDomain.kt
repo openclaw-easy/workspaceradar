@@ -125,6 +125,15 @@ data class StubAlert(
 )
 
 /**
+ * Groups audit spec (2026-11-21) §7: one group of the fixture domain. [members]: (id, email or null, role, type); [settings] null is
+ * a group the Groups Settings API does not know (404).
+ */
+data class StubGroup(
+    val id: String, val email: String, val name: String, val members: List<StubMember>, val settings: Map<String, String>?,
+)
+data class StubMember(val id: String, val email: String?, val role: String, val type: String = "USER")
+
+/**
  * The fixture domain (docs/E2E.md has the table). Its dates hang on "today" as the harness's clock sees it. [State] is the whole
  * of what can change: the scenario controls move it, and an approved release or its undo moves the licences.
  */
@@ -407,6 +416,45 @@ object StubDomain {
 
     private fun id(n: Int) = "1000000000000000000%02d".format(n)
 
+    /** Groups audit spec §7: outside members' addresses and ids. Only their domains may ever be kept (`/__e2e/status`'s `groupsSecretStored`). */
+    val GROUPS_OUTSIDE_PEOPLE = listOf("pat.canary@partner.example", "lee.canary@vendor.example", "sam.canary@partner.example")
+    val GROUPS_OUTSIDE_IDS = listOf("900000000000000000001", "900000000000000000002", "900000000000000000003")
+
+    private fun groupSettings(join: String = "INVITED_CAN_JOIN", view: String = "ALL_MEMBERS_CAN_VIEW", post: String = "ALL_MEMBERS_CAN_POST", external: Boolean = false) = mapOf(
+        "kind" to "groupsSettings#groups", "whoCanJoin" to join, "whoCanViewGroup" to view, "whoCanViewMembership" to "ALL_MEMBERS_CAN_VIEW",
+        "whoCanPostMessage" to post, "allowExternalMembers" to external.toString(),
+        // Never asked for: the mask must drop them.
+        "description" to "Typed by an admin", "customFooterText" to "footer", "whoCanContactOwner" to "ANYONE_CAN_CONTACT",
+    )
+
+    /**
+     * Spec §7: five groups. `everyone@` (the whole domain, no owner: shown, no finding); `public-forum@` (anyone can join and read:
+     * GROUP_OPEN_TO_INTERNET); `partners@` (three outside members at two domains, and `leaver@` still in it: GROUP_OUTSIDE_MEMBERS);
+     * `old-project@` (owned only by `leaver@`, `archived@` a member: GROUP_OWNED_BY_LEAVERS); `support@` (anyone can send mail: shown only);
+     * `staff-club@` (anyone can join, outside members not allowed: shown only, ruling 981).
+     */
+    fun groups(closed: Boolean = false): List<StubGroup> = listOf(
+        StubGroup("g-everyone", "everyone@$DOMAIN", "Everyone", listOf(StubMember(CUSTOMER_ID, null, "MEMBER", "CUSTOMER")),
+            groupSettings(view = "ALL_IN_DOMAIN_CAN_VIEW", post = "ALL_IN_DOMAIN_CAN_POST")),
+        StubGroup("g-forum", "public-forum@$DOMAIN", "Public forum",
+            listOf(StubMember(id(1), "admin@$DOMAIN", "OWNER"), StubMember(id(2), "alice@$DOMAIN", "MEMBER")),
+            if (closed) groupSettings() else groupSettings(join = "ANYONE_CAN_JOIN", view = "ANYONE_CAN_VIEW", external = true)),
+        StubGroup("g-partners", "partners@$DOMAIN", "Partners",
+            listOf(StubMember(id(3), "bob@$DOMAIN", "OWNER"), StubMember(id(9), "leaver@$DOMAIN", "MEMBER")) +
+                GROUPS_OUTSIDE_PEOPLE.zip(GROUPS_OUTSIDE_IDS).map { (e, i) -> StubMember(i, e, "MEMBER") },
+            groupSettings(external = true)),
+        StubGroup("g-old", "old-project@$DOMAIN", "Old project",
+            listOf(StubMember(id(9), "leaver@$DOMAIN", "OWNER"), StubMember(id(12), "archived@$DOMAIN", "MEMBER")), groupSettings()),
+        StubGroup("g-support", "support@$DOMAIN", "Support", listOf(StubMember(id(4), "carol@$DOMAIN", "OWNER")), groupSettings(post = "ANYONE_CAN_POST")),
+        // Fix wave I-4 (ruling 981): anyone can join, but the group allows no outside members: a neutral chip, never the finding.
+        StubGroup("g-club", "staff-club@$DOMAIN", "Staff club", listOf(StubMember(id(5), "dave@$DOMAIN", "OWNER")), groupSettings(join = "ANYONE_CAN_JOIN")),
+    )
+
+    /** `scenario/groups-flood`: 260 more groups, so the read stops at its 200 and says "first 200 of 266". */
+    fun bulkGroups(): List<StubGroup> = (1..260).map { n ->
+        StubGroup("g-bulk-%03d".format(n), "bulk-%03d@$DOMAIN".format(n), "Bulk $n", listOf(StubMember(id(2), "alice@$DOMAIN", "OWNER")), groupSettings())
+    }
+
     // ---- the security reads (settings audit spec §6.2) ----
 
     const val ROOT_UNIT = "03e2eroot"
@@ -640,6 +688,16 @@ object StubDomain {
         /** `POST /__stub/scenario/addon-refused`: Licensing answers 403 for AppSheet. */
         val refusedProducts: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         @Volatile var label: String = "first-scan"
+        /** Groups audit spec §7: `scenario/groups-refused` (the list answers 403), `groups-settings-disabled` (the Groups Settings API
+         *  is off in the project: 403 `accessNotConfigured`), `groups-flood` (260 more groups), `groups-closed` (the forum invited-only). */
+        @Volatile var groupsRefused: Boolean = false
+        @Volatile var groupsSettingsDisabled: Boolean = false
+        @Volatile var groupsFlood: Boolean = false
+        @Volatile var groupsClosed: Boolean = false
+        /** Ruling 994: `scenario/groups-forum-deleted` takes `public-forum@` out of the domain. */
+        @Volatile var forumDeleted: Boolean = false
+        fun allGroups(): List<StubGroup> = (groups(groupsClosed) + if (groupsFlood) bulkGroups() else emptyList())
+            .filterNot { forumDeleted && it.id == "g-forum" }.sortedBy { it.email }
         /** Google documents a negative total for some customers; `POST /__stub/scenario/negative-total-quota` answers as one. */
         @Volatile var negativeTotalQuota: Boolean = false
         /** `POST /__stub/scenario/reject-mail-app-keys`: Google answers 400 to any request naming a mail-app key. */

@@ -116,6 +116,7 @@ if grep -q 'Rolled back' "$REMOTE/out.txt"; then ok "a failed up reports the rol
 if grep -q 'infra/lightsail/rollback-past-v47.sql' "$REMOTE/out.txt"; then ok "a rollback points at the V47 rollback file"; else bad "a rollback does not mention rollback-past-v47.sql"; fi
 if grep -q 'infra/lightsail/rollback-admin-log-poll.sql' "$REMOTE/out.txt"; then ok "a rollback points at the V50 rollback file"; else bad "a rollback does not mention rollback-admin-log-poll.sql"; fi
 if grep -q 'infra/lightsail/rollback-alert-center.sql' "$REMOTE/out.txt"; then ok "a rollback points at the V51 rollback file"; else bad "a rollback does not mention rollback-alert-center.sql"; fi
+if grep -q 'infra/lightsail/rollback-groups-audit.sql' "$REMOTE/out.txt"; then ok "a rollback points at the V52 rollback file"; else bad "a rollback does not mention rollback-groups-audit.sql"; fi
 if grep -q 'infra/lightsail/rollback-mobile-devices.sql' "$REMOTE/out.txt"; then ok "a rollback points at the V53 rollback file"; else bad "a rollback does not mention rollback-mobile-devices.sql"; fi
 
 # 4. The new image never reports healthy: back to the previous one, without touching the registry again.

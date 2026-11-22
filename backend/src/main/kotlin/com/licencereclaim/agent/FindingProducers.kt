@@ -142,6 +142,13 @@ data class FindingInputs(
     val deviceRows: List<com.licencereclaim.persistence.MobileDeviceRow> = emptyList(),
     /** Ruling 1030: per device kind, seats whose finding this scan cannot resolve ([FindingProducers.deviceUnknownSeats]). */
     val deviceUnknownSeats: Map<FindingKind, Set<UUID>> = emptyMap(),
+    /**
+     * Groups audit spec (2026-11-21) §4: this scan's groups read. Null when the gate is off for the tenant or the scan stored no row:
+     * no groups finding is made, and [unavailableKinds] keeps the open ones.
+     */
+    val groups: com.licencereclaim.groups.GroupsFacts? = null,
+    /** Fix wave I-2 (ruling 978): the groups findings open before this scan, so a group this scan read as fixed is dropped from them. */
+    val openGroupFindings: Map<FindingKind, Finding> = emptyMap(),
 )
 
 /**
@@ -321,6 +328,7 @@ object FindingProducers {
         i.security?.let { addAll(settings(it, i)) }
         addAll(drivePublic(i))
         addAll(devices(i))
+        i.groups?.let { addAll(groups(it, i.openGroupFindings)) }
         i.previousSeatIds?.let { previous ->
             for (seat in (i.currentSeatIds - previous - i.seenBeforePreviousScan).sorted()) {
                 add(FindingCandidate(FindingKind.NEW_USER, SubjectType.SEAT, seat, null, null, null, null, Confidence.HIGH))
@@ -376,6 +384,16 @@ object FindingProducers {
             }
         }
     }
+
+    /**
+     * Groups audit spec §4 (rulings 952, 959, 961, 963): one DOMAIN finding per kind, no figure, from what this scan read, with
+     * "at least" when the read did not see every group (its open finding is then kept open, and updated, by [FindingInputs.unavailableKinds]).
+     * Open to the internet: anyone can join or see the conversations. Outside members: a group with a member outside the domain.
+     * Owned by leavers: every owner is a suspended or archived seat. Anyone-can-post and no-owner groups raise nothing.
+     */
+    fun groups(g: com.licencereclaim.groups.GroupsFacts, open: Map<FindingKind, Finding> = emptyMap()): List<FindingCandidate> =
+        com.licencereclaim.groups.GroupsFindings.evaluate(g, open).candidates
+
 
     /**
      * Drive sharing spec §6.1 (ruling 672): one SEAT finding per seat with a file open to anyone in the scan's 30 days, as the

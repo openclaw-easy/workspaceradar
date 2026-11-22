@@ -484,6 +484,7 @@ function Settings({ session, jobId, scanStatus = null, onSessionChange, onDiscon
             securityReadsEnabled={session.securityReadsEnabled === true}
             driveSharingEnabled={session.driveSharingEnabled === true}
             mobileDevicesEnabled={session.mobileDevicesEnabled === true}
+            groupsAuditEnabled={session.groupsAuditEnabled === true}
           />}
 
         <SettingsCard id="settings-export-heading" title="Export">

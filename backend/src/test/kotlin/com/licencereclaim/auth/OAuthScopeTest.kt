@@ -74,6 +74,7 @@ class OAuthScopeTest {
         assertThat(GrantFeature.fromParameter("DIRECTORY_WRITE")).isEqualTo(GrantFeature.DIRECTORY_WRITE)
         assertThat(GrantFeature.fromParameter("security_read")).isNull()
         assertThat(GrantFeature.fromParameter("ARCHIVE")).isNull()
+        assertThat(GrantFeature.fromParameter("GROUPS_READ")).isEqualTo(GrantFeature.GROUPS_READ)
     }
 
     @Test
@@ -81,5 +82,16 @@ class OAuthScopeTest {
         assertThat(OAuthScopes.holds(listOf("https://www.googleapis.com/auth/userinfo.email"), "email")).isTrue()
         assertThat(OAuthScopes.holds(OAuthScopes.SECURITY_READ, OAuthScopes.ROLES_READ)).isTrue()
         assertThat(OAuthScopes.holds(OAuthScopes.SENSITIVE, OAuthScopes.ROLES_READ)).isFalse()
+    }
+
+    @Test
+    fun `the groups scopes are two, sensitive, never at connect, and neither is a content scope (groups audit ruling 950)`() {
+        assertThat(OAuthScopes.GROUPS_READ).containsExactly(
+            "https://www.googleapis.com/auth/admin.directory.group.readonly", "https://www.googleapis.com/auth/apps.groups.settings",
+        )
+        assertThat(OAuthScopes.GROUPS_READ).noneMatch { it.contains("auth/gmail.") || it.contains("auth/drive") || it.contains("auth/calendar") || it.contains("mail.google.com") }
+        assertThat(GoogleOAuthService.SCOPES).doesNotContainAnyElementsOf(OAuthScopes.GROUPS_READ)
+        assertThat(GrantFeature.GROUPS_READ.scopes).isEqualTo(OAuthScopes.GROUPS_READ)
+        assertThat(GrantFeature.GROUPS_READ.scopes).doesNotContain(OAuthScopes.DIRECTORY_WRITE, "https://www.googleapis.com/auth/admin.directory.group")
     }
 }

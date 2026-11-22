@@ -32,6 +32,8 @@ data class SessionDto(
     val alertCenterEnabled: Boolean? = null,
     /** Mobile devices spec §6: whether Security shows "Phones and tablets", and People its count, for this tenant. */
     val mobileDevicesEnabled: Boolean = false,
+    /** Groups audit spec §5: whether Security shows "Groups" (and its grant) and the groups kinds exist for this tenant. */
+    val groupsAuditEnabled: Boolean = false,
     /** The agent's persona name; null while it is switched off. */
     val agentName: String?,
 )

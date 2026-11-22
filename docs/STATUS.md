@@ -16,6 +16,11 @@ New sensitive scope `apps.alerts`, asked from Security only, not on the consent 
 rollback past it needs `infra/lightsail/rollback-alert-center.sql`. Walked on the harness (`docs/E2E.md` step 18, on and off). **Before
 the flag goes on:** spec §9's live checks, check 1 first (Google's guide says a service account is required).
 
+**2026-11-21: groups audit (research item #20) built on branch `groups-audit-2026-11`, merged on the integration branch, not deployed, behind `GROUPS_AUDIT_ENABLED` (off)**
+(and `GROUPS_AUDIT_PREVIEW_CUSTOMER_IDS`, empty; spec `docs/superpowers/specs/2026-11-21-groups-audit-design.md`, rulings 950 to 999,
+FEATURES §29, migration V52, rollback SQL `infra/lightsail/rollback-groups-audit.sql`, E2E step 19; final review fix wave done, rulings 977 to 999). Two new sensitive scopes, not yet on the
+consent screen nor verified (the spec's §9 is the submission package); the Groups Settings API must be enabled in the Cloud project first.
+
 **2026-11-21: phones and tablets (research item #22) built on branch `mobile-devices-2026-11`, not merged, behind `MOBILE_DEVICES_ENABLED` (off)**
 (spec `docs/superpowers/specs/2026-11-21-mobile-devices-design.md`, rulings 1000 to 1040, FEATURES §28). One new optional read-only
 scope (`admin.directory.device.mobile.readonly`, asked from Security), migration V53, e2e step 20. Before the flag goes on: the scope on

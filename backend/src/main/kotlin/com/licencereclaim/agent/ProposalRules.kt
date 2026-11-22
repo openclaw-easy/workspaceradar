@@ -71,6 +71,13 @@ data class ProposalContext(
     val driveSharing: Boolean = false,
     /** [com.licencereclaim.config.FeatureGates.mobileDevices] for the tenant: off, no device review is raised or rewritten (ruling 1001). */
     val mobileDevices: Boolean = false,
+    /** [com.licencereclaim.config.FeatureGates.groupsAudit] for the tenant: off, no groups review is raised or rewritten (ruling 950). */
+    val groupsAudit: Boolean = false,
+    /**
+     * Fix wave N-7 (ruling 990): the groups kinds this scan could not read at all (refused, failed, not granted). Only the scan hook's
+     * context supplies it; their open reviews say so.
+     */
+    val groupsNotRechecked: Set<FindingKind> = emptySet(),
     /** Seat addresses, for the one review that names its owner's address so the admin can filter the Drive log by it (spec §6.2). */
     val seatEmails: Map<UUID, String> = emptyMap(),
     /**
@@ -98,6 +105,8 @@ object ProposalRules {
     const val CONSOLE_DEVICES = "https://admin.google.com/ac/devices/list?category=mobile"
     /** Drive sharing spec §6.2 (ruling 674): the console home, until live check 10 confirms the Drive log's own path. */
     const val CONSOLE_HOME = "https://admin.google.com/"
+    /** Groups audit spec §4: the Admin console's list of groups, where each group's settings, members and owners are changed. */
+    const val CONSOLE_GROUPS = "https://admin.google.com/ac/groups"
     /** Spec 2026-11-20 §3.3 (ruling 422): the fix is at the DNS host, so a mail DNS review links Google's guide for its first gap. */
     const val HELP_SPF = "https://knowledge.workspace.google.com/admin/security/set-up-spf"
     const val HELP_DMARC = "https://knowledge.workspace.google.com/admin/security/set-up-dmarc"
@@ -264,6 +273,7 @@ object ProposalRules {
         for (cand in driveReviews(c)) if (!raised(cand, c) && fresh(cand)) out += cand
         // Mobile devices spec §5 (ruling 1015): once per finding; a later scan rewrites the text only.
         for (cand in deviceReviews(c)) if (!raised(cand, c) && fresh(cand)) out += cand
+        for (cand in groupsReviews(c)) if (!raised(cand, c) && fresh(cand)) out += cand
         return out
     }
 
@@ -312,6 +322,21 @@ object ProposalRules {
                         notSeenAgain = f.lastScanJobId != c.thisScanJobId && c.driveRecheck?.rechecked(seat) != true),
                     CONSOLE_HOME, FindingKind.DRIVE_FILES_PUBLIC,
                 )
+            }
+    }
+
+    /**
+     * Groups audit spec §4 (ruling 965): a DOMAIN REVIEW for each open, OPEN groups finding, no figure, no action (Radar never
+     * changes a group), linking the Admin console's Groups page. Only with the groups audit on for the tenant. The scan hook also
+     * rewrites the open ones' text from this list, so the groups named are this scan's.
+     */
+    fun groupsReviews(c: ProposalContext): List<ProposalCandidate> {
+        if (!c.groupsAudit) return emptyList()
+        return c.findings.filter { it.open && it.adminState == AdminState.OPEN && it.kind in FindingKind.GROUPS_KINDS && it.kind !in c.ignoredKinds }
+            .sortedBy { it.kind }
+            .map { f ->
+                val text = ProposalText.groups(f, unchecked = f.kind in c.groupsNotRechecked)
+                ProposalCandidate(ProposalKind.REVIEW, SubjectType.DOMAIN, null, null, listOf(f.id), null, null, null, Realisable.NONE, text, CONSOLE_GROUPS, f.kind)
             }
     }
 
@@ -655,6 +680,62 @@ object ProposalText {
 
     fun settingsMarketplace(ous: String) =
         "People in $ous can install any Google Workspace Marketplace app. Allowing only the apps you list keeps unknown apps from reaching your domain's data."
+
+    /** Groups audit spec §4.2: a groups review's text, from the finding's names and counts. Plain, short, no jargon. */
+    /** [unchecked]: this scan could not read the kind's part at all (ruling 990); the details' own "not checked again" is then the last scan's, so it is left out. */
+    fun groups(f: Finding, unchecked: Boolean = false): String {
+        val named = (f.details["groups"] as? List<*>).orEmpty().filterIsInstance<String>()
+        val count = (f.details["count"] as? Number)?.toInt() ?: named.size
+        val more = (f.details["moreGroups"] as? Number)?.toInt() ?: (count - named.size).coerceAtLeast(0)
+        val atLeast = f.details["atLeast"] == true
+        val list = groupList(named, more)
+        val n = (if (atLeast) "At least " else "") + (if (count == 1) "1 group" else "$count groups")
+        fun verb(one: String, many: String) = if (count == 1) one else many
+        return when (f.kind) {
+            FindingKind.GROUP_OPEN_TO_INTERNET ->
+                "$n ${verb("lets", "let")} anyone on the internet join or read the conversations: $list. Check each group's settings."
+            FindingKind.GROUP_OUTSIDE_MEMBERS -> {
+                val people = (f.details["outsideMembers"] as? Number)?.toInt() ?: 0
+                val domains = (f.details["domains"] as? List<*>).orEmpty().filterIsInstance<String>()
+                val from = if (domains.isEmpty()) "" else " (from ${domains.joinToString(", ")})"
+                // Ruling 978: a finding that only carries groups this scan did not read again has no count of its own; none is said.
+                // Re-review R-3 (ruling 996): with groups carried, the count is of the groups read this scan, and says so.
+                val mixed = ((f.details["notRechecked"] as? Number)?.toInt() ?: 0) > 0
+                val scope = if (mixed) "in the groups Radar read this scan" else "in all"
+                val counted = when {
+                    people <= 0 -> ""
+                    people == 1 -> "1 outside member $scope$from. "
+                    else -> "$people outside members $scope$from. "
+                }
+                "$n ${verb("has", "have")} members outside your domain: $list. ${counted}Check that each still needs to be there."
+            }
+            FindingKind.GROUP_OWNED_BY_LEAVERS ->
+                "$n ${verb("is", "are")} owned only by suspended or archived accounts: $list. Give each group an owner whose account is active."
+            else -> "Check these groups: $list."
+        } + if (unchecked) GROUPS_NOT_RECHECKED else notRechecked((f.details["notRechecked"] as? Number)?.toInt() ?: 0) +
+            dropped((f.details["droppedAbsent"] as? Number)?.toInt() ?: 0, (f.details["droppedStale"] as? Number)?.toInt() ?: 0)
+    }
+
+    /** Re-review R-1 (ruling 994): groups that dropped out of the finding on this scan, said plainly. */
+    private fun dropped(absent: Int, stale: Int): String = buildString {
+        if (absent == 1) append(" 1 group named before no longer exists in Google and is left out.")
+        if (absent > 1) append(" $absent groups named before no longer exist in Google and are left out.")
+        if (stale == 1) append(" 1 group Radar could not check for several scans in a row is left out.")
+        if (stale > 1) append(" $stale groups Radar could not check for several scans in a row are left out.")
+    }
+
+    /** Fix wave I-2 (ruling 978): groups a finding still names because this scan could not read them again. */
+    private fun notRechecked(n: Int): String = when {
+        n <= 0 -> ""
+        n == 1 -> " Radar could not check 1 of them again on this scan."
+        else -> " Radar could not check $n of them again on this scan."
+    }
+
+    /** Fix wave N-7 (ruling 990): said of a groups review whose part this scan could not read at all. */
+    const val GROUPS_NOT_RECHECKED = " This scan could not check these groups again."
+
+    private fun groupList(named: List<String>, more: Int): String =
+        named.joinToString(", ") + if (more > 0) " and $more more" else ""
 
     /** Spec §2 (ruling 393) verbatim; [groups] counts the distinct groups of the scan (ruling 540). */
     fun adminRoleViaGroup(groups: Int, roleNames: List<String>): String {

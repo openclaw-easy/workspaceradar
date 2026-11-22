@@ -101,7 +101,8 @@ class AgentScanHook(
                 }
                 // Batch B review 5 (ruling 724): for the Drive kind, keeping open only stops a resolution. A seat this scan found
                 // open files for is updated from what it read, even on a read that cannot resolve.
-                .filterNot { it.kind == FindingKind.DRIVE_FILES_PUBLIC && it.key in candidates.map { c -> c.key } }
+                // Groups audit spec §4 (ruling 963): the same for the groups kinds, read in part.
+                .filterNot { (it.kind == FindingKind.DRIVE_FILES_PUBLIC || it.kind in FindingKind.GROUPS_KINDS) && it.key in candidates.map { c -> c.key } }
                 // Mobile devices spec §5 (ruling 1016): the same for the device kinds; a partial read updates what it saw again.
                 .filterNot { it.kind in FindingKind.DEVICE_KINDS && it.key in candidates.map { c -> c.key } }
                 .map { it.key }.toSet()
@@ -117,7 +118,10 @@ class AgentScanHook(
             proposals.skipReleasesOfLicencesGone(tenantId, job.id, now)
             job.startedAt?.let { started -> actions.closeUndoOfUnsuspended(tenantId, job.id, started, now) }
             val ctx = contexts.build(locked, job, findings.open(tenantId), inputs.verdicts, inputs.hygiene, now = now, today = today)
-                .copy(mailDnsLook = MailDnsLook(inputs.mailDns), driveRecheck = DriveRecheck(FindingKind.DRIVE_FILES_PUBLIC in inputs.unavailableKinds, inputs.driveUnknownSeats))
+                .copy(
+                    mailDnsLook = MailDnsLook(inputs.mailDns), driveRecheck = DriveRecheck(FindingKind.DRIVE_FILES_PUBLIC in inputs.unavailableKinds, inputs.driveUnknownSeats),
+                    groupsNotRechecked = inputs.unavailableKinds.intersect(FindingKind.GROUPS_KINDS) - candidates.map { it.kind }.toSet(),
+                )
             // Eligibility is judged again on every scan: what was proposed on a seat that has since become an admin or the
             // connected admin, turned active, or that this scan could not judge is withdrawn, not left to be approved (spec §4.2).
             // An approval that waits is judged by the executor, in the run below.
@@ -134,7 +138,7 @@ class AgentScanHook(
             // Ruling 226: an open Archived User review states the admin's current price, not the one it was raised with.
             // Settings audit: an open settings review names this scan's units.
             // Drive sharing spec §6.1: an open Drive review states the finding's counts and dates as this scan has them.
-            proposals.rewriteOpenExplanations(tenantId, (ProposalRules.archiveReviews(ctx) + ProposalRules.settingsReviews(ctx) + ProposalRules.driveReviews(ctx) + ProposalRules.deviceReviews(ctx)).associate { it.key to it.explanation })
+            proposals.rewriteOpenExplanations(tenantId, (ProposalRules.archiveReviews(ctx) + ProposalRules.settingsReviews(ctx) + ProposalRules.driveReviews(ctx) + ProposalRules.deviceReviews(ctx) + ProposalRules.groupsReviews(ctx)).associate { it.key to it.explanation })
             // Ruling 482: an open mail DNS review says what this scan's look saw: a fixed gap goes, an unknown one says so.
             proposals.rewriteOpenReviews(tenantId, ProposalRules.mailDnsReviews(ctx).associate { it.key to (it.explanation to it.reviewUrl) })
             // What is still open says this scan's figures, in today's plan and currency: its key stops the rules making it again.

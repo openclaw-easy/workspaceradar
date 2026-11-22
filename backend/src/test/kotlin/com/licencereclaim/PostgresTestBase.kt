@@ -35,7 +35,8 @@ abstract class PostgresTestBase {
         protected val postgres: PostgreSQLContainer<*> =
             // max_connections raised: every distinct test configuration is one more cached Spring
             // context, each with its own pool, and the default 100 ran out once billing added one.
-            PostgreSQLContainer("postgres:16-alpine").withCommand("postgres", "-c", "max_connections=300").apply { start() }
+            // Raised again to 600 when the wave-2 features (alerts, groups, phones) each added their own gated contexts (2026-11-22).
+            PostgreSQLContainer("postgres:16-alpine").withCommand("postgres", "-c", "max_connections=600").apply { start() }
 
         @JvmStatic
         @DynamicPropertySource

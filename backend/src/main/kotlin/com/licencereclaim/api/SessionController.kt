@@ -43,6 +43,7 @@ class SessionController(
             tokenLogEnabled = gates.tokenLog(tenant),
             alertCenterEnabled = gates.alertCenter(tenant).takeIf { it },
             mobileDevicesEnabled = gates.mobileDevices(tenant),
+            groupsAuditEnabled = gates.groupsAudit(tenant),
             agentName = agent.agentName.takeIf { agent.enabled },
         )
         return ResponseEntity.ok(dto)

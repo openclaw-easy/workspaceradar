@@ -352,6 +352,8 @@ Resources:
             - { Name: ALERT_CENTER_PREVIEW_CUSTOMER_IDS, Value: "" }
             - { Name: MOBILE_DEVICES_ENABLED, Value: "false" }
             - { Name: MOBILE_DEVICES_PREVIEW_CUSTOMER_IDS, Value: "" }
+            - { Name: GROUPS_AUDIT_ENABLED, Value: "false" }
+            - { Name: GROUPS_AUDIT_PREVIEW_CUSTOMER_IDS, Value: "" }
             - { Name: ADMIN_LOG_POLL_ENABLED, Value: "false" }
             - { Name: AGENT_FROM, Value: "" }
             - { Name: AGENT_NAME, Value: "" }

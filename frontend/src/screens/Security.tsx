@@ -25,6 +25,7 @@ import DriveSharingSection from "./DriveSharingSection";
 import TokenLogSection from "./TokenLogSection";
 import AlertCenterSection from "./AlertCenterSection";
 import MobileDevicesSection from "./MobileDevicesSection";
+import GroupsAuditSection from "./GroupsAuditSection";
 import ForwardingSection from "./ForwardingSection";
 import GoogleFlaggedSection from "./GoogleFlaggedSection";
 import MailAuthCard from "./MailAuthCard";
@@ -63,6 +64,8 @@ export interface SecurityProps {
   alertCenterEnabled?: boolean;
   /** Mobile devices spec §6: "Phones and tablets". Off (the default), nothing is asked for and nothing is shown. */
   mobileDevicesEnabled?: boolean;
+  /** Groups audit spec §5: "Groups". Off (the default), nothing is asked for and nothing is shown. */
+  groupsAuditEnabled?: boolean;
 }
 
 type Load = { kind: "loading" } | { kind: "ok"; value: HygieneDto } | { kind: "unauthenticated" } | { kind: "scanFailed" } | { kind: "error" };
@@ -93,6 +96,7 @@ function Security({
   tokenLogEnabled = false,
   alertCenterEnabled = false,
   mobileDevicesEnabled = false,
+  groupsAuditEnabled = false,
 }: SecurityProps) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   // Spec 2026-11-20 §2.4: Ask Radar's links land here. `admin-changes` is AdminLogSection's own: its card waits on its own fetch.
@@ -136,6 +140,8 @@ function Security({
       {load.kind === "ok" && load.value.forwarding && <ForwardingSection forwarding={load.value.forwarding} />}
       {/* Drive sharing spec §5: after forwarding, keyed by the job; its own `#drive-sharing` scroll. */}
       {driveSharingEnabled && <DriveSharingSection key={`drive-${jobId}`} jobId={jobId} scanStatus={scanStatus} />}
+      {/* Groups audit spec §5: after the Drive section, keyed by the job; its own `#groups` scroll. */}
+      {groupsAuditEnabled && <GroupsAuditSection key={`groups-${jobId}`} jobId={jobId} scanStatus={scanStatus} />}
       <Box id="account-hygiene">{content(load, securityReadsEnabled)}</Box>
       {securityReadsEnabled && <AdminRolesList key={`roles-${jobId}`} jobId={jobId} scanStatus={scanStatus} />}
       {/* Separate reads with their own states (spec §3.3, §7): shown whatever the account report did. */}

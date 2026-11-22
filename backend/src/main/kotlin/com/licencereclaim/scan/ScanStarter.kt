@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import java.util.UUID
 
-/** What [com.licencereclaim.auth.TenantProvisioner] calls once a security-read grant added a scope (ruling 390). */
+/** What [com.licencereclaim.auth.TenantProvisioner] calls once a security-read or groups grant added a scope (rulings 390, 950). */
 fun interface GrantScanStarter {
     /** Never throws: the grant is stored whatever happens here. Returns the scan now running, if there is one. */
     fun startAfterGrant(tenantId: UUID): UUID?

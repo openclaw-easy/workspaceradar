@@ -375,6 +375,9 @@ export interface SessionDto {
   /** Mobile devices spec §6: whether Security shows "Phones and tablets" and People its count (`MOBILE_DEVICES_ENABLED`).
    *  Absent from a server older than the feature, which reads as off. */
   mobileDevicesEnabled?: boolean;
+  /** Groups audit spec §5: whether Security shows "Groups" and its grant (`GROUPS_AUDIT_ENABLED` or its preview list).
+   *  Absent from a server older than the feature, which reads as off. */
+  groupsAuditEnabled?: boolean;
   /** The agent's persona name; null while it is switched off. */
   agentName: string | null;
 }
@@ -1272,7 +1275,11 @@ export type FindingKind =
   | "DRIVE_FILES_PUBLIC"
   // Phones and tablets (mobile devices spec 2026-11-21 §5): only with `MOBILE_DEVICES_ENABLED` on for the tenant.
   | "DEVICE_ON_LEAVER"
-  | "DEVICE_COMPROMISED";
+  | "DEVICE_COMPROMISED"
+  // Groups audit (spec 2026-11-21 §4): only with `GROUPS_AUDIT_ENABLED` on for the tenant.
+  | "GROUP_OPEN_TO_INTERNET"
+  | "GROUP_OUTSIDE_MEMBERS"
+  | "GROUP_OWNED_BY_LEAVERS";
 
 /**
  * agent/BriefingFacts.kt: `enum class BriefingPart`, in the email's order. No DTO carries one today; Home's lead is chosen
@@ -2015,4 +2022,54 @@ export interface MobileDevicesDto {
   reason: string | null;
   counts: MobileDeviceCountsDto | null;
   devices: MobileDeviceDto[];
+}
+
+/** Groups audit spec §5.1 (`api/dto/GroupsAuditDto.kt`): what Security's "Groups" section can say. */
+export type GroupsAuditState = "OFFER" | "WAITING" | "READ" | "PARTIAL" | "REFUSED" | "FAILED";
+
+/** `persistence/GroupsAuditRepository.kt`: how much of one part of the groups read a scan saw. */
+export type GroupsReadStatus = "READ" | "PARTIAL" | "NOT_GRANTED" | "NOT_ENABLED" | "PERMISSION_DENIED" | "FAILED";
+
+/** One examined group (spec §5.2). The settings values are Google's words, null when not read or unknown. No member address. */
+export interface GroupDto {
+  email: string;
+  name: string | null;
+  directMembers: number | null;
+  settingsRead: boolean;
+  whoCanJoin: string | null;
+  whoCanViewGroup: string | null;
+  whoCanPost: string | null;
+  allowExternal: boolean | null;
+  openToInternet: boolean;
+  anyoneCanPost: boolean;
+  membersRead: "READ" | "PARTIAL" | "UNREAD";
+  membersSeen: number;
+  owners: number;
+  noOwner: boolean;
+  ownedByLeavers: boolean;
+  outsideMembers: number;
+  outsideDomains: string[];
+  moreOutsideDomains: number;
+  /** The domain's own suspended or archived users still in the group. */
+  leavers: string[];
+}
+
+/** `GET /api/v1/security/groups` (spec §5.1). */
+export interface GroupsAuditDto {
+  state: GroupsAuditState;
+  message: string | null;
+  jobId: string | null;
+  scanStartedAt: string | null;
+  listed: number;
+  listComplete: boolean;
+  examined: number;
+  settingsStatus: GroupsReadStatus | null;
+  membersStatus: GroupsReadStatus | null;
+  settingsRead: number;
+  membersRead: number;
+  groups: GroupDto[];
+  /** The open review of each groups finding kind, by kind name. */
+  reviewIds: Partial<Record<FindingKind, string>>;
+  missingScopes: MissingScopeDto[];
+  grantUrl: string | null;
 }

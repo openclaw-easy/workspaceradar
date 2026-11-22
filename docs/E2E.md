@@ -18,6 +18,7 @@ the app and 8089 for the stub; `E2E_PORT` and `E2E_STUB_PORT` change them. Every
 for the flag-off regression walk (step 13); unset or `true` it is on, anything else refuses to start. The banner says which.
 `E2E_DRIVE_SHARING=false` does the same for the Drive sharing read (`licencereclaim.drive-sharing.enabled`, step 15).
 `E2E_TOKEN_LOG=false` does the same for the token log read (`licencereclaim.token-log.enabled`, step 16).
+`E2E_GROUPS_AUDIT=false` does the same for the groups audit (`licencereclaim.groups-audit.enabled`, step 19).
 `E2E_ADMIN_LOG_POLL=false` does the same for the daily admin-log read (`licencereclaim.admin-log-poll.enabled`, step 17). Its sweep
 waits a day in the harness: `POST /__e2e/admin-log-poll/run` runs it, then the sender, at the harness's clock.
 `E2E_ALERT_CENTER=false` does the same for Google's alerts (`licencereclaim.alert-center.enabled`, step 18).
@@ -34,7 +35,7 @@ The detached form logs to `backend/build/e2e/server.log`. Restart it after chang
 | Move the clock | `POST http://localhost:8080/__e2e/clock?date=2027-01-15[&time=09:00]` (the time is UTC); with no date, back to real time |
 | Every request Google would have seen | `GET http://localhost:8089/__stub/log[?contains=used_quota]`; `POST /__stub/log/clear` |
 | The fixture as it stands, with ids | `GET http://localhost:8089/__stub/fixture` |
-| Scenario | `POST http://localhost:8089/__stub/scenario/{next,admin-signed-in,second-super-admin,negative-total-quota,reject-mail-app-keys,accept-mail-app-keys,addon-refused,addon-accepted,admin-log-refused,admin-log-flood,admin-log-unknown-event,hygiene-empty,forwarding-refused,reject-strength-keys,recovery-refused,apps-odd-shape,bands-refused,dns-clean,dns-unknown,policies-refused,policies-disabled,policies-type-400,orgunits-refused,roles-refused,drive-refused,drive-flood,drive-silent,drive-unknown-event,token-refused,token-flood,token-unknown-event,admin-log-poll,admin-log-accepted,reset}` |
+| Scenario | `POST http://localhost:8089/__stub/scenario/{next,admin-signed-in,second-super-admin,negative-total-quota,reject-mail-app-keys,accept-mail-app-keys,addon-refused,addon-accepted,admin-log-refused,admin-log-flood,admin-log-unknown-event,hygiene-empty,forwarding-refused,reject-strength-keys,recovery-refused,apps-odd-shape,bands-refused,dns-clean,dns-unknown,policies-refused,policies-disabled,policies-type-400,orgunits-refused,roles-refused,drive-refused,drive-flood,drive-silent,drive-unknown-event,token-refused,token-flood,token-unknown-event,admin-log-poll,admin-log-accepted,groups-refused,groups-settings-disabled,groups-flood,groups-closed,groups-forum-deleted,reset}` |
 | Google's consent screen for an incremental grant | `http://localhost:8080/__e2e/consent` (the app sends you there; `&untick=<scope>` answers at once, for curl) |
 
 A second scan needs `{"force":true}`: the app's 30-minute reuse window stands, because the frontend asks for a scan on every
@@ -63,7 +64,8 @@ Postgres; the list-price seeder; the entitlement rules (billing on and charging,
 **Deviations from production settings**, all passed as properties on the command line, which outrank the environment:
 `licencereclaim.security-reads.enabled=true` unless `E2E_SECURITY_READS=false` (off in production until Google verifies the read scopes) and the grant's consent
 screen at `/__e2e/consent`; `licencereclaim.drive-sharing.enabled=true` unless `E2E_DRIVE_SHARING=false` (off in production until the owner's live
-checks, Drive sharing spec §9); the session cookie is `E2E-SESSION`, not `Secure`, since a browser refuses a `__Host-` cookie on http; `agent.app-base-url` is
+checks, Drive sharing spec §9); `licencereclaim.groups-audit.enabled=true` unless `E2E_GROUPS_AUDIT=false` (off in production until the owner's live
+checks and Google's review, groups audit spec §8), with `www.googleapis.com` routed to the stub for the Groups Settings API only; the session cookie is `E2E-SESSION`, not `Secure`, since a browser refuses a `__Host-` cookie on http; `agent.app-base-url` is
 `https://localhost:8080` because `AgentProperties` insists on https, so a captured mail's links need `http` (`/__e2e/mail/{n}.html`
 rewrites them); `scan.force-cooldown` is zero. The app's own `wr_app` marker cookie stays `Secure`: Chrome and Firefox accept that on
 `localhost`, Safari does not, so use one of those two.
@@ -119,6 +121,10 @@ Ruling 559 has the mail-apps layout. **Admin roles:** `admin@` Super Admin;
 `carol@` Help Desk Admin for `/Sales`, expiring 14 days after the stub's clock; a group holding User Management Admin; a custom role
 "Billing contact" held by a user id the Directory does not list. The Directory's admin flags are as above (carol@ is not flagged), so steps 1
 to 11 read as before.
+
+**Groups** (groups audit spec §7, step 19): `everyone@` (everyone in the domain, no owner), `public-forum@` (anyone can join and read, outside members allowed; owner
+`admin@`), `partners@` (outside members allowed: three canary outsiders at `partner.example` and `vendor.example`, and `leaver@`; owner
+`bob@`), `old-project@` (owned only by `leaver@`, `archived@` a member), `support@` (anyone can send it mail; owner `carol@`), `staff-club@` (anyone can join, outside members not allowed; owner `dave@`).
 
 **Add-ons.** `dormant1@` and `bob@` hold AppSheet Enterprise Standard (`101038`); `leaver@` Google Voice Starter; `small@` Google Vault; `nolicence@` Vault Former Employee; `archived@` an Archived User licence (`1010340006`). Licensing answers 400 for `101005` and 404 for `101040` (the products the domain does not have); every other product lists its holders or nothing.
 
@@ -791,6 +797,56 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
      (ruling 928); `/oauth2/grant?feature=ALERT_CENTER` is 404; no `alert center for scan` line in the log.
    - **What stays stubbed:** Google's Alert Center. Whether a user OAuth grant reaches the API at all (Google's guide asks for a service
      account), what `pageSize` and `fields` Google accepts, and whether `metadata` comes with the list, are the spec's §9 live checks.
+
+19. **Groups (spec 2026-11-21 groups audit).** Walk it on a fresh start (`scripts/e2e-server.sh stop`, `start`; the banner says "Groups
+   audit: on"), signed in at `/__e2e/login?next=/security#groups`; the first scan runs without the groups scopes. The sentences are the
+   ones in `frontend/src/lib/groupsCopy.ts` and `GroupsAuditController` at the time of writing (rulings 950 to 999). Walked on
+   2026-11-21 with ports 8580/8589, again after the fix wave, by curl against the endpoints (Security's screen through its Vitest suite, not in a browser).
+   - Before the grant: Security's "Check your groups" with the offer ("… Google calls the settings permission "view and manage", because
+     it has no read-only version. Radar only reads them and changes nothing.") and "Allow in Google". `/__stub/log?contains=groups` is
+     empty: no groups request without the scope. `groups_audit_scan` has one row, `NOT_GRANTED` three times.
+   - "Allow in Google": the consent stand-in lists exactly `admin.directory.group.readonly` and `apps.groups.settings`; allow. Back on
+     `/security?grant=GROUPS_READ&granted=1#groups` (the marker taken out of the address): "Permission granted." in the groups section
+     only (the settings section shows no notice); a scan starts at once.
+   - `/__stub/log?contains=groups`: one `groups.list` (`customer=my_customer`, `maxResults=200`, the mask), then group by group a
+     `groups.get` on host `www.googleapis.com` (`alt=json`, the six-field mask) and a `members.list` (`members(id,email,role,type)`), six
+     of each, all GETs, all 200. The app's log has one `groups audit for scan` line (`list=READ settings=READ members=READ listed=6
+     complete=true examined=6 … open=1 outside=1 leaverOwned=1`) with no address.
+   - Security, "Groups": "Radar looked at all 6 groups."; first `public-forum@` ("Anyone on the internet can join", "Anyone on the
+     internet can read it"), then `old-project@` ("Owned only by suspended or archived accounts", "Suspended or archived, still in it:
+     archived@e2e.example, leaver@e2e.example."), then `partners@` ("3 outside members", "1 suspended or archived account still in it",
+     "Outside members from partner.example, vendor.example."), then `everyone@` ("No owner"), `staff-club@` ("Anyone can join (outside
+     members not allowed)", no finding) and `support@` ("Anyone can send it mail").
+     "See the reviews on Home" (to `/home`), "Open Groups in the Admin console"; no button.
+   - Home: three reviews ("1 group lets anyone on the internet join or read the conversations: public-forum@e2e.example. …", "1 group has
+     members outside your domain: partners@e2e.example. 3 outside members in all (from partner.example, vendor.example). …", "1 group is
+     owned only by suspended or archived accounts: old-project@e2e.example. …"), each "Review in the Admin console" to
+     `https://admin.google.com/ac/groups`.
+   - **Each scenario**, then force a rescan, read Security, then `POST /__stub/scenario/reset`:
+     - `groups-closed`: the forum invited-only; the open-to-internet finding and its review resolve; the other two stay.
+     - `groups-settings-disabled`: one `groups.get` (403 `accessNotConfigured`) and none after it; the members still read; the section
+       is PARTIAL with "It read none of their settings. The rest is unknown, not fine." and every row "Settings not read"; the
+       open-to-internet finding stays open (not resolved) and its review ends "This scan could not check these groups again."; the
+       server log has the `ERROR` line about the Groups Settings API.
+     - `groups-flood`: "Radar looked at the first 200 of 266 groups, by address."; 200 settings and 200 members requests; the first 200
+       by address are all `bulk-*`, so the fixture groups are not examined; all three findings stay open, each review now ending "Radar
+       could not check 1 of them again on this scan." (ruling 978).
+     - `groups-flood`, rescan, then `groups-forum-deleted` (flood still on), rescan: the open-to-internet finding, which carried
+       `public-forum@`, resolves (ruling 994: the complete list no longer has it). Then reset.
+     - `groups-refused`: one `groups.list` (403) and nothing after it; "Google refused to show Radar your groups. …"; findings kept open,
+       each review ending "This scan could not check these groups again." (after `groups-flood`, that sentence replaces "Radar could
+       not check 1 of them again", and the outside-members review names the group with no count: ruling 993).
+   - `/__e2e/status`: `groupsSecretStored` false (no outside address or id in any table, no address in the members evidence),
+     `outboundRefused` empty; `/__stub/log`: `unrecognised` empty, no write.
+   - **The rollback SQL** against the harness database: `docker exec -i <id> psql -U test -d test -v ON_ERROR_STOP=1 -1 <
+     infra/lightsail/rollback-groups-audit.sql` answers `DELETE n` twice (every groups review, then every groups finding, resolved ones
+     too: 4 and 4 after the walk above), a second run `DELETE 0` twice; `groups_audit_group` keeps its rows.
+   - **The flag off** (on its own start: `E2E_GROUPS_AUDIT=false scripts/e2e-server.sh start`; the banner says "Groups audit: off"): the
+     first scan finishes as in step 1; `/__stub/log?contains=groups` is empty; `/api/v1/security/groups` and
+     `/oauth2/grant?feature=GROUPS_READ` answer 404; the session's `groupsAuditEnabled` is false; Security has no "Groups"; both groups
+     tables are empty and the log has no `groups audit for scan` line.
+   - **What stays stubbed:** Google's Groups APIs. Every answer is the documented shape, not one seen live: the spec §8 live checks
+     come before the flag goes on.
 
 20. **Phones and tablets (spec 2026-11-21 mobile devices).** Walk it on a fresh start (`scripts/e2e-server.sh stop`, `start`; the
    banner says "Mobile devices: on"), signed in at `/__e2e/login?next=/security#phones`; run the first scan. The sentences are the

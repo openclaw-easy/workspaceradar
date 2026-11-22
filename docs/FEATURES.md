@@ -593,6 +593,21 @@ An empty list is never "no phones" (Google lists devices only while mobile manag
 `docs/E2E.md` step 20; the owner's live checks (spec §10) come before the flag goes on. Rolling back past V53 once the read was on:
 `infra/lightsail/rollback-mobile-devices.sql` first.
 
+### 29. Groups open to the internet or to outside members — built 2026-11-21 on `groups-audit-2026-11`, merged on the integration branch, not deployed, off
+
+Behind `GROUPS_AUDIT_ENABLED` (default off) and `GROUPS_AUDIT_PREVIEW_CUSTOMER_IDS` ([spec](superpowers/specs/2026-11-21-groups-audit-design.md),
+rulings 950 to 999 in `docs/decisions/2026-11-21-groups-audit-rulings.md`; research item #20). **Two new optional scopes**, asked together
+from Security's "Groups" (`/oauth2/grant?feature=GROUPS_READ`), never at connect, not yet verified by Google:
+`admin.directory.group.readonly` (`groups.list`, `members.list`) and `apps.groups.settings` (only `groups.get`; Google words it "view and
+manage", the offer says Radar only reads, and `ArchitectureTest` pins it). **No Google write.** Each scan lists the groups (25 pages), then
+for the first 200 by address reads six settings and the direct members (5 pages a group, 300 a scan), inside 120 s; a capped read says
+"first N of M". Security's "Groups" lists the groups that need a look; three DOMAIN findings with a REVIEW each linking the Admin
+console's Groups page: `GROUP_OPEN_TO_INTERNET` (anyone can read, or anyone can join with outside members allowed), `GROUP_OUTSIDE_MEMBERS`,
+`GROUP_OWNED_BY_LEAVERS` (every owner suspended or archived). A capped read still drops groups it read as fixed and carries the rest
+(fix wave, rulings 977 to 992). Anyone-can-post, no owner, join-without-outsiders and suspended members are shown, never raised. No member address or outside
+person is kept: members are reduced to role, type and address domain inside the client; leavers are seat ids. Migration V52; rollback past
+it needs `infra/lightsail/rollback-groups-audit.sql`. Walked on the local harness as `docs/E2E.md` step 19.
+
 ---
 
 ## Around the product (not numbered features)

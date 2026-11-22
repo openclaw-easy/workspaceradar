@@ -19,7 +19,7 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { requestTransfer, transferOptions } from "../api/client";
 import type { TransferDto, TransferOptionsDto } from "../api/types";
 import {
@@ -43,8 +43,11 @@ import {
 export interface TransferDialogProps {
   seatId: string;
   email: string;
-  /** The approval was stored: the transfer as it now stands. */
-  onApproved: (t: TransferDto) => void;
+  /**
+   * The approval was stored: the transfer as it now stands. [toGoogle]: the admin was sent to Google's permission screen and the
+   * browser brought this page back from its back/forward cache (final review M-2), so the transfer waits for the permission.
+   */
+  onApproved: (t: TransferDto, toGoogle?: boolean) => void;
   onClose: () => void;
   /** Where the browser goes for Google's permission screen; a test replaces it. */
   navigate?: (url: string) => void;
@@ -61,6 +64,22 @@ export default function TransferDialog({ seatId, email, onApproved, onClose, nav
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
+  // The stored approval while the browser is on its way to Google's screen (final review M-2, ruling 1106).
+  const leftFor = useRef<TransferDto | null>(null);
+
+  // A page brought back from the back/forward cache comes back as it was left: busy, Cancel disabled. Close it instead, telling the
+  // row the approval is stored and waits for the permission. A page that is loaded again starts afresh and needs none of this.
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (!e.persisted) return;
+      setBusy(false);
+      const stored = leftFor.current;
+      leftFor.current = null;
+      if (stored) onApproved(stored, true);
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, [onApproved]);
 
   useEffect(() => {
     let cancelled = false;
@@ -84,6 +103,7 @@ export default function TransferDialog({ seatId, email, onApproved, onClose, nav
     const r = await requestTransfer(seatId, recipient.seatId, calendar);
     if (r.kind === "ok" && r.value) {
       if (r.value.grantUrl) {
+        leftFor.current = r.value.transfer;
         navigate(r.value.grantUrl);
         return;
       }

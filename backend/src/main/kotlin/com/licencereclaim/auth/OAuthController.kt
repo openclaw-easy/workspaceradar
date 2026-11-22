@@ -257,7 +257,12 @@ class OAuthController(
     private fun finishGrant(grant: GrantMark, sessionTenant: UUID?, code: String?, error: String?, verifier: String?, response: HttpServletResponse) {
         // Back where the grant was asked for, like a success: the proposal it was for can try again from there.
         fun refuse(reason: String) = response.sendRedirect(withQuery(grant.returnPath, "grant_error=$reason"))
-        if (error != null) { log.info("grant: admin did not complete consent"); return refuse("cancelled") }
+        if (error != null) {
+            // Final review N-1: only `access_denied` is the admin closing or refusing Google's screen. Any other code (such as
+            // `invalid_scope`, a permission Google does not offer this app yet) is Google's, and is said apart.
+            log.info("grant: consent not completed (error={})", error.takeIf { it.matches(OAUTH_ERROR_CODE) } ?: "<unrecognised>")
+            return refuse(if (error == "access_denied") "cancelled" else "not_offered")
+        }
         if (verifier == null || code == null || sessionTenant != grant.tenantId) {
             log.warn("grant callback rejected: state mismatch, missing code or another session")
             return refuse("failed")

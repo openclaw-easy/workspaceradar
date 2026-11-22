@@ -4,15 +4,19 @@
  * transfer can be approved. A transfer that is only waiting can be withdrawn; once it has started there is no undo.
  * Rendered only when the server sent `dataTransfer` (the feature is on for the tenant and the leaver is suspended).
  *
- * Review M-10: the run is asynchronous, so after an approval, and on coming back from Google's permission screen to this leaver,
- * the row is read again every few seconds for a short while, until it leaves "Waiting to start". A new answer from the page
- * (a reload) replaces what this row learnt.
+ * Review M-10: the run is asynchronous, so after an approval, and on coming back from Google's permission screen to this leaver
+ * with the permission given, the row is read again every few seconds for a short while, until it leaves "Waiting to start". A new
+ * answer from the page (a reload) replaces what this row learnt.
+ *
+ * Final review M-1 (ruling 1105): every return from Google's screen to this leaver says what happened, in the row, and takes its
+ * parameters out of the address. Only `granted=1` starts the reads: after a refused or closed screen "Allow in Google" stays.
  */
 import { Alert, Box, Button, Chip, Typography } from "@mui/material";
 import { useEffect, useState } from "react";
+import { useGrantNotice } from "../hooks/useGrantNotice";
 import { leaverTransfer } from "../api/client";
 import type { LeaverTransferDto, TransferDto } from "../api/types";
-import { featureGrantUrl, withdrawApproval } from "../lib/actions";
+import { featureGrantUrl, GRANT_MARK, withdrawApproval } from "../lib/actions";
 import { TRANSFER_BUTTON, transferStatusLabel, transferStatusText, transferStatusTone } from "../lib/transferCopy";
 import TransferDialog from "./TransferDialog";
 
@@ -26,19 +30,19 @@ export interface LeaverTransferProps {
   pollTimes?: number;
 }
 
-/** The page came back from Google's permission screen to this leaver (`/people?granted=1#leaver-{seat}`). */
-function returnedFromGrant(seatId: string): boolean {
-  if (typeof window === "undefined") return false;
-  return window.location.hash === `#leaver-${seatId}` && /[?&](granted|grant_error)=/.test(window.location.search);
-}
-
 export default function LeaverTransfer({ seatId, email, transfer, pollMs = 3000, pollTimes = 20 }: LeaverTransferProps) {
   const [latest, setLatest] = useState<TransferDto | undefined>(transfer.latest);
   const [offer, setOffer] = useState(transfer.offer);
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [polls, setPolls] = useState(() => (returnedFromGrant(seatId) ? pollTimes : 0));
+  // The return trip from Google's screen to this leaver (`/people?grant=DATA_TRANSFER&granted=1#leaver-{seat}`), read once.
+  const grantNotice = useGrantNotice("DATA_TRANSFER", `#leaver-${seatId}`);
+  const [polls, setPolls] = useState(0);
+  const granted = grantNotice?.severity === "success";
+  useEffect(() => {
+    if (granted) setPolls(pollTimes);
+  }, [granted, pollTimes]);
 
   // A newer answer from the page wins over what this row learnt (M-10).
   const serverKey = `${transfer.offer}|${transfer.latest?.proposalId ?? ""}|${transfer.latest?.status ?? ""}|${transfer.latest?.holdReason ?? ""}`;
@@ -78,6 +82,11 @@ export default function LeaverTransfer({ seatId, email, transfer, pollMs = 3000,
 
   return (
     <Box sx={{ mt: 1.5 }} data-testid={`leaver-transfer-${seatId}`}>
+      {grantNotice && (
+        <Alert severity={grantNotice.severity} variant="outlined" sx={{ mb: 1 }} role={grantNotice.severity === "error" ? "alert" : "status"}>
+          {grantNotice.text}
+        </Alert>
+      )}
       {latest && (
         <Typography component="p" variant="body2" sx={{ mb: 1 }}>
           <Chip size="small" variant="outlined" color={transferStatusTone(latest.status)} label={transferStatusLabel(latest.status)} sx={{ mr: 1 }} />
@@ -86,7 +95,7 @@ export default function LeaverTransfer({ seatId, email, transfer, pollMs = 3000,
       )}
       {/* Ruling 1102 (R-1): a transfer whose status cannot be read for want of the permission offers it too, not only a waiting one. */}
       {((latest?.status === "WAITING" && latest.holdReason === "SCOPE_REQUIRED") || latest?.needsGrant === true) && polls === 0 && (
-        <Button size="small" href={featureGrantUrl("DATA_TRANSFER", `/people#leaver-${seatId}`)} sx={{ mr: 1 }}>
+        <Button size="small" href={featureGrantUrl("DATA_TRANSFER", `/people?${GRANT_MARK}=DATA_TRANSFER#leaver-${seatId}`)} sx={{ mr: 1 }}>
           Allow in Google
         </Button>
       )}
@@ -110,12 +119,13 @@ export default function LeaverTransfer({ seatId, email, transfer, pollMs = 3000,
           seatId={seatId}
           email={email}
           onClose={() => setOpen(false)}
-          onApproved={(t) => {
+          onApproved={(t, toGoogle) => {
             setLatest(t);
             setOffer(false);
             setOpen(false);
             setNote(null);
-            setPolls(pollTimes);
+            // Back from Google's screen by the browser's Back button (M-2): nothing to wait for, "Allow in Google" stays.
+            if (!toGoogle) setPolls(pollTimes);
           }}
         />
       )}

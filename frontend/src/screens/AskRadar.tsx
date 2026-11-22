@@ -4,6 +4,8 @@
  * Nothing here approves anything: "Review the {n} releases" opens the existing Approve all dialog over the answer's ids,
  * whose list, total, plan wording, paid gate and confirm are unchanged (Rule 8).
  */
+import ExpandLessIcon from "@mui/icons-material/ExpandLess";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import { Alert, Box, Button, Card, Chip, Link, Skeleton, Stack, Typography } from "@mui/material";
@@ -23,12 +25,12 @@ import {
   HOW_COUNTED,
   LOADING_LABEL,
   LOCKED_SUFFIX,
-  MORE_QUESTIONS,
   NEW_TAB,
   RELOAD,
   STALE_ANSWER,
   STATE_LABEL,
   TRY_AGAIN,
+  allQuestions,
   andMore,
   askFailure,
   askHeading,
@@ -419,14 +421,29 @@ export default function AskRadar({ questions, jobId, agentName, currency, planTy
 
   return (
     <Box component="section" aria-labelledby={headingId} sx={{ mb: 3 }}>
-      <Typography id={headingId} variant="h3" component="h2">
-        {askHeading(agentName)}
-      </Typography>
-      <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: 0.25, mb: 1.5 }}>
-        {ASK_INTRO}
-      </Typography>
+      {/* One row: the heading, and the toggle where the eye lands after it (not under the chips), so collapsed is two rows. */}
+      <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: 1, flexWrap: "wrap", mb: 1 }}>
+        <Typography id={headingId} variant="h3" component="h2">
+          {askHeading(agentName)}
+        </Typography>
+        <Button
+          ref={toggleRef}
+          size="small"
+          aria-expanded={expanded}
+          aria-controls={chipsId}
+          onClick={toggle}
+          endIcon={expanded ? <ExpandLessIcon aria-hidden /> : <ExpandMoreIcon aria-hidden />}
+          sx={{ ...TOUCH, mr: -1 }}
+        >
+          {expanded ? FEWER_QUESTIONS : allQuestions(questions.length)}
+        </Button>
+      </Stack>
       {expanded ? (
         <Box id={chipsId}>
+          {/* The intro is for whoever opens the whole list; collapsed, the strip stays a strip. */}
+          <Typography component="p" variant="body2" sx={{ color: "text.secondary", mt: -0.5, mb: 1.5 }}>
+            {ASK_INTRO}
+          </Typography>
           {groups.map((g) => (
             <Box key={g.group} sx={{ mb: 1.5 }}>
               <Typography variant="subtitle2" component="h3" sx={{ mb: 0.75 }}>
@@ -443,9 +460,6 @@ export default function AskRadar({ questions, jobId, agentName, currency, planTy
           {questions.filter((x) => x.starred).map(chip)}
         </Stack>
       )}
-      <Button ref={toggleRef} size="small" aria-expanded={expanded} aria-controls={chipsId} onClick={toggle} sx={{ mt: 1, ...TOUCH }}>
-        {expanded ? FEWER_QUESTIONS : MORE_QUESTIONS}
-      </Button>
       <Box role="status" aria-live="polite" sx={visuallyHidden}>
         {live}
       </Box>

@@ -264,8 +264,8 @@ If it reveals a bug: fix it in `src/main`, never by bending the stub, unless the
    The sentences are the ones in `AskText.kt` at the time of writing (rulings 307 to 345); a mismatch means read the code, not the doc.
    From curl, a question is `GET /api/v1/agent/ask/{QUESTION}?jobId={id}` (without `jobId` it is a 400 `JOB_ID_REQUIRED`); the
    scan's id is in `GET /api/v1/scans` (there is no `/latest`).
-   - `POST /__stub/log/clear`. Home shows "Ask Radar" under the lead with four chips and "More questions". Press each, then
-     "More questions" and each of the other eleven: `/__stub/log` stays at `total: 0`, `/__e2e/status` has an empty
+   - `POST /__stub/log/clear`. Home shows "Ask Radar" under the lead with four chips and "All 15 questions" beside its heading. Press each, then
+     "All 15 questions" and each of the other eleven: `/__stub/log` stays at `total: 0`, `/__e2e/status` has an empty
      `outboundRefused`, no console error. Reload: the strip is still expanded. On a phone width the chips wrap, with no sideways scroll.
    - On this first scan:
      - "What can I save, and when?": "5 idle seats cost {Home's figure} a month at Google's list prices.", then "When you save it

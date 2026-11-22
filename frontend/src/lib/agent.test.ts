@@ -228,6 +228,17 @@ describe("agent labels", () => {
     expect(proposalTitle("RELEASE_LICENCE", null)).toBe("Release the licence");
     expect(proposalTitle("REVIEW", null)).toBe("Review in the Admin console");
   });
+
+  it("titles a review by the finding it is about, and keeps the general title when it does not know which", () => {
+    expect(proposalTitle("REVIEW", null, "SOLE_SUPER_ADMIN")).toBe("Review who can administer the domain");
+    expect(proposalTitle("REVIEW", null, "USER_GONE")).toBe("Review an account that left the directory");
+    expect(proposalTitle("REVIEW", null, "NO_2SV")).toBe("Review 2-step verification");
+    expect(proposalTitle("REVIEW", null, "MAIL_FORWARDED_OUTSIDE")).toBe("Review mail forwarded outside the domain");
+    // A kind no review is made from: the general title, never an empty one.
+    expect(proposalTitle("REVIEW", null, "NEW_USER")).toBe("Review in the Admin console");
+    // Only a review takes its title from the finding.
+    expect(proposalTitle("RELEASE_LICENCE", "Business Plus", "DORMANT_SEAT")).toBe("Release the Business Plus licence");
+  });
 });
 
 describe("add-on findings", () => {

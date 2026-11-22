@@ -117,8 +117,39 @@ export const ACTIONS_OFF_REFUSED = `${ACTIONS_OFF} Nothing was changed.`;
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** A proposal card's title. */
-export function proposalTitle(kind: ProposalKind, skuName: string | null): string {
+/**
+ * A review's title by what it is about, so a list of reviews does not read as one line repeated. Each says only what to look at,
+ * never that something is wrong or what to change: the card's sentence, from the server, says what was found. A kind without a
+ * line here, or a review from a server that sends no `reviewOf`, keeps the general title.
+ */
+const REVIEW_TITLE: Partial<Record<FindingKind, string>> = {
+  NO_2SV: "Review 2-step verification",
+  ADMIN_ROLE: "Review a new admin",
+  MAIL_FORWARDED_OUTSIDE: "Review mail forwarded outside the domain",
+  USER_GONE: "Review an account that left the directory",
+  SOLE_SUPER_ADMIN: "Review who can administer the domain",
+  SUPER_ADMIN_NOT_SIGNING_IN: "Review a super admin who is not signing in",
+  ADDON_ON_IDLE_SEAT: "Review an add-on on an idle account",
+  ADMIN_NO_PASSKEY: "Review an admin's sign-in protection",
+  SUPER_ADMIN_NO_RECOVERY: "Review a super admin's recovery details",
+  SUSPENDED_STILL_LICENSED: "Review archiving a suspended account",
+  DEVICE_ON_LEAVER: "Review a phone or tablet on a suspended or archived account",
+  DEVICE_COMPROMISED: "Review a compromised phone or tablet",
+  DRIVE_FILES_PUBLIC: "Review Drive file sharing",
+  GROUP_OPEN_TO_INTERNET: "Review groups open to the internet",
+  GROUP_OUTSIDE_MEMBERS: "Review groups with outside members",
+  GROUP_OWNED_BY_LEAVERS: "Review groups without an active owner",
+  SETTING_2SV_NOT_ENFORCED: "Review the 2-step verification setting",
+  SETTING_FORWARDING_OUTSIDE: "Review the mail forwarding setting",
+  SETTING_MAIL_APPS_UNUSED: "Review the mail apps setting",
+  SETTING_DRIVE_PUBLIC_LINKS: "Review the Drive link sharing setting",
+  SETTING_MARKETPLACE_ANY_APP: "Review the Marketplace apps setting",
+  ADMIN_ROLE_VIA_GROUP: "Review admin roles held by groups",
+  MAIL_DNS_GAP: "Review your mail DNS records",
+};
+
+/** A proposal card's title. A review is titled by the finding it is about, when the server says which. */
+export function proposalTitle(kind: ProposalKind, skuName: string | null, reviewOf: FindingKind | null = null): string {
   switch (kind) {
     case "RELEASE_LICENCE":
       return skuName ? `Release the ${skuName} licence` : "Release the licence";
@@ -129,7 +160,7 @@ export function proposalTitle(kind: ProposalKind, skuName: string | null): strin
     case "REASSIGN_LICENCE":
       return skuName ? `Re-assign the ${skuName} licence` : "Re-assign the licence";
     case "REVIEW":
-      return "Review in the Admin console";
+      return (reviewOf && REVIEW_TITLE[reviewOf]) || "Review in the Admin console";
     case "TRANSFER_DATA":
       return "Transfer the files";
   }

@@ -498,7 +498,7 @@ function Proposals({ planType, renewalDate, pollMs }: { planType: PlanType; rene
                 {load.decided.filter((p) => p.state !== "APPROVED" || (!kept.some((k) => k.id === p.id) && !answered.includes(p.id))).map((p) => (
                   <TableRow key={p.id}>
                     <TableCell>
-                      {proposalTitle(p.kind, p.skuName)}
+                      {proposalTitle(p.kind, p.skuName, p.reviewOf ?? null)}
                       {p.primaryEmail && (
                         <Typography component="span" variant="caption" sx={{ display: "block", color: "text.secondary", overflowWrap: "anywhere" }}>
                           {p.primaryEmail}

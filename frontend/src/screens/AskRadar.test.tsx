@@ -85,34 +85,35 @@ describe("AskRadar", () => {
     vi.restoreAllMocks();
   });
 
-  it("shows the heading, the intro and the four starred questions, collapsed", () => {
+  it("shows the heading, the toggle counting every question and the four starred questions, collapsed, without the intro", () => {
     renderAsk();
     expect(screen.getByRole("heading", { level: 2, name: "Ask Radar" })).toBeVisible();
-    expect(screen.getByText("Answers come from your latest scan, counted by code. Nothing changes until you approve it.")).toBeVisible();
+    expect(screen.queryByText("Answers come from your latest scan, counted by code. Nothing changes until you approve it.")).toBeNull();
     for (const text of ["What can I save, and when?", "Who has left, and what is still to do?", "Which admins have no 2-step verification?", "What changed in the Admin console since the last scan?"]) {
       expect(screen.getByRole("button", { name: text })).toHaveAttribute("aria-pressed", "false");
     }
     expect(screen.queryByRole("button", { name: "Which suspended accounts still hold a licence?" })).toBeNull();
-    expect(screen.getByRole("button", { name: "More questions" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "All 6 questions" })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("expands to every group, remembers it per browser, and starts collapsed when storage throws", async () => {
     const user = userEvent.setup();
     const { unmount } = renderAsk();
-    await user.click(screen.getByRole("button", { name: "More questions" }));
-    expect(screen.getByRole("button", { name: "Fewer questions" })).toHaveAttribute("aria-expanded", "true");
+    await user.click(screen.getByRole("button", { name: "All 6 questions" }));
+    expect(screen.getByRole("button", { name: "Show fewer" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Answers come from your latest scan, counted by code. Nothing changes until you approve it.")).toBeVisible();
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Licences and money", "People and leavers", "Security", "Admin changes"]);
     expect(screen.getByRole("button", { name: "Which suspended accounts still hold a licence?" })).toBeVisible();
     expect(window.localStorage.getItem("wr.askRadar.expanded")).toBe("1");
     unmount();
     const second = renderAsk();
-    expect(screen.getByRole("button", { name: "Fewer questions" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Show fewer" })).toBeVisible();
     second.unmount();
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("blocked");
     });
     renderAsk();
-    expect(screen.getByRole("button", { name: "More questions" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "All 6 questions" })).toBeVisible();
   });
 
   it("asks the pressed question about the scan Home shows, marks it pressed and moves focus to the answer", async () => {
@@ -381,7 +382,7 @@ describe("AskRadar", () => {
   it("names a locked question's chip as a paid one", async () => {
     const user = userEvent.setup();
     renderAsk();
-    await user.click(screen.getByRole("button", { name: "More questions" }));
+    await user.click(screen.getByRole("button", { name: "All 6 questions" }));
     expect(screen.getByRole("button", { name: "Who has Gemini but no Gemini activity?, paid plan" })).toBeVisible();
   });
 
@@ -390,9 +391,9 @@ describe("AskRadar", () => {
     const user = userEvent.setup();
     renderAsk("/home?ask=SUSPENDED_LICENSED");
     await screen.findByRole("region", { name: "Which suspended accounts still hold a licence?" });
-    await user.click(screen.getByRole("button", { name: "Fewer questions" }));
+    await user.click(screen.getByRole("button", { name: "Show fewer" }));
     expect(screen.queryByRole("region", { name: "Which suspended accounts still hold a licence?" })).toBeNull();
-    expect(screen.getByRole("button", { name: "More questions" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "All 6 questions" })).toHaveFocus();
   });
 
   it("brings a deep-linked answer into view once per history entry: mounting again on it does not pull the page", async () => {
@@ -433,7 +434,7 @@ describe("AskRadar", () => {
     expect(card.getByText("Gemini licence use is part of the paid plan.")).toBeVisible();
     expect(card.getByRole("button", { name: "Upgrade" })).toBeVisible();
     expect(card.queryByText("How this was counted")).toBeNull();
-    expect(screen.getByRole("button", { name: "Fewer questions" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Show fewer" })).toBeVisible();
   });
 
   it("says a newer scan has finished on a 409 and offers Reload", async () => {
@@ -470,7 +471,7 @@ describe("AskRadar", () => {
     renderAsk("/home?ask=SUSPENDED_LICENSED");
     await screen.findByRole("region", { name: "Which suspended accounts still hold a licence?" });
     expect(calls("/api/v1/agent/ask/")[0][0]).toBe("/api/v1/agent/ask/SUSPENDED_LICENSED?jobId=job-1");
-    expect(screen.getByRole("button", { name: "Fewer questions" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Show fewer" })).toBeVisible();
     expect(document.activeElement).toBe(document.body);
   });
 

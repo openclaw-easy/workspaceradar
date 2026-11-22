@@ -5,8 +5,9 @@
 import type { AskQuestionId, AskState } from "../api/types";
 
 export const ASK_INTRO = "Answers come from your latest scan, counted by code. Nothing changes until you approve it.";
-export const MORE_QUESTIONS = "More questions";
-export const FEWER_QUESTIONS = "Fewer questions";
+/** The toggle, collapsed: it says how many questions there are, so the strip reads as a preview of them. */
+export const allQuestions = (n: number) => `All ${n} questions`;
+export const FEWER_QUESTIONS = "Show fewer";
 export const HOW_COUNTED = "How this was counted";
 export const ASK_NEXT = "Ask next";
 export const CLOSE = "Close";

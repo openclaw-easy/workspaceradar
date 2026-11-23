@@ -547,12 +547,12 @@ no suspension: neither is in this request.
 PAID_SENTENCE: the settings check needs no paid plan (the reads run on the scan the grant starts, ruling 516: a free domain
 whose free scan is used reads them on its next scan); say so, or delete it.
 
-## Fourth submission (planned after 24 Nov; wave 2: alerts, groups, phones and tablets, data transfers)
+## Fourth submission (planned after 25 Nov; wave 2: alerts, groups, phones and tablets, data transfers)
 
 **State on 2026-11-22.** The four features are merged to `master` (2918125e) and deployed 2026-11-22, each flag off, the owner's
 tenant in each preview list. **Nothing is saved in the console yet:** the five scopes below are not on the consent screen, so every
 grant for them fails at Google (`invalid_scope`) and the app says "Google did not offer this permission" (final review N-1). The
-owner adds them after the Product Hunt launch on 24 Nov, so the consent screen does not change during the launch. Consolidated on
+owner adds them after the Product Hunt launch on 25 Nov, so the consent screen does not change during the launch. Consolidated on
 2026-11-22 from the four specs' "Google submission" sections (alert center §10, groups audit §9, mobile devices §10, data transfer
 §10); this section wins where they differ. The brief for it said "six scopes"; the four features add **five**.
 
@@ -651,7 +651,7 @@ Append to the box saved on 2026-11-03 (or to the third submission's combined box
 > transfers the administrator approved (transfers.insert once each) and to show where they stand. No narrower scope exists for any
 > of these.
 
-### Console steps (the owner, after 24 Nov)
+### Console steps (the owner, after 25 Nov)
 
 1. The two APIs above are enabled (done 2026-11-22). Admin SDK API is on.
 2. Google Auth Platform → Data Access → Add or remove scopes → paste the five scopes (and the third submission's three, if

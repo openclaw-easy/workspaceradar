@@ -51,7 +51,7 @@
 > merged to `master` at 2918125e and **deployed 2026-11-22** (V51 to V54). In production **all four flags are off**, and the owner's
 > tenant is in each preview list (`*_PREVIEW_CUSTOMER_IDS`, the instance's `.env` only), so only the owner's domain sees them.
 > **Their five new scopes are not on Google's consent screen yet:** each grant fails at Google with `invalid_scope` until the owner
-> adds them after the Product Hunt launch on 25 Nov ([docs/OAUTH-VERIFICATION.md](docs/OAUTH-VERIFICATION.md), "Fourth
+> adds them after the Product Hunt launch on 26 Nov ([docs/OAUTH-VERIFICATION.md](docs/OAUTH-VERIFICATION.md), "Fourth
 > submission"; the Alert Center API and the Groups Settings API are already enabled in the Cloud project). The final review's fixes
 > were merged and deployed on 2026-11-22.
 >

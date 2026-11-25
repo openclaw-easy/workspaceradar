@@ -17,7 +17,7 @@ This file is the **current state**. What happened each day, and why, is in
 `.env` only), so only the owner's domain sees the three Security sections and the leaver transfer. **The five new scopes are not on
 Google's consent screen yet** (`apps.alerts`, `admin.directory.device.mobile.readonly`, `admin.directory.group.readonly`,
 `apps.groups.settings`, `admin.datatransfer`): every one of these grants fails at Google with `invalid_scope` until the owner adds
-them, after the Product Hunt launch on 26 Nov, with the "Fourth submission" package in `docs/OAUTH-VERIFICATION.md` (the Alert Center
+them, after the Product Hunt launch on 30 Nov, with the "Fourth submission" package in `docs/OAUTH-VERIFICATION.md` (the Alert Center
 API and the Groups Settings API are already enabled in the Cloud project, 2026-11-22). Until then a transfer approved on the owner's
 domain waits for the permission and lapses after two days, and holds that leaver's release meanwhile (ruling 1093).
 **Final review** of master 2918125e (2026-11-22): no Important finding; its six Minors and seven Nits are fixed on branch

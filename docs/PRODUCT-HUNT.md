@@ -15,7 +15,7 @@ Assets: `~/Desktop/WorkspaceRadar-ProductHunt/` (logo 240×240; gallery: home, p
 
 ## Status
 
-**Scheduled 2026-11-17 for Tuesday 24 November 2026; moved 2026-11-23 to Wednesday 25 November, then 2026-11-24 to Thursday 26 November, then 2026-11-25 on the owner's word to Monday 30 November 2026, 00:01 PST (09:01 CET).** Edit page:
+**Scheduled 2026-11-17 for Tuesday 24 November 2026; moved 2026-11-23 to Wednesday 25 November, then 2026-11-24 to Thursday 26 November, then 2026-11-25 to Monday 30 November, then 2026-11-26 on the owner's word to Wednesday 2 December 2026, 00:01 PST (09:01 CET).** Edit page:
 https://www.producthunt.com/posts/workspaceradar/edit (My launches → Scheduled → Pre-Launch dashboard). Filled exactly as
 below: logo, 4 gallery images (Home first), links (site + Marketplace), pricing Free Options, tags SaaS · Productivity ·
 Security, role "I made this", maker comment. The date can still be changed there.

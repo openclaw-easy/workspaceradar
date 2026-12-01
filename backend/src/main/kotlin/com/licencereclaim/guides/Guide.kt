@@ -160,6 +160,8 @@ class Guide private constructor(
             "https://www.linkedin.com/company/workspaceradar/",
             "https://www.g2.com/products/workspaceradar/reviews",
             "https://www.capterra.com/p/10285715/WorkspaceRadar/",
+            // The Product Hunt page (launched 2026-12-02).
+            "https://www.producthunt.com/products/workspaceradar",
         )
         const val WEBSITE_ID = PublicPage.SITE + "/#website"
 

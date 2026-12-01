@@ -253,6 +253,7 @@ describe("the page's machine-readable description", () => {
       "https://www.linkedin.com/company/workspaceradar/",
       "https://www.g2.com/products/workspaceradar/reviews",
       "https://www.capterra.com/p/10285715/WorkspaceRadar/",
+      "https://www.producthunt.com/products/workspaceradar",
     ]);
     const site = graph(JSON.parse(raw!)).find((n) => n["@type"] === "WebSite")!;
     expect(site["@id"]).toBe("https://workspaceradar.com/#website");

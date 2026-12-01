@@ -174,7 +174,13 @@ export const CAPTERRA_LISTING = { href: "https://www.capterra.com/p/10285715/Wor
  *  Not a review site, but the same kind of plain text link, so it sits in the same footer row. */
 export const LINKEDIN_PAGE = { href: "https://www.linkedin.com/company/workspaceradar/", label: "WorkspaceRadar on LinkedIn" } as const;
 
-export const REVIEW_LISTINGS = [G2_LISTING, CAPTERRA_LISTING, LINKEDIN_PAGE] as const;
+/** The Product Hunt page (launched 2026-12-02), as a text link rather than Product Hunt's badge: that badge carries a live
+ *  upvote count, so a self-hosted copy would show a stale number (Rule 9), and loading it from Product Hunt would break
+ *  the CSP's img-src 'self' and send every visitor's address to Product Hunt. The URL is the one Product Hunt's own
+ *  embed links to. */
+export const PRODUCT_HUNT_LISTING = { href: "https://www.producthunt.com/products/workspaceradar", label: "WorkspaceRadar on Product Hunt" } as const;
+
+export const REVIEW_LISTINGS = [G2_LISTING, CAPTERRA_LISTING, PRODUCT_HUNT_LISTING, LINKEDIN_PAGE] as const;
 
 /**
  * Google's own badge comes first (owner, 2026-11-12): the Marketplace is where an admin installs the app, and Google

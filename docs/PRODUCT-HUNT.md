@@ -20,6 +20,13 @@ https://www.producthunt.com/posts/workspaceradar/edit (My launches → Scheduled
 below: logo, 4 gallery images (Home first), links (site + Marketplace), pricing Free Options, tags SaaS · Productivity ·
 Security, role "I made this", maker comment. The date can still be changed there.
 
+**Live 2026-12-02 09:01 CET** at https://www.producthunt.com/products/workspaceradar (the URL Product Hunt's own embed
+links to). The site links it as plain text, "WorkspaceRadar on Product Hunt", in the review-listings row and in
+sameAs (171522b6, deployed 2026-12-02). Not Product Hunt's badge: `featured.svg` (post_id 1320848) shows a live upvote
+count, so a self-hosted copy would go stale (Rule 9), and loading it from api.producthunt.com would break the CSP's
+img-src 'self' and send every visitor's address to Product Hunt. A "top post" award badge (fixed, no count) could be
+self-hosted if one is earned.
+
 Gotcha: the media dialog's file inputs only exist once "Add logo" opens the Media panel; upload into them by reference
 (never click "Browse for files", it opens the system picker).
 

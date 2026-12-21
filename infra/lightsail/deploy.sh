@@ -85,7 +85,7 @@ start() { # <image>
 healthy() {
   echo "==> Waiting for the app to report healthy"
   for _ in $(seq 1 60); do
-    if "${SSH[@]}" "cd $DIR && docker compose exec -T caddy wget -qO- http://app:8080/actuator/health/liveness" 2>/dev/null | grep -q '"UP"'; then
+    if grep -q '"UP"' < <("${SSH[@]}" "cd $DIR && docker compose exec -T caddy wget -qO- http://app:8080/actuator/health/liveness" 2>/dev/null); then
       return 0
     fi
     sleep 5

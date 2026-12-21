@@ -101,7 +101,7 @@ echo "agent settings updated in .env; app restarting"'
 echo "==> 4. Checks"
 LIGHTSAIL_HOST="$LIGHTSAIL_HOST" "$HERE/check-secret-sync.sh"
 for _ in $(seq 1 24); do
-  curl -fsS "https://$DOMAIN/actuator/health/liveness" 2>/dev/null | grep -q '"UP"' && { echo "https://$DOMAIN is UP"; break; }
+  grep -q '"UP"' < <(curl -fsS "https://$DOMAIN/actuator/health/liveness" 2>/dev/null) && { echo "https://$DOMAIN is UP"; break; }
   sleep 5
 done
 "${SSH[@]}" 'cd /opt/workspaceradar && docker compose logs app --tail 300 2>/dev/null | grep -i -E "agent|ERROR|refus" | tail -15' || true

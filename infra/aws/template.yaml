@@ -167,7 +167,7 @@ Resources:
     Properties:
       Engine: postgres
       # A full version: RDS no longer creates an instance from a bare major. Tests run on 16 too.
-      EngineVersion: "16.10"
+      EngineVersion: "16.16"
       DBInstanceClass: !Ref DbInstanceClass
       DBSnapshotIdentifier: !If [FromSnapshot, !Ref DatabaseSnapshotIdentifier, !Ref AWS::NoValue]
       DBName: !If [FromSnapshot, !Ref AWS::NoValue, licencereclaim]

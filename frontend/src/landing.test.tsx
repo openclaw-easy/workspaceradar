@@ -242,10 +242,7 @@ describe("the page's machine-readable description", () => {
     // SAME_AS, carries the same list). AlternativeTo joins once its page is public.
     expect(org.sameAs).toEqual([
       "https://findly.tools/workspaceradar",
-      "https://github.com/OWNER/workspaceradar-open-data",
-      "https://huggingface.co/datasets/OWNER/google-workspace-list-prices-eur",
       "https://doi.org/10.5281/zenodo.23625450",
-      "https://www.kaggle.com/datasets/OWNER/google-workspace-list-prices-in-eur-2026",
       "https://www.wikidata.org/wiki/Q141841196",
       "https://www.saashub.com/workspaceradar",
       "https://workspace.google.com/marketplace/app/workspaceradar/914438602226",

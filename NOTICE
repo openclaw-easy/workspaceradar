@@ -1,0 +1,34 @@
+WorkspaceRadar
+Copyright (c) 2026 openclaw-easy
+
+The code and documentation in this repository are released under the MIT License (LICENSE),
+except for the files listed below, which keep their own licences or belong to others.
+
+Fonts
+  IBM Plex Sans and IBM Plex Serif, (c) IBM Corp., licensed under the SIL Open Font License 1.1
+  (LICENSES/OFL-1.1-IBM-Plex.txt):
+    frontend/public/fonts/ibm-plex-*.woff2
+    backend/src/main/resources/fonts/IBMPlexSans-*.ttf
+
+Build tooling
+  backend/gradle/wrapper/gradle-wrapper.jar, (c) Gradle Inc., Apache License 2.0.
+
+Third-party marks
+  frontend/public/badges/google-workspace-marketplace-badge.svg is Google's badge for the Google
+  Workspace Marketplace, and frontend/public/badges/saashub-approved-color.png is SaaSHub's badge.
+  They are trademarks of their owners, are not covered by the MIT License, and may be used only
+  under those owners' own badge guidelines. Google, Google Workspace, Gmail and Google Drive are
+  trademarks of Google LLC.
+
+The name
+  The MIT License covers the code, not the name. "WorkspaceRadar" and its logo identify the
+  original hosted service; a fork should use its own name.
+
+Legal pages
+  docs/legal/ holds the terms, privacy policy, data processing agreement, Impressum and support
+  page that the hosted service used. They were never reviewed by a lawyer. They are included as
+  a record and a starting point, not as legal advice. The operator name and address in
+  docs/legal/operator.properties are placeholders.
+
+Third-party quotes in docs/, reports/ and research_notes/ (reviews, forum posts, articles) remain
+the work of their authors and are cited with links to their sources.

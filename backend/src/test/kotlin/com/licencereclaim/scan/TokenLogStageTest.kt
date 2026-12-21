@@ -80,7 +80,8 @@ class TokenLogStageTest : ApiTestBase() {
         assertThat(scan.fetched).isTrue()
         assertThat(scan.read).containsExactlyInAnyOrderElementsOf(TokenLogEvents.NAMES)
         assertThat(scan.windowEnd).isEqualTo(now)
-        assertThat(scan.windowStart).isEqualTo(job.startedAt!!.truncatedTo(ChronoUnit.SECONDS).minus(Duration.ofDays(30)))
+        // The window never starts after it ends: the job can start a second after [now] was taken.
+        assertThat(scan.windowStart).isEqualTo(minOf(job.startedAt!!, now).truncatedTo(ChronoUnit.SECONDS).minus(Duration.ofDays(30)))
         assertThat(client.start).isEqualTo(scan.windowStart)
         assertThat(scan.eventsSeen).isEqualTo(4)
         assertThat(scan.unattributedEvents).isOne()

@@ -50,6 +50,15 @@ class RoutineFlowTest : AgentTestBase() {
     /** 07:00 in Berlin (CET) on Monday 2 November 2026. */
     private val mondayAt0700InBerlin = Instant.parse("2026-11-02T06:00:00Z")
 
+    /**
+     * The sender as it runs on [at]. A renewal reminder is dropped once its renewal date has passed,
+     * so a countdown queued by a sweep on a fixed date is sent on that date, not the machine's:
+     * otherwise those tests stop passing once the fixtures' renewal (2 December 2026) is past.
+     */
+    private fun senderOn(at: Instant) = AgentMessageSender(
+        props, messages, routines, composer, tenants, com.licencereclaim.scan.ObjectProviderOf(mail), Clock.fixed(at, ZoneOffset.UTC),
+    )
+
     /** A tenant whose admin connected (mixed case, as Google may return it), before any scan. */
     private fun connected(tag: String): UUID {
         seedPrices()
@@ -452,17 +461,23 @@ class RoutineFlowTest : AgentTestBase() {
     @Test
     fun `the renewal countdown sends once per threshold, with its own lead`() {
         val tenantId = connected("countdown")
-        // 30 days from the sweep below, in Berlin.
-        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, LocalDate.of(2026, 12, 2))
+        // The full email takes "today" from the composer's clock, which is the machine's, so this test
+        // runs on the latest 07:00 in Berlin with a renewal 30 days after it, not on fixed dates.
+        val berlin = tenants.find(tenantId)!!.timeZone
+        val sweep = java.time.ZonedDateTime.now(berlin).let { now ->
+            now.toLocalDate().atTime(RoutineClock.SEND_FROM).atZone(berlin).let { if (it.isAfter(now)) it.minusDays(1) else it }
+        }.toInstant()
+        val renewal = sweep.atZone(berlin).toLocalDate().plusDays(30)
+        tenants.updatePlan(tenantId, PlanType.ANNUAL_COMMITMENT, renewal)
         switchOn(tenantId, RoutineKind.RENEWAL_COUNTDOWN)
-        jobs.backdateStartedAt(scan(tenantId).id, mondayAt0700InBerlin.minus(Duration.ofHours(1)))
-        assertThat(scheduler.runDue(mondayAt0700InBerlin)).isEqualTo(1)
-        assertThat(scheduler.runDue(mondayAt0700InBerlin)).describedAs("once per threshold").isZero()
-        assertThat(rows(tenantId, RoutineKind.RENEWAL_COUNTDOWN).single()["period_key"]).isEqualTo("R30|2026-12-02")
+        jobs.backdateStartedAt(scan(tenantId).id, sweep.minus(Duration.ofHours(1)))
+        assertThat(scheduler.runDue(sweep)).isEqualTo(1)
+        assertThat(scheduler.runDue(sweep)).describedAs("once per threshold").isZero()
+        assertThat(rows(tenantId, RoutineKind.RENEWAL_COUNTDOWN).single()["period_key"]).isEqualTo("R30|$renewal")
         sender.sendDue()
         val email = mail.sent.last()
         assertThat(email.subject).startsWith("Your renewal countdown for routine-countdown.test")
-        assertThat(email.text).contains("Your annual plan renews on 2 December 2026.")
+        assertThat(email.text).contains("Your annual plan renews on ${renewal.format(com.licencereclaim.savings.SavingsLabels.longDate)}.")
             .contains("under Billing and bring your user count down before it renews.")
             .contains("because the renewal countdown is on for routine-countdown.test.")
             .doesNotContain("@fixture.example")
@@ -485,7 +500,7 @@ class RoutineFlowTest : AgentTestBase() {
         assertThat(routines.find(tenantId, RoutineKind.RENEWAL_COUNTDOWN)!!.lastPeriod).isEqualTo("R30|2026-12-02")
         assertThat(row["facts"].toString()).describedAs("no figure kept either").doesNotContain("monthlyMinor\":1")
 
-        assertThat(sender.sendDue()).isEqualTo(1)
+        assertThat(senderOn(mondayAt0700InBerlin).sendDue()).isEqualTo(1)
         val email = mail.sent.last()
         assertThat(email.subject).isEqualTo("Your renewal countdown for routine-countdown-stale.test")
         val scanOn = mondayAt0700InBerlin.minus(Duration.ofDays(200)).atZone(tenants.find(tenantId)!!.timeZone).toLocalDate().format(com.licencereclaim.savings.SavingsLabels.longDate)
@@ -729,7 +744,7 @@ class RoutineFlowTest : AgentTestBase() {
         assertThat(scheduler.runDue(mondayAt0700InBerlin)).isEqualTo(1)
         jdbc.sql("update agent_message set subject = ? where tenant_id = ?").params("Your renewal countdown\r\nBcc: x", tenantId).update()
 
-        assertThat(sender.sendDue()).isEqualTo(1)
+        assertThat(senderOn(mondayAt0700InBerlin).sendDue()).isEqualTo(1)
 
         val email = mail.sent.single()
         assertThat(email.subject).isEqualTo("Your renewal countdown for routine-notice-subject.test")

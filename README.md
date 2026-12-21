@@ -1,5 +1,27 @@
 # WorkspaceRadar
 
+> **Open-source release (December 2026), MIT License.** WorkspaceRadar ran as a hosted Google
+> Workspace Marketplace app at workspaceradar.com from October 2026; the hosted service is winding
+> down, and this repository is its complete source and history: the Kotlin/Spring Boot backend,
+> the React frontend, the Flyway schema, the deployment scripts, and every spec, decision record
+> and work note it was built from. See [LICENSE](LICENSE) and [NOTICE](NOTICE) (fonts, badges and
+> the legal pages keep their own terms).
+>
+> **To run your own copy** you need your own Google Cloud project and OAuth client with the
+> Admin SDK, Reports and Enterprise License Manager APIs enabled ([docs/GOOGLE-SETUP.md](docs/GOOGLE-SETUP.md)),
+> your own operator details in [docs/legal/operator.properties](docs/legal/operator.properties),
+> and your own GA4 measurement id in `frontend/src/lib/analytics.ts` (a placeholder,
+> `G-XXXXXXXXXX`, ships; the browser loads it only after a visitor accepts the consent banner).
+> Billing, the agent and every optional Google scope are off unless you switch them on; the
+> configuration table below says how.
+>
+> **About the docs.** They are kept as written while the product was live. Personal details and
+> account identifiers were replaced with placeholders before publication: `OWNER` for a GitHub
+> account, `Max Mustermann` / `Musterstraße 1` for the operator, `123456789012` for the AWS
+> account, documentation IP ranges (`203.0.113.0/24`, `198.51.100.0/24`) for servers, and
+> `…_EXAMPLE…` for Stripe and Google identifiers. The repository and code packages still use the
+> working name `licence-reclamation`.
+
 Google Workspace licence reclamation: finds licences nobody is using and what they cost, at
 [workspaceradar.com](https://workspaceradar.com) (live since 2026-10-05). The product was
 called "Licence Reclamation" until 2026-10-04, then "WorkspaceCost" for a day; the repo and the code

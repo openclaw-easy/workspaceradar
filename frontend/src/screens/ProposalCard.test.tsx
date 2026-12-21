@@ -813,8 +813,17 @@ describe("ProposalCard and a date", () => {
   const callsTo = (suffix: string, method?: string) =>
     vi.mocked(fetch).mock.calls.filter(([u, init]) => String(u).endsWith(suffix) && (method === undefined || (init?.method ?? "GET") === method));
 
-  beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
-  afterEach(() => vi.unstubAllGlobals());
+  // The fixtures' "today" (OPTIONS.today): a scheduled date must stay in the future whenever the
+  // suite runs. Only Date is faked, so waits and user events keep real timers.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-21T10:00:00Z"));
+    vi.stubGlobal("fetch", vi.fn());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
 
   it("approves for a date: sends it, waits for nothing, and hands up the schedule", async () => {
     serveBy((url) => (url.endsWith("/decision") ? jsonResponse(200, { proposal: scheduled(), grantUrl: null }) : undefined));

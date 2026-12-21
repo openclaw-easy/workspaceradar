@@ -91,7 +91,7 @@ jobs:
       - name: Smoke test over the public URL
         run: |
           for _ in $(seq 1 12); do
-            curl -fsS https://workspaceradar.com/actuator/health/liveness | grep -q '"UP"' && { echo UP; exit 0; }
+            grep -q '"UP"' < <(curl -fsS https://workspaceradar.com/actuator/health/liveness) && { echo UP; exit 0; }
             sleep 5
           done
           echo "https://workspaceradar.com is not UP" >&2; exit 1

@@ -26,7 +26,8 @@ jobs:
   backend:
     name: Backend (./gradlew check)
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # The full suite (3,200+ tests on Testcontainers) takes about 30 minutes on a runner.
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: backend

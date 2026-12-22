@@ -58,7 +58,7 @@ You need JDK 21, Docker (running) and Node.js. Then:
 ```bash
 git clone https://github.com/openclaw-easy/workspaceradar.git
 cd workspaceradar
-scripts/e2e-server.sh start        # builds the frontend and backend, then starts both (first run takes a few minutes)
+scripts/e2e-server.sh start    # builds and starts the app; the first run takes a few minutes
 ```
 
 Open **http://localhost:8080/__e2e/login?next=/home**. You're signed in as `admin@e2e.example`, and
@@ -137,22 +137,21 @@ to do?") answered on Home from the scan's own figures.
 ## How it works
 
 ```mermaid
-flowchart LR
-    admin([Workspace admin]) -->|browser| ui[React + MUI<br/>single-page app]
-    ui -->|/api| app
+flowchart TB
+    admin([Workspace admin]) -->|browser| ui[React + MUI app]
+    ui -->|/api| scan
 
     subgraph app [Spring Boot backend]
-        direction TB
-        scan[Scan pipeline<br/>roster → dormancy → pricing<br/>→ hygiene, security, AI seats …]
+        scan[Scan pipeline<br/>roster → dormancy → pricing → hygiene, security …]
         agent[Agent<br/>findings → proposals → briefings]
         exec[ActionExecutor<br/>runs approved proposals only]
         scan --> agent --> exec
     end
 
-    app <--> db[(PostgreSQL<br/>Flyway)]
+    scan <--> db[(PostgreSQL)]
     scan -->|read-only scopes| google[Google Admin SDK<br/>Directory · Reports · Licensing]
     exec -->|4 allow-listed writes| google
-    agent -.->|optional| ses[Amazon SES<br/>email]
+    agent -.->|optional| ses[Amazon SES email]
     agent -.->|optional| bedrock[AWS Bedrock<br/>rewords headlines only]
 ```
 
@@ -232,8 +231,8 @@ For local development without Docker images: `docker compose up -d` (Postgres on
 
 ```
 backend/            Kotlin + Spring Boot: scan pipeline, agent, API, Flyway migrations, tests
-  src/e2e/          the local end-to-end harness and the stub Google (never in the production jar)
-frontend/           React + TypeScript + MUI single-page app, and the static landing page
+  src/e2e/          end-to-end harness and stub Google (not in the production jar)
+frontend/           React + TypeScript + MUI app, and the static landing page
 infra/lightsail/    one-instance deployment: Docker Compose, Caddy, deploy and secret scripts
 infra/aws/          ECS Fargate + RDS CloudFormation template, kept for scaling up
 scripts/            e2e-server.sh and helpers

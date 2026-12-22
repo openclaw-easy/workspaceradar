@@ -107,12 +107,14 @@ class DataTransferApiTest : ActionsTestBase() {
         assertThat(one["write"]["endpoint"].asText()).isEqualTo("datatransfer.transfers.insert")
         assertThat(mockMvc.post("/api/v1/agent/actions/${row["id"].asText()}/undo") { admin(t) }.andReturn().response.status).isEqualTo(409)
 
-        // A release of the same seat says the transfer is not over (ruling 1071).
-        val release = json(mockMvc.get("/api/v1/agent/proposals?state=PROPOSED&size=50") { admin(t) }.andReturn().response.contentAsString)
-            .single { it["seatId"].asText() == leaver.toString() && it["kind"].asText() == "RELEASE_LICENCE" }
+        // A release of the same seat says the transfer is not over (ruling 1071). The fixture has
+        // more than 50 proposals, ordered by saving and then by random id, so one page of 50 holds
+        // the leaver's only some of the time: read them all, in the largest page there is.
+        val proposed = json(mockMvc.get("/api/v1/agent/proposals?state=PROPOSED&size=200") { admin(t) }.andReturn().response.contentAsString)
+        assertThat(proposed.size()).describedAs("every proposal fits in the one page").isLessThan(200)
+        val release = proposed.single { it["seatId"].asText() == leaver.toString() && it["kind"].asText() == "RELEASE_LICENCE" }
         assertThat(release["transferUnfinished"].asBoolean()).isTrue()
-        val others = json(mockMvc.get("/api/v1/agent/proposals?state=PROPOSED&size=50") { admin(t) }.andReturn().response.contentAsString)
-            .filter { it["seatId"].asText() != leaver.toString() }
-        assertThat(others).allMatch { !it.has("transferUnfinished") }
+        val others = proposed.filter { it["seatId"].asText() != leaver.toString() }
+        assertThat(others).isNotEmpty().allMatch { !it.has("transferUnfinished") }
     }
 }

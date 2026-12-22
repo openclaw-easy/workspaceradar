@@ -77,6 +77,7 @@ import {
   ListItemIcon,
   ListItemText,
   Stack,
+  SvgIcon,
   Typography,
 } from "@mui/material";
 import { alpha, type SxProps, type Theme } from "@mui/material/styles";
@@ -274,15 +275,43 @@ function Connect({ analytics = true }: Props): ReactNode {
                 {PRODUCT_NAME}
               </Box>
             </Stack>
-            <Stack direction="row" spacing={3} sx={{ alignItems: "center", display: { xs: "none", md: "flex" } }}>
-              <Box component="nav" aria-label="On this page" sx={{ display: "flex", gap: 3 }}>
-                {SECTIONS.map(({ href, label }) => (
-                  <Link key={href} href={href} underline="hover" variant="body2" sx={{ color: alpha(WHITE, 0.8), fontWeight: 500, "&:hover": { color: WHITE } }}>
-                    {label}
-                  </Link>
-                ))}
-              </Box>
-              <ConnectButton compact />
+            <Stack direction="row" spacing={3} sx={{ alignItems: "center" }}>
+              <Stack direction="row" spacing={3} sx={{ alignItems: "center", display: { xs: "none", md: "flex" } }}>
+                <Box component="nav" aria-label="On this page" sx={{ display: "flex", gap: 3 }}>
+                  {SECTIONS.map(({ href, label }) => (
+                    <Link key={href} href={href} underline="hover" variant="body2" sx={{ color: alpha(WHITE, 0.8), fontWeight: 500, "&:hover": { color: WHITE } }}>
+                      {label}
+                    </Link>
+                  ))}
+                </Box>
+                <ConnectButton compact />
+              </Stack>
+              {/* The source code, in the corner on every screen size (phones hide the links beside it). */}
+              <Link
+                className="github-badge"
+                href={SOURCE_CODE.href}
+                target="_blank"
+                rel="noopener"
+                title={SOURCE_CODE.title}
+                underline="none"
+                variant="body2"
+                sx={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 0.75,
+                  px: 1.5,
+                  py: 0.75,
+                  borderRadius: "999px",
+                  border: `1px solid ${alpha(WHITE, 0.25)}`,
+                  bgcolor: alpha(WHITE, 0.06),
+                  color: alpha(WHITE, 0.9),
+                  fontWeight: 500,
+                  "&:hover": { color: WHITE, bgcolor: alpha(WHITE, 0.12), borderColor: alpha(WHITE, 0.4) },
+                }}
+              >
+                <GitHubIcon sx={{ fontSize: 18 }} />
+                {SOURCE_CODE.label}
+              </Link>
             </Stack>
           </Stack>
 
@@ -315,19 +344,11 @@ function Connect({ analytics = true }: Props): ReactNode {
               </Typography>
               <Stack direction={{ xs: "column", sm: "row" }} spacing={{ xs: 2, sm: 3 }} sx={{ alignItems: { xs: "flex-start", sm: "center" } }}>
                 <ConnectButton />
-                <Stack spacing={1}>
-                  <Stack className="marketplace-listing" direction="row" spacing={1} sx={{ alignItems: "center", color: alpha(WHITE, 0.8) }}>
-                    <StorefrontRoundedIcon sx={{ fontSize: 18 }} />
-                    <Link href={MARKETPLACE_LISTING.href} target="_blank" rel="noopener" variant="body2" underline="always" sx={{ color: "inherit", textDecorationColor: alpha(WHITE, 0.35), "&:hover": { color: WHITE } }}>
-                      {MARKETPLACE_LISTING.label}
-                    </Link>
-                  </Stack>
-                  <Stack className="source-code" direction="row" spacing={1} sx={{ alignItems: "center", color: alpha(WHITE, 0.8) }}>
-                    <GitHubIcon sx={{ fontSize: 18 }} />
-                    <Link href={SOURCE_CODE.href} target="_blank" rel="noopener" variant="body2" underline="always" sx={{ color: "inherit", textDecorationColor: alpha(WHITE, 0.35), "&:hover": { color: WHITE } }}>
-                      {SOURCE_CODE.label}
-                    </Link>
-                  </Stack>
+                <Stack className="marketplace-listing" direction="row" spacing={1} sx={{ alignItems: "center", color: alpha(WHITE, 0.8) }}>
+                  <StorefrontRoundedIcon sx={{ fontSize: 18 }} />
+                  <Link href={MARKETPLACE_LISTING.href} target="_blank" rel="noopener" variant="body2" underline="always" sx={{ color: "inherit", textDecorationColor: alpha(WHITE, 0.35), "&:hover": { color: WHITE } }}>
+                    {MARKETPLACE_LISTING.label}
+                  </Link>
                 </Stack>
               </Stack>
             </Grid>
@@ -547,10 +568,37 @@ function Connect({ analytics = true }: Props): ReactNode {
                   {PRODUCT_NAME}
                 </Box>
               </Stack>
-              <Box className="review-listings" sx={{ display: "flex", flexWrap: "wrap", gap: 2, mb: 2 }}>
-                {REVIEW_LISTINGS.map(({ href, label }) => (
-                  <Link key={href} href={href} target="_blank" rel="noopener" variant="body2" underline="hover" color="text.secondary">
-                    {label}
+              {/* Our own badges (src/lib/landing.ts REVIEW_LISTINGS): the platform's mark and name, the full label as the link's name. */}
+              <Box className="review-listings" sx={{ display: "flex", flexWrap: "wrap", gap: 1, mb: 2.5 }}>
+                {REVIEW_LISTINGS.map(({ href, label, name, icon }) => (
+                  <Link
+                    key={href}
+                    href={href}
+                    target="_blank"
+                    rel="noopener"
+                    aria-label={label}
+                    title={label}
+                    underline="none"
+                    variant="body2"
+                    sx={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 0.75,
+                      px: 1.25,
+                      py: 0.5,
+                      borderRadius: "999px",
+                      border: 1,
+                      borderColor: "divider",
+                      color: "text.secondary",
+                      fontSize: "0.8125rem",
+                      fontWeight: 500,
+                      "&:hover": { color: "text.primary", borderColor: "text.secondary" },
+                    }}
+                  >
+                    <SvgIcon aria-hidden sx={{ fontSize: 16 }}>
+                      <path d={icon} />
+                    </SvgIcon>
+                    {name}
                   </Link>
                 ))}
               </Box>

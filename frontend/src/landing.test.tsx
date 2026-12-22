@@ -128,7 +128,7 @@ describe("the static landing copy in index.html", () => {
   it("links the Marketplace listing exactly as the Connect screen does, and lists it in sameAs", () => {
     const { container } = render(<Connect />);
     const listing = (root: ParentNode) =>
-      [...root.querySelectorAll(".marketplace-listing > a")].map((a) => [
+      [...root.querySelectorAll(".marketplace-listing a")].map((a) => [
         a.getAttribute("href"),
         a.getAttribute("target"),
         a.getAttribute("rel"),
@@ -140,23 +140,37 @@ describe("the static landing copy in index.html", () => {
     expect(INDEX_HTML).toContain(`"${MARKETPLACE_LISTING.href}"`);
   });
 
-  it("links the source code beside the Marketplace listing, exactly as the Connect screen does, and lists it in sameAs", () => {
+  it("puts the GitHub badge in the top bar's corner, exactly as the Connect screen does, and lists the repository in sameAs", () => {
     const { container } = render(<Connect />);
     const source = (root: ParentNode) =>
-      [...root.querySelectorAll(".source-code a")].map((a) => [a.getAttribute("href"), a.getAttribute("target"), a.getAttribute("rel"), a.textContent?.trim()]);
+      [...root.querySelectorAll("a.github-badge")].map((a) => [
+        a.getAttribute("href"),
+        a.getAttribute("target"),
+        a.getAttribute("rel"),
+        a.getAttribute("title"),
+        a.textContent?.trim(),
+        a.querySelector("svg") !== null,
+      ]);
 
-    expect(source(container)).toEqual([[SOURCE_CODE.href, "_blank", "noopener", SOURCE_CODE.label]]);
+    expect(source(container)).toEqual([[SOURCE_CODE.href, "_blank", "noopener", SOURCE_CODE.title, SOURCE_CODE.label, true]]);
     expect(source(staticLanding())).toEqual(source(container));
     expect(SOURCE_CODE.href).toBe("https://github.com/openclaw-easy/workspaceradar");
     expect(INDEX_HTML).toContain(`"${SOURCE_CODE.href}"`);
   });
 
-  it("links the review sites exactly as the Connect screen does, as text, and lists each in sameAs", () => {
+  it("shows the profiles as badges exactly as the Connect screen does, each with its mark, and lists each in sameAs", () => {
     const { container } = render(<Connect />);
     const links = (root: ParentNode) =>
-      [...root.querySelectorAll(".review-listings a")].map((a) => [a.getAttribute("href"), a.getAttribute("rel"), a.textContent?.trim(), a.querySelector("img")]);
+      [...root.querySelectorAll(".review-listings a")].map((a) => [
+        a.getAttribute("href"),
+        a.getAttribute("rel"),
+        a.getAttribute("aria-label"),
+        a.textContent?.trim(),
+        a.querySelector("path")?.getAttribute("d"),
+        a.querySelector("img"),
+      ]);
 
-    expect(links(container)).toEqual(REVIEW_LISTINGS.map(({ href, label }) => [href, "noopener", label, null]));
+    expect(links(container)).toEqual(REVIEW_LISTINGS.map(({ href, label, name, icon }) => [href, "noopener", label, name, icon, null]));
     expect(links(staticLanding())).toEqual(links(container));
     for (const { href } of REVIEW_LISTINGS) expect(INDEX_HTML).toContain(`"${href}"`);
   });

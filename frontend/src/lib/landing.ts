@@ -158,33 +158,65 @@ export const MARKETPLACE_LISTING = {
 } as const;
 
 /**
- * Review sites where the product is listed but has no badge to show yet (2026-11-11): G2's only badge on a free
- * profile, "Users Love Us", is earned at 20 reviews averaging 4 stars, and Capterra's are earned from reviews too.
- * Until then a plain text link, like the Marketplace one: no image of theirs, no claim beyond "listed". Rendered in
- * the footer of screens/Connect.tsx; index.html carries the same links, and landing.test.tsx keeps them identical.
+ * The profiles in the footer (review sites, Product Hunt, GitHub, LinkedIn), each shown as our own badge since 2026-12-22
+ * (owner): the platform's mark and name in a pill, drawn inline from PROFILE_ICONS. Not the platforms' badges: G2's only
+ * badge on a free profile, "Users Love Us", is earned at 20 reviews averaging 4 stars, Capterra's are earned from reviews
+ * too, and Product Hunt's carries a live count; ours load no image of theirs and claim nothing beyond "listed". Rendered in
+ * the footer of screens/Connect.tsx; index.html carries the same badges, and landing.test.tsx keeps them identical.
  * Capterra joined on 2026-11-12.
  */
+/**
+ * The marks, as 24x24 SVG paths filled with the text colour. G2 and Product Hunt from Simple Icons 16.41.0 (CC0); GitHub
+ * and LinkedIn are MUI's icons. Simple Icons has no Capterra mark, so Capterra gets MUI's neutral review icon
+ * (RateReviewRounded) rather than a copy of its logo.
+ */
+export const PROFILE_ICONS = {
+  G2: "M12 0a12 12 0 1 0 0 24 12 12 0 0 0 0-24Zm.122 5.143c.45 0 .9.044 1.342.132l-1.342 2.806C9.962 8.08 8.203 9.84 8.203 12s1.76 3.92 3.92 3.92c.937 0 1.844-.338 2.553-.951l1.483 2.572A6.856 6.856 0 0 1 5.266 12a6.856 6.856 0 0 1 6.856-6.856Zm3.498.49a1.262 1.262 0 0 1 .026 0c.427 0 .792.113 1.101.34.31.229.466.546.466.946 0 .639-.36 1.03-1.035 1.376l-.377.191c-.403.204-.602.385-.657.706h2.05v.85h-3.101v-.144c0-.526.103-.96.314-1.306.211-.345.576-.65 1.102-.917l.242-.117c.427-.216.538-.401.538-.625 0-.266-.228-.458-.6-.458-.44 0-.773.228-1.004.694l-.592-.595c.13-.279.338-.502.619-.675a1.7 1.7 0 0 1 .908-.266Zm-2.094 5.388h3.394l1.697 2.937-1.697 2.94-1.697-2.94H11.83l1.696-2.937Z",
+  CAPTERRA: "M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2M6 14v-2.47l6.88-6.88c.2-.2.51-.2.71 0l1.77 1.77c.2.2.2.51 0 .71L8.47 14zm11 0h-6.5l2-2H17c.55 0 1 .45 1 1s-.45 1-1 1",
+  PRODUCT_HUNT: "M13.604 8.4h-3.405V12h3.405c.995 0 1.801-.806 1.801-1.801 0-.993-.805-1.799-1.801-1.799zM12 0C5.372 0 0 5.372 0 12s5.372 12 12 12 12-5.372 12-12S18.628 0 12 0zm1.604 14.4h-3.405V18H7.801V6h5.804c2.319 0 4.2 1.88 4.2 4.199 0 2.321-1.881 4.201-4.201 4.201z",
+  GITHUB: "M12 1.27a11 11 0 00-3.48 21.46c.55.09.73-.28.73-.55v-1.84c-3.03.64-3.67-1.46-3.67-1.46-.55-1.29-1.28-1.65-1.28-1.65-.92-.65.1-.65.1-.65 1.1 0 1.73 1.1 1.73 1.1.92 1.65 2.57 1.2 3.21.92a2 2 0 01.64-1.47c-2.47-.27-5.04-1.19-5.04-5.5 0-1.1.46-2.1 1.2-2.84a3.76 3.76 0 010-2.93s.91-.28 3.11 1.1c1.8-.49 3.7-.49 5.5 0 2.1-1.38 3.02-1.1 3.02-1.1a3.76 3.76 0 010 2.93c.83.74 1.2 1.74 1.2 2.94 0 4.21-2.57 5.13-5.04 5.4.45.37.82.92.82 2.02v3.03c0 .27.1.64.73.55A11 11 0 0012 1.27",
+  LINKEDIN: "M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.32 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.79M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z",
+} as const;
 /** The G2 listing. Anyone can review there (G2 checks the reviewer itself), unlike the Marketplace. */
-export const G2_LISTING = { href: "https://www.g2.com/products/workspaceradar/reviews", label: "WorkspaceRadar on G2" } as const;
+export const G2_LISTING = { href: "https://www.g2.com/products/workspaceradar/reviews", label: "WorkspaceRadar on G2", name: "G2", icon: PROFILE_ICONS.G2 } as const;
 
 /** The Capterra listing (public since 2026-11-11, URL found 2026-11-12). Capterra's badges need reviews too (5 for "Star Rating"). */
-export const CAPTERRA_LISTING = { href: "https://www.capterra.com/p/10285715/WorkspaceRadar/", label: "WorkspaceRadar on Capterra" } as const;
+export const CAPTERRA_LISTING = {
+  href: "https://www.capterra.com/p/10285715/WorkspaceRadar/",
+  label: "WorkspaceRadar on Capterra",
+  name: "Capterra",
+  icon: PROFILE_ICONS.CAPTERRA,
+} as const;
 
 /** The LinkedIn company page (owner, 2026-11-19), public URL only: never the /admin/ one. Already in sameAs since 2026-11-11.
- *  Not a review site, but the same kind of plain text link, so it sits in the same footer row. */
-export const LINKEDIN_PAGE = { href: "https://www.linkedin.com/company/workspaceradar/", label: "WorkspaceRadar on LinkedIn" } as const;
+ *  Not a review site, but the same kind of profile, so it sits in the same footer row. */
+export const LINKEDIN_PAGE = {
+  href: "https://www.linkedin.com/company/workspaceradar/",
+  label: "WorkspaceRadar on LinkedIn",
+  name: "LinkedIn",
+  icon: PROFILE_ICONS.LINKEDIN,
+} as const;
 
-/** The Product Hunt page (launched 2026-12-02), as a text link rather than Product Hunt's badge: that badge carries a live
+/** The Product Hunt page (launched 2026-12-02), as our own badge rather than Product Hunt's: that badge carries a live
  *  upvote count, so a self-hosted copy would show a stale number (Rule 9), and loading it from Product Hunt would break
  *  the CSP's img-src 'self' and send every visitor's address to Product Hunt. The URL is the one Product Hunt's own
  *  embed links to. */
-export const PRODUCT_HUNT_LISTING = { href: "https://www.producthunt.com/products/workspaceradar", label: "WorkspaceRadar on Product Hunt" } as const;
+export const PRODUCT_HUNT_LISTING = {
+  href: "https://www.producthunt.com/products/workspaceradar",
+  label: "WorkspaceRadar on Product Hunt",
+  name: "Product Hunt",
+  icon: PROFILE_ICONS.PRODUCT_HUNT,
+} as const;
 
-/** The source code, published under the MIT License on 2026-12-22. One repository, two labels: the hero says what it
- *  is (SOURCE_CODE, beside the Marketplace link), the footer row names it like the other profiles (GITHUB_LISTING).
- *  A text link with GitHub's mark drawn by MUI's icon, no image of GitHub's, so the CSP's img-src 'self' holds. In sameAs. */
-export const SOURCE_CODE = { href: "https://github.com/openclaw-easy/workspaceradar", label: "Open source on GitHub" } as const;
-export const GITHUB_LISTING = { href: SOURCE_CODE.href, label: "WorkspaceRadar on GitHub" } as const;
+/** The source code, published under the MIT License on 2026-12-22. One repository, two places: a badge in the top bar's
+ *  right corner (SOURCE_CODE, on phones too) and the footer's badges (GITHUB_LISTING). GitHub's mark is MUI's icon,
+ *  drawn inline in both copies: no image of GitHub's, so the CSP's img-src 'self' holds. In sameAs. */
+export const SOURCE_CODE = {
+  href: "https://github.com/openclaw-easy/workspaceradar",
+  label: "GitHub",
+  title: "WorkspaceRadar is open source (MIT License)",
+} as const;
+export const GITHUB_LISTING = { href: SOURCE_CODE.href, label: "WorkspaceRadar on GitHub", name: "GitHub", icon: PROFILE_ICONS.GITHUB } as const;
 
 export const REVIEW_LISTINGS = [G2_LISTING, CAPTERRA_LISTING, PRODUCT_HUNT_LISTING, GITHUB_LISTING, LINKEDIN_PAGE] as const;
 

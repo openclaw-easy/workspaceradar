@@ -180,7 +180,13 @@ export const LINKEDIN_PAGE = { href: "https://www.linkedin.com/company/workspace
  *  embed links to. */
 export const PRODUCT_HUNT_LISTING = { href: "https://www.producthunt.com/products/workspaceradar", label: "WorkspaceRadar on Product Hunt" } as const;
 
-export const REVIEW_LISTINGS = [G2_LISTING, CAPTERRA_LISTING, PRODUCT_HUNT_LISTING, LINKEDIN_PAGE] as const;
+/** The source code, published under the MIT License on 2026-12-22. One repository, two labels: the hero says what it
+ *  is (SOURCE_CODE, beside the Marketplace link), the footer row names it like the other profiles (GITHUB_LISTING).
+ *  A text link with GitHub's mark drawn by MUI's icon, no image of GitHub's, so the CSP's img-src 'self' holds. In sameAs. */
+export const SOURCE_CODE = { href: "https://github.com/openclaw-easy/workspaceradar", label: "Open source on GitHub" } as const;
+export const GITHUB_LISTING = { href: SOURCE_CODE.href, label: "WorkspaceRadar on GitHub" } as const;
+
+export const REVIEW_LISTINGS = [G2_LISTING, CAPTERRA_LISTING, PRODUCT_HUNT_LISTING, GITHUB_LISTING, LINKEDIN_PAGE] as const;
 
 /**
  * Google's own badge comes first (owner, 2026-11-12): the Marketplace is where an admin installs the app, and Google

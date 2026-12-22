@@ -14,7 +14,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import Connect from "./screens/Connect";
 import { NOT_AFFILIATED_NOTE, PRODUCT_NAME } from "./lib/copy";
-import { DIRECTORY_BADGES, FAQ, FINDINGS, GUIDE_LINKS, MARKETPLACE_BADGE_NOTE, MARKETPLACE_LISTING, REVIEW_LISTINGS } from "./lib/landing";
+import { DIRECTORY_BADGES, FAQ, FINDINGS, GUIDE_LINKS, MARKETPLACE_BADGE_NOTE, MARKETPLACE_LISTING, REVIEW_LISTINGS, SOURCE_CODE } from "./lib/landing";
 
 const INDEX_HTML = readFileSync(join(__dirname, "..", "index.html"), "utf8");
 
@@ -128,7 +128,7 @@ describe("the static landing copy in index.html", () => {
   it("links the Marketplace listing exactly as the Connect screen does, and lists it in sameAs", () => {
     const { container } = render(<Connect />);
     const listing = (root: ParentNode) =>
-      [...root.querySelectorAll(".marketplace-listing a")].map((a) => [
+      [...root.querySelectorAll(".marketplace-listing > a")].map((a) => [
         a.getAttribute("href"),
         a.getAttribute("target"),
         a.getAttribute("rel"),
@@ -138,6 +138,17 @@ describe("the static landing copy in index.html", () => {
     expect(listing(container)).toEqual([[MARKETPLACE_LISTING.href, "_blank", "noopener", MARKETPLACE_LISTING.label]]);
     expect(listing(staticLanding())).toEqual(listing(container));
     expect(INDEX_HTML).toContain(`"${MARKETPLACE_LISTING.href}"`);
+  });
+
+  it("links the source code beside the Marketplace listing, exactly as the Connect screen does, and lists it in sameAs", () => {
+    const { container } = render(<Connect />);
+    const source = (root: ParentNode) =>
+      [...root.querySelectorAll(".source-code a")].map((a) => [a.getAttribute("href"), a.getAttribute("target"), a.getAttribute("rel"), a.textContent?.trim()]);
+
+    expect(source(container)).toEqual([[SOURCE_CODE.href, "_blank", "noopener", SOURCE_CODE.label]]);
+    expect(source(staticLanding())).toEqual(source(container));
+    expect(SOURCE_CODE.href).toBe("https://github.com/openclaw-easy/workspaceradar");
+    expect(INDEX_HTML).toContain(`"${SOURCE_CODE.href}"`);
   });
 
   it("links the review sites exactly as the Connect screen does, as text, and lists each in sameAs", () => {
@@ -251,6 +262,7 @@ describe("the page's machine-readable description", () => {
       "https://www.g2.com/products/workspaceradar/reviews",
       "https://www.capterra.com/p/10285715/WorkspaceRadar/",
       "https://www.producthunt.com/products/workspaceradar",
+      "https://github.com/openclaw-easy/workspaceradar",
     ]);
     const site = graph(JSON.parse(raw!)).find((n) => n["@type"] === "WebSite")!;
     expect(site["@id"]).toBe("https://workspaceradar.com/#website");

@@ -40,7 +40,7 @@
  * differs, in either direction.
  */
 import { PRODUCT_NAME } from "../lib/copy";
-import { DIRECTORY_BADGES, FAQ, FINDINGS, GUIDE_LINKS, MARKETPLACE_BADGE_NOTE, MARKETPLACE_LISTING, REVIEW_LISTINGS } from "../lib/landing";
+import { DIRECTORY_BADGES, FAQ, FINDINGS, GUIDE_LINKS, MARKETPLACE_BADGE_NOTE, MARKETPLACE_LISTING, REVIEW_LISTINGS, SOURCE_CODE } from "../lib/landing";
 import AlternateEmailRoundedIcon from "@mui/icons-material/AlternateEmailRounded";
 import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
@@ -58,6 +58,7 @@ import SavingsRoundedIcon from "@mui/icons-material/SavingsRounded";
 import SellRoundedIcon from "@mui/icons-material/SellRounded";
 import ShieldRoundedIcon from "@mui/icons-material/ShieldRounded";
 import StorefrontRoundedIcon from "@mui/icons-material/StorefrontRounded";
+import GitHubIcon from "@mui/icons-material/GitHub";
 import TaskAltRoundedIcon from "@mui/icons-material/TaskAltRounded";
 import UndoRoundedIcon from "@mui/icons-material/UndoRounded";
 import Logo from "./Logo";
@@ -314,11 +315,19 @@ function Connect({ analytics = true }: Props): ReactNode {
               </Typography>
               <Stack direction={{ xs: "column", sm: "row" }} spacing={{ xs: 2, sm: 3 }} sx={{ alignItems: { xs: "flex-start", sm: "center" } }}>
                 <ConnectButton />
-                <Stack className="marketplace-listing" direction="row" spacing={1} sx={{ alignItems: "center", color: alpha(WHITE, 0.8) }}>
-                  <StorefrontRoundedIcon sx={{ fontSize: 18 }} />
-                  <Link href={MARKETPLACE_LISTING.href} target="_blank" rel="noopener" variant="body2" underline="always" sx={{ color: "inherit", textDecorationColor: alpha(WHITE, 0.35), "&:hover": { color: WHITE } }}>
-                    {MARKETPLACE_LISTING.label}
-                  </Link>
+                <Stack spacing={1}>
+                  <Stack className="marketplace-listing" direction="row" spacing={1} sx={{ alignItems: "center", color: alpha(WHITE, 0.8) }}>
+                    <StorefrontRoundedIcon sx={{ fontSize: 18 }} />
+                    <Link href={MARKETPLACE_LISTING.href} target="_blank" rel="noopener" variant="body2" underline="always" sx={{ color: "inherit", textDecorationColor: alpha(WHITE, 0.35), "&:hover": { color: WHITE } }}>
+                      {MARKETPLACE_LISTING.label}
+                    </Link>
+                  </Stack>
+                  <Stack className="source-code" direction="row" spacing={1} sx={{ alignItems: "center", color: alpha(WHITE, 0.8) }}>
+                    <GitHubIcon sx={{ fontSize: 18 }} />
+                    <Link href={SOURCE_CODE.href} target="_blank" rel="noopener" variant="body2" underline="always" sx={{ color: "inherit", textDecorationColor: alpha(WHITE, 0.35), "&:hover": { color: WHITE } }}>
+                      {SOURCE_CODE.label}
+                    </Link>
+                  </Stack>
                 </Stack>
               </Stack>
             </Grid>

@@ -159,6 +159,8 @@ class Guide private constructor(
             "https://www.capterra.com/p/10285715/WorkspaceRadar/",
             // The Product Hunt page (launched 2026-12-02).
             "https://www.producthunt.com/products/workspaceradar",
+            // The source code, MIT licensed (2026-12-22).
+            "https://github.com/openclaw-easy/workspaceradar",
         )
         const val WEBSITE_ID = PublicPage.SITE + "/#website"
 
